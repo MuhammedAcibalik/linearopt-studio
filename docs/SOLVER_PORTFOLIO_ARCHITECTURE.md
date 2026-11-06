@@ -4,7 +4,7 @@
 | Key | Engine | Formulation | Objectives | Size guard |
 |---|---|---|---|---|
 | exact | LinearOpt Exact Engine (proprietary, no external solver) | Constructive multiplicity-aware heuristic + lexicographic DFS branch-and-bound over bar patterns, relaxation bounds, state-dominance memo | stock_count, material_cost, total_stock_length, scrap_length, distinct_patterns | time limit |
-| ortools | Google OR-Tools CP-SAT 9.15 | Bar-indexed assignment model, symmetry breaking, incumbent hints, valid bar bounds from verified incumbent | stock_count, material_cost, total_stock_length | ≤1500 bars |
+| ortools | Google OR-Tools CP-SAT 9.15 | Bar-indexed assignment model, symmetry breaking, incumbent hints, valid bar bounds from verified incumbent | stock_count, material_cost, total_stock_length | ≤800 bars |
 | highs | HiGHS 1.15 MIP | Complete feasible-pattern integer program (exact) | all six | ≤20000 patterns |
 | scip | — | not installed (Phase 2) | | |
 | gurobi | — | requires commercial production licence | | |

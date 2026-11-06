@@ -49,7 +49,7 @@ async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
     if idempotency_key:
         prev = await db.jobs.find_one({"org_id": p.org_id, "idempotency_key": idempotency_key}, {"_id": 0, "id": 1})
         if prev:
-            return await Repo("jobs", p).get(prev["id"])
+            return _public(await Repo("jobs", p).get(prev["id"]))
     _rate_limit(p.user_id)
     if body.inject_failures and os.environ.get("ALLOW_FAILURE_INJECTION") != "true":
         raise HTTPException(status_code=403, detail="Failure injection is disabled in this environment")

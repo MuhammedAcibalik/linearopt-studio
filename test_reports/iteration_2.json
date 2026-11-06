@@ -1,0 +1,35 @@
+{
+  "summary": "Iteration 2 retest of the fixes plus a short regression. CRITICAL OOM is FIXED: the medium job (30 part types, 1,635 pieces, stocks 6000/6500, kerf 3, time_limit 30) completed FEASIBLE_NOT_PROVEN in about 30 s in exact, portfolio and adaptive modes (227 bars, verification valid). Peak cgroup memory was about 1,470-1,480 MB on a baseline of about 1,440 MB. GET /api/health stayed at 200 throughout (max latency 0.2 s, 0 failures). Stress variant: portfolio with objectives=[stock_count] also runs CP-SAT. memory.current peaked at 1,956 MB of 2,048 MB, but anon memory was only about 1,445 MB; the rest was about 380 MB of reclaimable file cache. The job completed (226 bars, valid), with no OOM and health max 0.9 s. No orphan solver processes were left. Minor fixes verified: a duplicate pending invite returns the same stored id, revoke with it gives 200, and a second revoke gives 404. Six concurrent requests with the same Idempotency-Key all return 201 with one job id, no 500. usage.active_jobs counts the running job. Restoring an archived project at the 25-project limit gives 402 and the project stays archived; after slots are freed the restore works. Clerk 503 was checked by code review only: requests.RequestException is mapped to 503, which cannot be triggered end to end. Frontend: all 8 member nav testids are present (nav-admin is correctly hidden for a non-admin). The Settings org name field resets after creating an org and when switching in either direction. The switcher has a title tooltip. TR segment labels show 'A · 1.250' and EN shows '1,250'. The UI optimization flow reaches job detail with GLOBAL_OPTIMAL, 3 patterns, blue parts (#2563EB), the objective vector (2 rows, Kanıtlandı), 'Geçerli' verification and attempts. The language toggle and session survive a reload. Regression test_api_e2e.py: 21/21 passed, including tenant isolation 404s.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/jobs (Idempotency-Key replay, routes/jobs.py line ~52)", "issue": "The early replay path returns `await Repo('jobs', p).get(prev['id'])` without `_public()`. Internal fields leak: idempotency_key, plus canonical/worker_id/lease_until for queued jobs. The DuplicateKeyError path does use _public. A replay also returns 201 instead of 200. Fix: wrap it in _public(...)."},
+      {"endpoint": "Memory headroom (portfolio with CP-SAT)", "issue": "With ortools included on the medium instance, cgroup memory.current reaches about 1,956 MB of 2,048 MB. Anon is about 1,445 MB, so there is roughly 600 MB of real headroom, which is fine today. A larger instance, or frontend dev-server growth, could tighten this. Consider lowering the ortools RLIMIT_AS from 1536 MB, or skipping CP-SAT above a piece threshold in portfolio mode the way adaptive already does (pieces <= 600)."},
+      {"endpoint": "Clerk lookup 503", "issue": "Checked only by code review: requests.RequestException -> 503 in core.current_user. It cannot be triggered end to end without mocking."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Header workspace switcher", "issues": ["The personal workspace name is still truncated ('alice+clerk_test@example.com · Kişis…') at 1920 px. The tooltip covers it, so this is acceptable."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_fixes_iter2.py", "/app/backend/tests/repro_memory_health.py", "/app/backend/tests/test_api_e2e.py", "/app/test_reports/pytest/iter2_fixes.xml", "/app/test_reports/pytest/iter2_e2e.xml"],
+  "action_items": [
+    "Wrap the Idempotency-Key early-replay response in _public() (routes/jobs.py submit_job) so internal fields do not leak",
+    "Optional: limit CP-SAT in portfolio mode for large piece counts, or lower its memory cap, to keep more cgroup headroom"
+  ],
+  "critical_code_review_comments": [
+    "routes/jobs.py submit_job: the replay branch skips _public() and the cost-redaction logic used in get_job",
+    "hub.select: in adaptive mode enumerate_patterns(cp, 20000) runs in the API/worker process without the RLIMIT cap. It is bounded at 20k patterns, so OK, but keep this in mind",
+    "Editing any .py file under /app/backend (including tests) triggers a uvicorn --reload, which kills an in-flight job. Lease recovery handles this, but testing agents should avoid editing backend files while a job is running"
+  ],
+  "updated_files": ["/app/backend/tests/test_fixes_iter2.py", "/app/backend/tests/repro_memory_health.py"],
+  "success_rate": {"backend": "96% (25/26 assertions-level tests; the 1 failure is the minor idempotent-replay field leak)", "frontend": "100%"},
+  "seed_data_creation": "Created TEST_ data under alice: jobs (TEST_mem_*, TEST_usage, TEST_idem, TEST_ui_iter2), about 26 TEST_fill_/TEST_restore_ projects (all archived; there is no delete endpoint), orgs TEST_Org2_* and TEST_UIOrg2_switch (no delete endpoint), plus a TEST_ invitation that was revoked. No seed or user data was modified.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Memory: run `python tests/repro_memory_health.py <mode> [objectives_csv]` from /app/backend. It cancels if cgroup memory goes over 2000 MB and also polls /api/health. Fix tests: pytest -p xdist -n 0 tests/test_fixes_iter2.py (pytest.ini forces xdist args). UI sign-in tickets are single-use, so regenerate one per browser session with clerk_tokens.py --ticket. Create-org button testid: new-org-btn.",
+  "rca of the issue": "Iteration 1 OOM: unbounded exact-engine memo plus a 6 GB RLIMIT_AS inside a 2 GB cgroup. Now mitigated with a lazy pattern generator, a bounded 150k memo, per-solver caps, MAX_CONCURRENT=1 and MAX_ATTEMPTS=2. Verified that it no longer OOMs."
+}

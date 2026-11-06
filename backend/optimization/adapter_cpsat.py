@@ -7,7 +7,7 @@ from . import physical
 from .patterns import compatible_parts
 
 SUPPORTED_OBJECTIVES = {"stock_count", "material_cost", "total_stock_length"}
-MAX_BARS = 1500
+MAX_BARS = 800  # keeps the bar-indexed model inside the solver memory budget
 
 
 def version():
@@ -87,7 +87,7 @@ def solve(cp, time_limit, incumbent=None):
     if incumbent:
         hint(incumbent)
     solver = cp_model.CpSolver()
-    solver.parameters.num_workers = 4
+    solver.parameters.num_workers = 2
     plan, levels, lbs, first_feasible = None, 0, [], None
     status = "unknown"
     for lvl, o in enumerate(objs):
