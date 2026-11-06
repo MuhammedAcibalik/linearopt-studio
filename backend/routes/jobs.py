@@ -8,6 +8,7 @@ from typing import Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from pymongo.errors import DuplicateKeyError
 
 from core import Principal, Repo, audit, db, new_id, now_iso, require
 from optimization import hub
@@ -73,7 +74,11 @@ async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
         status = "INVALID_INPUT" if isinstance(e, InvalidInput) else "UNSUPPORTED_CONSTRAINT"
         job.update({"state": "COMPLETED", "result_status": status, "completed_at": ts,
                     "result": {"status": status, "diagnostics": [str(e)]}})
-    await Repo("jobs", p).insert(job)
+    try:
+        await Repo("jobs", p).insert(job)
+    except DuplicateKeyError:
+        prev = await db.jobs.find_one({"org_id": p.org_id, "idempotency_key": idempotency_key}, {"_id": 0, "id": 1})
+        return _public(await Repo("jobs", p).get(prev["id"]))
     await audit(p, "job.submit", "job", job["id"], detail={"mode": body.mode})
     return _public(job)
 

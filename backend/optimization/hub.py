@@ -13,7 +13,8 @@ from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
 
 HUB_VERSION = "lo-solver-hub/0.1.0"
-SOLVER_MEMORY_MB = 6144
+SOLVER_MEMORY_MB = {"exact": 768, "highs": 1024, "ortools": 1536}  # virtual-memory caps per solver process
+MAX_PARALLEL_SOLVERS = 3
 SOLVERS = {
     "exact": {"name": "LinearOpt Exact Engine", "module": "optimization.exact_engine",
               "objectives": exact_engine.SUPPORTED_OBJECTIVES, "constraints": {"max_pieces_per_pattern"}},
@@ -35,9 +36,9 @@ def capabilities():
     return out
 
 
-def _child(key, cp, budget, incumbent, inject, q):
+def _child(key, cp, budget, incumbent, inject, q, mem_mb=None):
     try:
-        mem = SOLVER_MEMORY_MB * 1024 * 1024
+        mem = (mem_mb or SOLVER_MEMORY_MB[key]) * 1024 * 1024
         resource.setrlimit(resource.RLIMIT_AS, (mem, mem))
         if inject == "crash":
             os._exit(3)

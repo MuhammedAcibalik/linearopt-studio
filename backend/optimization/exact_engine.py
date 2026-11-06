@@ -16,6 +16,7 @@ from .canonical import objective_key
 ENGINE_VERSION = "lo-exact/0.1.0"
 SUPPORTED_OBJECTIVES = {"stock_count", "material_cost", "total_stock_length", "scrap_length", "distinct_patterns"}
 ADDITIVE = {"stock_count", "material_cost", "total_stock_length", "scrap_length"}
+MEMO_LIMIT = 150_000  # bounded dominance memo keeps the engine inside its memory budget
 
 
 class _Timeout(Exception):
@@ -111,10 +112,9 @@ def _lower_bounds(cp, R, objectives):
 
 
 def _patterns_with(cp, first, R, avail):
-    """All feasible bar patterns containing at least one `first`, bounded by remaining demand."""
+    """Lazily yields every feasible bar pattern containing `first` (greedy-fullest first), bounded by demand."""
     parts, stocks = cp["parts"], cp["stocks"]
     maxp = _maxp(cp)
-    res = []
     for s_idx, s in enumerate(stocks):
         if (avail[s_idx] is not None and avail[s_idx] <= 0) or s["material"] != parts[first]["material"]:
             continue
@@ -126,22 +126,20 @@ def _patterns_with(cp, first, R, avail):
 
         def rec(j, cap, n):
             if j == len(comp):
-                res.append((cap, s_idx, tuple(counts)))
+                yield s_idx, tuple(counts)
                 return
             i = comp[j]
             mx = min(R[i], cap // parts[i]["w"], maxp - n)
             for c in range(mx, -1, -1):
                 counts[i] = c
-                rec(j + 1, cap - c * parts[i]["w"], n + c)
+                yield from rec(j + 1, cap - c * parts[i]["w"], n + c)
             counts[i] = 0
 
         top = min(R[first], s["C"] // parts[first]["w"], maxp)
         for c0 in range(top, 0, -1):
             counts[first] = c0
-            rec(0, s["C"] - c0 * parts[first]["w"], c0)
+            yield from rec(0, s["C"] - c0 * parts[first]["w"], c0)
         counts[first] = 0
-    res.sort(key=lambda x: (x[0], x[1]))  # least leftover capacity first
-    return [(s, c) for _, s, c in res]
 
 
 def solve(cp, time_limit, incumbent=None):
@@ -200,10 +198,10 @@ def solve(cp, time_limit, incumbent=None):
             prev = memo.get(state)
             if prev is not None and accv >= prev:
                 return
-            if len(memo) < 2_000_000:
+            if len(memo) < MEMO_LIMIT:
                 memo[state] = accv
         first = max((i for i in range(len(parts)) if R[i] > 0), key=lambda i: parts[i]["l"])
-        for s_idx, counts in _patterns_with(cp, first, R, avail):
+        for s_idx, counts in _patterns_with(cp, first, list(R), list(avail)):
             coef = physical.additive_coeffs(cp, s_idx, counts)
             for i, c in enumerate(counts):
                 R[i] -= c

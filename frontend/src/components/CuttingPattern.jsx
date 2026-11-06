@@ -44,7 +44,7 @@ export const CuttingBar = ({ pattern, zoom = 1 }) => {
       <div className="relative mt-1 h-4 text-[10px] text-[#475569]" style={{ width: `${zoom * 100}%`, minWidth: "100%" }}>
         {pattern.segments.filter((s) => s.kind === "part" && s.length / L > 0.06).map((s, i) => (
           <span key={i} className="tnum absolute truncate text-center" style={{ left: `${(s.start / L) * 100}%`, width: `${(s.length / L) * 100}%` }}>
-            {s.part} · {(s.length / 100).toLocaleString()}
+            {s.part} · {(s.length / 100).toLocaleString(lang === "tr" ? "tr-TR" : "en-US")}
           </span>
         ))}
       </div>

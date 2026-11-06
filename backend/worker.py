@@ -12,9 +12,9 @@ from optimization import hub
 
 log = logging.getLogger("linearopt.worker")
 WORKER_ID = f"{socket.gethostname()}-{os.getpid()}"
-MAX_CONCURRENT = 2
+MAX_CONCURRENT = 1  # preview pod has a 2 GB cgroup; one job (up to 3 capped solver processes) at a time
 LEASE_S = 30
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = 2  # a job that kills its worker is retried once, then failed (poison-job guard)
 worker_state = {"running": 0, "started_at": None, "last_tick": None, "processed": 0}
 _sync = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
 

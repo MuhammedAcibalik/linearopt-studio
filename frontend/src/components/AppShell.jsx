@@ -38,7 +38,7 @@ const WorkspaceSwitcher = () => {
   if (!me || !org) return <div className="h-9 w-56 animate-pulse rounded-md bg-[#F1F5F9]" />;
   return (
     <Select value={org.org.id} onValueChange={switchOrg}>
-      <SelectTrigger className="h-9 w-56 bg-white text-sm" data-testid="workspace-switcher"><SelectValue /></SelectTrigger>
+      <SelectTrigger className="h-9 w-72 max-w-[60vw] bg-white text-sm" data-testid="workspace-switcher" title={org.org.name}><SelectValue /></SelectTrigger>
       <SelectContent>
         {me.workspaces.map((w) => (
           <SelectItem key={w.org_id} value={w.org_id} data-testid={`workspace-option-${w.org_id}`}>{w.name}</SelectItem>
@@ -58,7 +58,7 @@ export default function AppShell() {
         <div className="px-5 py-4"><Logo /></div>
         <nav className="flex-1 space-y-0.5 px-3" data-testid="sidebar-nav">
           {nav.map(([to, key, Icon, end]) => (
-            <NavLink key={to} to={to} end={end} data-testid={`nav-${key}`}
+            <NavLink key={to} to={to} end={end} data-testid={`nav-${key.replace("nav_", "")}`}
               className={({ isActive }) => `flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors ${isActive ? "bg-[#EFF6FF] font-medium text-[#1E40AF]" : "text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]"}`}>
               <Icon size={16} strokeWidth={1.75} />{t(key)}
             </NavLink>
@@ -78,7 +78,7 @@ export default function AppShell() {
         </nav>
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 md:px-8">
           {error && <div className="mb-4 rounded-md border border-[#FECACA] bg-[#FEF2F2] p-3 text-sm text-[#991B1B]" data-testid="workspace-error">{error.message}</div>}
-          {org ? <Outlet /> : <div className="h-40 animate-pulse rounded-[10px] bg-white" />}
+          {org ? <Outlet key={org.org.id} /> : <div className="h-40 animate-pulse rounded-[10px] bg-white" />}
         </main>
       </div>
     </div>

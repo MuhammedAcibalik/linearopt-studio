@@ -102,7 +102,10 @@ async def current_user(auth: dict = Depends(require_user)) -> dict:
     uid = auth["user_id"]
     u = await db.users.find_one({"user_id": uid}, {"_id": 0})
     if u is None:
-        email, verified, name = await run_in_threadpool(_clerk_user, uid)
+        try:
+            email, verified, name = await run_in_threadpool(_clerk_user, uid)
+        except requests.RequestException:
+            raise HTTPException(status_code=503, detail="Identity provider temporarily unavailable; retry")
         admins = {x.strip().lower() for x in os.environ.get("ADMIN_EMAIL", "").split(",") if x.strip()}
         doc = {"user_id": uid, "email": email, "email_verified": verified, "name": name, "env": ENV,
                "platform_role": "platform_admin" if verified and email in admins else None,

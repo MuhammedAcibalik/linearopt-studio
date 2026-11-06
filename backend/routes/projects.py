@@ -35,7 +35,8 @@ async def list_projects(p: Principal = Depends(require("project:read")), q: str 
     flt = {} if status == "all" else {"status": status}
     if q:
         flt["name"] = {"$regex": re.escape(q), "$options": "i"}
-    items = await repo.find(flt, sort=("updated_at", -1), skip=(page - 1) * size, limit=size)
+    items = [{k: v for k, v in d.items() if k != "_id"} for d in
+             await repo.find(flt, sort=("updated_at", -1), skip=(page - 1) * size, limit=size)]
     return {"items": items, "total": await repo.count(flt), "page": page, "size": size}
 
 
@@ -68,8 +69,11 @@ def _job_summary(j):
 @router.patch("/{pid}")
 async def patch_project(pid: str, body: ProjectPatch, p: Principal = Depends(require("project:write"))):
     repo = Repo("projects", p)
-    await repo.get(pid)
+    cur = await repo.get(pid)
     changes = body.model_dump(exclude_unset=True, exclude={"version"})
+    if changes.get("status") == "active" and cur["status"] != "active" and \
+            await repo.count({"status": "active"}) >= p.entitlements["max_projects"]:
+        raise HTTPException(status_code=402, detail="Active project limit of current plan reached")
     res = await repo.update({"id": pid, "version": body.version},
                             {"$set": {**changes, "updated_at": now_iso()}, "$inc": {"version": 1}})
     if not res.matched_count:

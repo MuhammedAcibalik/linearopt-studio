@@ -35,7 +35,7 @@ async def current_org(p: Principal = Depends(get_principal)):
     org = await db.organizations.find_one({"id": p.org_id}, {"_id": 0})
     usage = {"members": await db.memberships.count_documents({"org_id": p.org_id}),
              "projects": await db.projects.count_documents({"org_id": p.org_id, "status": {"$ne": "archived"}}),
-             "active_jobs": await db.jobs.count_documents({"org_id": p.org_id, "state": {"$in": ["QUEUED", "RUNNING"]}}),
+             "active_jobs": await db.jobs.count_documents({"org_id": p.org_id, "state": {"$in": ["QUEUED", "RUNNING", "VERIFYING"]}}),
              "jobs_total": await db.jobs.count_documents({"org_id": p.org_id})}
     return {"org": org, "role": p.org_role, "permissions": sorted(__import__("core").PERMS[p.org_role]),
             "entitlements": PLANS[p.plan], "usage": usage, "roles": ROLES,

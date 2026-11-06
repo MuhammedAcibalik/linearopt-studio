@@ -47,8 +47,9 @@ async def invite(body: InviteIn, p: Principal = Depends(require("team:manage")))
            "invited_by": p.user_id, "created_at": now_iso()}
     await db.invitations.update_one({"org_id": p.org_id, "email": email, "status": "pending"}, {"$setOnInsert": inv},
                                     upsert=True)
+    inv = await db.invitations.find_one({"org_id": p.org_id, "email": email, "status": "pending"}, {"_id": 0})
     await audit(p, "team.invite", "invitation", inv["id"], detail={"role": body.role})
-    return {k: v for k, v in inv.items()}
+    return inv
 
 
 @router.delete("/invitations/{inv_id}")

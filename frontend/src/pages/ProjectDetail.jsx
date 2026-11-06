@@ -57,7 +57,7 @@ export default function ProjectDetail() {
           <div className="space-y-3">
             <Field label={t("name")}><input disabled={ro} className={inp} value={form.name} onChange={(e) => edit("name", e.target.value)} data-testid="project-detail-name" /></Field>
             <Field label={t("description")}><input disabled={ro} className={inp} value={form.description} onChange={(e) => edit("description", e.target.value)} data-testid="project-detail-desc" /></Field>
-            <Field label="Notes"><textarea disabled={ro} className="h-32 w-full rounded-md border border-[#E2E8F0] p-2 text-sm" value={form.notes} onChange={(e) => edit("notes", e.target.value)} data-testid="project-detail-notes" /></Field>
+            <Field label={lang === "tr" ? "Notlar" : "Notes"}><textarea disabled={ro} className="h-32 w-full rounded-md border border-[#E2E8F0] p-2 text-sm" value={form.notes} onChange={(e) => edit("notes", e.target.value)} data-testid="project-detail-notes" /></Field>
           </div>
         </Panel>
         <Panel title={t("history")} testId="project-history"><JobsTable items={p.jobs} /></Panel>

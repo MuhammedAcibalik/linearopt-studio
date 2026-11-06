@@ -1,0 +1,54 @@
+{
+  "summary": "First full run of LinearOpt Studio Phase 1. Backend: 21 new e2e API tests (auth 401s, /me bootstrap, GLOBAL_OPTIMAL small instance = 5 bars + verification valid + all objectives proven, UNSUPPORTED_CONSTRAINT / INVALID_INPUT / PROVEN_INFEASIBLE, failure injection, idempotency, cancel, CSV, projects CRUD + 409 stale version + archive/restore/duplicate + job history, materials CRUD + 409 duplicate code, tenant isolation, team/org flow incl. 402 on personal, 403 grant above rank, 409 last owner) plus 3 failure-injection variants. 20/21 passed first time; the 1 failure was a one-off 502 from ingress and passed on retry. The existing regression test_optimization.py passed (77 passed, 8 skipped). Frontend: landing TR/EN, ticket sign-in, session kept after reload, Quick Optimization -> job detail (GLOBAL_OPTIMAL badge, KPIs, 3 patterns with blue parts, objective vector, verification, attempts, zoom in/out), cancel from UI, unsupported-constraint diagnostics, 404 job error, Projects create + autosave (v1 -> 'Değişiklik var…' -> 'Kaydedildi v2', still there after reload), Materials create, Settings shows entitlements and Iyzico not configured, create org + workspace switcher, Team invite in org. All of these work. CRITICAL: a medium-size exact job (30 part types, about 1,300 pieces, 2 stock lengths) pushed container memory from 1.08 GB to 2.02 GB in 4 s. That hits the 2 GB cgroup limit, and the whole preview pod restarted (frontend and backend both returned 502).",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/jobs (worker -> optimization/hub.py _child / exact_engine.solve)", "issue": "Solver child processes get RLIMIT_AS = SOLVER_MEMORY_MB = 6144 MB, but the container cgroup memory.max is 2 GB (2147483648). The exact engine's memoized state grows without bound on medium instances (30 part types, qty 40-69, stocks 6000/6500, kerf 3, mode exact, time_limit 30). Memory went 1085 MB -> 2021 MB within about 4.4 s. One run that was not cancelled OOM-killed the container: every service restarted and the site returned Cloudflare 502. The lease-recovery worker then re-queued the job (attempt 2), so the same input can crash the pod again on every restart, until MAX_ATTEMPTS is reached. Any tenant can take down the service with one submission.", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/team/invite", "issue": "When a pending invite for the same email already exists, the upsert with $setOnInsert keeps the old document, but the response returns a newly generated id that was never saved. A revoke using that id returns 404."},
+      {"endpoint": "POST /api/jobs (Idempotency-Key)", "issue": "Two concurrent requests with the same key: both miss the find_one check, and the second insert hits the unique index org_idem. That raises DuplicateKeyError -> 500 instead of returning the first job. Also a reused key with a different body silently returns the old job; a 409 or 422 would be clearer."},
+      {"endpoint": "GET /api/orgs/current", "issue": "usage.active_jobs counts only QUEUED/RUNNING. The concurrency check in submit_job also counts VERIFYING, so the two numbers can disagree."},
+      {"endpoint": "PATCH /api/projects/{id} status=active", "issue": "Restoring an archived project does not re-check the max_projects limit, so the plan limit can be exceeded by archiving and restoring."},
+      {"endpoint": "core.current_user", "issue": "If the Clerk user lookup fails (requests HTTPError or timeout), the error is unhandled and returns a generic 500. It should map to 503 'unavailable', so a later request can retry cleanly."},
+      {"endpoint": "Failure injection: highs 'invalid_output'", "issue": "On the small instance the exact engine proves optimality first, so HiGHS always ends as 'stopped' and the invalid_output path is never exercised end-to-end through the API. The crash path is exercised (ortools 'crashed' when exact is not requested). No invalid plan was ever published. best_solver shows 'constructive', but the attempts list only shows 'exact', which could confuse users."},
+      {"endpoint": "General", "issue": "No DELETE endpoints for materials or organizations, so test data (TEST_M_*, TEST_MUI_*, TEST_Org_*, TEST_UIOrg_*) cannot be cleaned up."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Settings.jsx workspace name input", "issue": "useState(org.org.name) is set only on first render. After creating a new org (which auto-switches) or switching workspaces, the name field still shows the previous workspace's name. Clicking 'Kaydet' would rename the current org with the wrong name. Fix: sync the field with useEffect on org.org.id, or set key={org.org.id}.", "selector": "[data-testid='org-name-input']", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "i18n / number formatting", "issues": ["Cutting segment labels use the en-US thousands separator ('A · 1,250') while the headers on the same page use TR ('6.000 mm'). The landing demo bar does the same.", "Untranslated strings in the TR UI: 'Notes' label (ProjectDetail), 'Solver' column header, entitlement keys shown raw (max_members, max_projects, concurrent_jobs, max_time_limit_s), material family values raw (aluminum_profile), status 'active/inactive', roles (owner/viewer), Team helper text 'The invitee joins…', SCIP/Gurobi reasons, backend diagnostics ('Cancelled by user', 'Constraint type ... has no registered mathematical semantics'), and the solver outcomes (optimal/stopped/incompatible)."]},
+      {"screen": "Header workspace switcher", "issue_note": "", "issues": ["The personal workspace name 'alice+clerk_test@example.com · Kişisel' is cut off in the 224px trigger ('alice+clerk_test@example.c…'). Widen the trigger or show a tooltip."]},
+      {"screen": "Projects create", "issues": ["After creating a project, the user stays on the list. Consider opening the new project's detail page."]},
+      {"screen": "Sidebar nav testids", "issues": ["The testids come out double-prefixed: 'nav-nav_optimize', 'nav-nav_projects'. They work, but they are awkward to use."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_api_e2e.py", "/app/backend/tests/test_failure_injection_e2e.py", "/app/backend/tests/repro_memory.py", "/app/backend/tests/test_optimization.py", "/app/test_reports/pytest/pytest_api_e2e.xml"],
+  "action_items": [
+    "CRITICAL: Cap solver memory to the real container budget. Read /sys/fs/cgroup/memory.max and divide what is left (after the backend's baseline) across children × MAX_CONCURRENT jobs, instead of SOLVER_MEMORY_MB=6144. Also watch child RSS (e.g. psutil) and kill the child when it goes over. Also bound the exact engine's memo/state table (max entries) and fall back to FEASIBLE_NOT_PROVEN with the incumbent. Once fixed, re-run /app/backend/tests/repro_memory.py; peak memory must stay well below 2 GB and the job must finish without a pod restart.",
+    "Stop re-queuing (in worker._recover) jobs whose earlier attempt likely killed the process, or lower MAX_ATTEMPTS for this case. Otherwise one bad job can crash the pod over and over.",
+    "Fix Settings.jsx: sync the org-name input when the active org changes.",
+    "Team invite: return the invitation document that is actually stored (find it after the upsert).",
+    "Idempotency: catch DuplicateKeyError on insert and return the existing job.",
+    "Finish TR localization for the leftover English strings, and use TR number formatting in the CuttingPattern labels."
+  ],
+  "critical_code_review_comments": [
+    "hub.py: SOLVER_MEMORY_MB=6144 is larger than the container limit (2 GB). RLIMIT_AS limits virtual memory per process, so N children can together use N × 6 GB. This is the root cause of the OOM.",
+    "exact_engine.solve calls sys.setrecursionlimit(1_000_000) and memoizes on (tuple(R), avail) state with no limit on size, so it can recurse very deep and use unbounded memory.",
+    "routes/jobs.py: _rate is an in-process dict and is lost on restart and not shared across replicas. Acceptable for an MVP.",
+    "routes/account.py uses __import__('core').PERMS; import PERMS directly instead.",
+    "Settings.jsx stale state: see ui_bugs."
+  ],
+  "updated_files": ["/app/backend/tests/test_api_e2e.py", "/app/backend/tests/test_failure_injection_e2e.py", "/app/backend/tests/repro_memory.py"],
+  "success_rate": {"backend": "96% (all 20 functional API tests pass; the one first-run failure was an ingress 502 that passed on retry; the OOM issue is outside these tests)", "frontend": "95% (all requested flows work; one HIGH stale-state bug in Settings)"},
+  "flaky_tests": ["TestAuth::test_401_without_token[/me]: one 502 from ingress on the first request of the run; 3/3 retries returned 401"],
+  "test_credentials": "alice+clerk_test@example.com and bob+clerk_test@example.com from /app/memory/test_credentials.md (tokens via tests/clerk_tokens.py; tickets are single-use)",
+  "seed_data_creation": "Created in alice's personal workspace: TEST_proj_* and TEST_UI_* projects (archived) and their duplicates (archived), materials TEST_M_* and TEST_MUI_* (no delete endpoint), and about 25 jobs. Created orgs TEST_Org_* (bob invited, then removed) and TEST_UIOrg_* (invite revoked); these orgs cannot be deleted.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_api_e2e.py -n 0 -v (it is sequential and uses alice's personal workspace, plan concurrent_jobs=1, so submit() retries on 429). Sign-in tickets are single-use: generate a fresh one inside each browser script with subprocess. Sidebar testids look like nav-nav_optimize. DO NOT let large exact jobs run uncancelled until the memory cap is fixed: it OOM-kills the whole pod. repro_memory.py cancels automatically above 1.7 GB.",
+  "rca of the issue": "OOM: hub._child sets RLIMIT_AS to 6144 MB, but the pod's cgroup memory.max is 2048 MB. The exact engine's memoized branch-and-bound state on a medium instance (30 part types, about 1,300 pieces, 2 stock lengths) grows about 230 MB/s. In about 4.5 s the cgroup limit is hit, the kernel OOM killer takes out the pod (all supervisor services restart, Cloudflare 502), and the worker's lease recovery re-queues the job (attempt 2). Reproduce: python /app/backend/tests/repro_memory.py exact (it auto-cancels at 1.7 GB; peak seen was 2021 MB). Mitigation: derive the per-child memory budget from the cgroup limit, monitor RSS, bound the memo table, and degrade to FEASIBLE_NOT_PROVEN with the incumbent."
+}
