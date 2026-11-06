@@ -12,10 +12,24 @@ from optimization import hub
 
 log = logging.getLogger("linearopt.worker")
 WORKER_ID = f"{socket.gethostname()}-{os.getpid()}"
-MAX_CONCURRENT = 1  # preview pod has a 2 GB cgroup; one job (up to 3 capped solver processes) at a time
+def _job_slots():
+    """Resource-aware concurrency: one slot per JOB_RESERVATION_MB of cgroup memory above the service baseline."""
+    try:
+        raw = open("/sys/fs/cgroup/memory.max").read().strip()
+        total_mb = os.cpu_count() * 4096 if raw == "max" else int(raw) // 2**20
+    except OSError:
+        total_mb = 4096
+    by_mem = (total_mb - BASELINE_MB) // JOB_RESERVATION_MB
+    by_cpu = (os.cpu_count() or 2) // 4
+    return max(1, min(by_mem, by_cpu, 32))
+
+
+BASELINE_MB = 1400  # API, frontend dev server and MongoDB in the preview pod
+JOB_RESERVATION_MB = 900  # measured peak RSS of one portfolio job (see SOLVER_PERFORMANCE_REPORT.md)
+MAX_CONCURRENT = _job_slots()
 LEASE_S = 30
 MAX_ATTEMPTS = 2  # a job that kills its worker is retried once, then failed (poison-job guard)
-worker_state = {"running": 0, "started_at": None, "last_tick": None, "processed": 0}
+worker_state = {"running": 0, "started_at": None, "last_tick": None, "processed": 0, "slots": None}
 _sync = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
 
 
@@ -65,11 +79,21 @@ def _execute(job_id: str):
 
 
 def _claim():
-    return _sync.jobs.find_one_and_update(
-        {"state": "QUEUED", "cancel_requested": {"$ne": True}},
-        {"$set": {"state": "RUNNING", "worker_id": WORKER_ID, "started_at": _iso(),
-                  "lease_until": _iso(_now() + timedelta(seconds=LEASE_S))}, "$inc": {"attempt": 1}},
-        sort=[("queued_at", 1)], return_document=ReturnDocument.AFTER, projection={"id": 1})
+    """Fair claim: highest priority first, then the organization with the fewest running jobs, then FIFO."""
+    running = {d["_id"]: d["n"] for d in _sync.jobs.aggregate([
+        {"$match": {"state": {"$in": ["RUNNING", "VERIFYING"]}}}, {"$group": {"_id": "$org_id", "n": {"$sum": 1}}}])}
+    queued = list(_sync.jobs.find({"state": "QUEUED", "cancel_requested": {"$ne": True}},
+                                  {"id": 1, "org_id": 1, "priority": 1, "queued_at": 1}).sort("queued_at", 1).limit(200))
+    queued.sort(key=lambda j: (-j.get("priority", 0), running.get(j["org_id"], 0), j["queued_at"]))
+    for cand in queued:
+        job = _sync.jobs.find_one_and_update(
+            {"id": cand["id"], "state": "QUEUED"},
+            {"$set": {"state": "RUNNING", "worker_id": WORKER_ID, "started_at": _iso(),
+                      "lease_until": _iso(_now() + timedelta(seconds=LEASE_S))}, "$inc": {"attempt": 1}},
+            return_document=ReturnDocument.AFTER, projection={"id": 1})
+        if job:
+            return job
+    return None
 
 
 def _recover():
@@ -99,6 +123,7 @@ async def _run_one(job_id):
 
 async def worker_loop():
     worker_state["started_at"] = _iso()
+    worker_state["slots"] = MAX_CONCURRENT
     tick = 0
     while True:
         try:

@@ -106,10 +106,8 @@ async def current_user(auth: dict = Depends(require_user)) -> dict:
             email, verified, name = await run_in_threadpool(_clerk_user, uid)
         except requests.RequestException:
             raise HTTPException(status_code=503, detail="Identity provider temporarily unavailable; retry")
-        admins = {x.strip().lower() for x in os.environ.get("ADMIN_EMAIL", "").split(",") if x.strip()}
         doc = {"user_id": uid, "email": email, "email_verified": verified, "name": name, "env": ENV,
-               "platform_role": "platform_admin" if verified and email in admins else None,
-               "personal_org_id": new_id(), "created_at": now_iso()}
+               "platform_role": None, "personal_org_id": new_id(), "created_at": now_iso()}
         res = await db.users.update_one({"user_id": uid}, {"$setOnInsert": doc}, upsert=True)
         u = await db.users.find_one({"user_id": uid}, {"_id": 0})
         if res.upserted_id is not None:
@@ -142,9 +140,29 @@ def require(perm: str):
     return dep
 
 
-async def require_platform_admin(u: dict = Depends(current_user)) -> dict:
+async def require_platform_admin(request: Request, auth: dict = Depends(require_user),
+                                 u: dict = Depends(current_user)) -> dict:
+    """Privileged access needs ALL of: DB grant made by the offline provisioning script, the immutable Clerk user id in
+    PLATFORM_ADMIN_USER_IDS, a verified email, a non-test identity in live, and (when REQUIRE_ADMIN_MFA=true) a
+    second factor in the session token."""
+    allow = {x.strip() for x in os.environ.get("PLATFORM_ADMIN_USER_IDS", "").split(",") if x.strip()}
+    claims = auth.get("claims", {})
+    fva = claims.get("fva") or [-1, -1]
+    reasons = []
     if u.get("platform_role") != "platform_admin":
+        reasons.append("no provisioned grant")
+    if u["user_id"] not in allow:
+        reasons.append("identity not allow-listed")
+    if not u.get("email_verified"):
+        reasons.append("email not verified")
+    if ENV == "live" and "+clerk_test" in (u.get("email") or ""):
+        reasons.append("test identity")
+    if os.environ.get("REQUIRE_ADMIN_MFA") == "true" and (len(fva) < 2 or fva[1] is None or fva[1] < 0):
+        reasons.append("second factor required")
+    if reasons:
+        await audit_raw(u["user_id"], None, "platform.admin_access", "platform", "ops", outcome="deny", detail=reasons)
         raise HTTPException(status_code=403, detail="Platform administrator only")
+    await audit_raw(u["user_id"], None, "platform.admin_access", "platform", "ops")
     return u
 
 

@@ -26,6 +26,9 @@ def solve(cp, time_limit, incumbent=None):
     except PatternLimit:
         return {"status": "incompatible", "reason": f"more than {PATTERN_LIMIT} feasible patterns"}
     parts, stocks = cp["parts"], cp["stocks"]
+    top = max([s["cost"] for s in stocks] + [s["L"] for s in stocks]) * max(p["d"] for p in parts)
+    if top >= 2**52:
+        return {"status": "incompatible", "reason": "objective magnitude exceeds exact double-precision range"}
     h = highspy.Highs()
     h.setOptionValue("output_flag", False)
     h.setOptionValue("mip_rel_gap", 0.0)
@@ -77,6 +80,8 @@ def solve(cp, time_limit, incumbent=None):
         plan = [(pats[j][0], pats[j][1], int(round(h.val(x)))) for j, x in enumerate(xs) if round(h.val(x)) > 0]
         first_feasible = first_feasible or time.monotonic() - t0
         val = int(round(h.getInfo().objective_function_value))
+        if abs(h.getInfo().objective_function_value - val) > 1e-6:
+            return {"status": "error", "reason": "non-integral objective reported"}
         if st == MS.kOptimal:
             levels += 1
             lbs.append(val)

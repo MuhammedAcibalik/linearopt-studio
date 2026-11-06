@@ -1,0 +1,124 @@
+{
+  "objectives": [
+    "stock_count"
+  ],
+  "mode": "portfolio",
+  "time_limit_s": 30,
+  "pieces": 1635,
+  "part_types": 30,
+  "feasible_patterns": ">20000",
+  "pattern_enumeration_s": 0.026,
+  "status": "FEASIBLE_NOT_PROVEN",
+  "best_solver": "cg",
+  "objective_vector": [
+    {
+      "key": "stock_count",
+      "value": 226,
+      "proven": false
+    }
+  ],
+  "bounds": {
+    "objective": "stock_count",
+    "upper": 226,
+    "lower": 224,
+    "gap": 0.00885
+  },
+  "certified_bounds": {
+    "stock_count": 224
+  },
+  "proof_basis": null,
+  "timings": {
+    "presolve_s": 0.0,
+    "first_feasible_s": 0.0032,
+    "total_s": 38.8264
+  },
+  "strategy": "mode=portfolio; capability-compatible: ['exact', 'ortools', 'highs', 'cg']",
+  "attempts": [
+    {
+      "solver": "highs",
+      "outcome": "incompatible",
+      "duration_s": 0.914,
+      "peak_rss_mb": 49.0,
+      "cpu_s": 0.247,
+      "memory_cap_mb": 1024,
+      "model": null,
+      "nodes": null,
+      "first_feasible_s": null,
+      "lower_bound": null,
+      "lp_bound": null,
+      "objective": null,
+      "verified": null,
+      "reason": "more than 20000 feasible patterns",
+      "error": null
+    },
+    {
+      "solver": "cg",
+      "outcome": "feasible",
+      "duration_s": 6.507,
+      "peak_rss_mb": 44.6,
+      "cpu_s": 2.068,
+      "memory_cap_mb": 1024,
+      "model": {
+        "rows": 30,
+        "lp_solves": 35,
+        "columns": 104
+      },
+      "nodes": null,
+      "first_feasible_s": 6.083246841997607,
+      "lower_bound": null,
+      "lp_bound": {
+        "stock_count": 224.33908045977014
+      },
+      "objective": [
+        226
+      ],
+      "verified": true,
+      "reason": null,
+      "error": null
+    },
+    {
+      "solver": "exact",
+      "outcome": "feasible",
+      "duration_s": 30.502,
+      "peak_rss_mb": 35.2,
+      "cpu_s": 9.345,
+      "memory_cap_mb": 768,
+      "model": null,
+      "nodes": 444928,
+      "first_feasible_s": 0.0019037399906665087,
+      "lower_bound": [
+        224
+      ],
+      "lp_bound": null,
+      "objective": [
+        226
+      ],
+      "verified": true,
+      "reason": null,
+      "error": null
+    },
+    {
+      "solver": "ortools",
+      "outcome": "feasible",
+      "duration_s": 32.02,
+      "peak_rss_mb": 315.9,
+      "cpu_s": 19.224,
+      "memory_cap_mb": 1536,
+      "model": {
+        "bars": 476
+      },
+      "nodes": null,
+      "first_feasible_s": 29.995727083995007,
+      "lower_bound": [
+        0
+      ],
+      "lp_bound": null,
+      "objective": [
+        238
+      ],
+      "verified": true,
+      "reason": null,
+      "error": null
+    }
+  ]
+}

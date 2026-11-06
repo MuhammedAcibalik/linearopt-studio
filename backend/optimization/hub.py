@@ -8,12 +8,12 @@ import queue
 import resource
 import time
 
-from . import exact_engine, physical, verifier
+from . import bounds, exact_engine, physical, verifier
 from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
 
 HUB_VERSION = "lo-solver-hub/0.1.0"
-SOLVER_MEMORY_MB = {"exact": 768, "highs": 1024, "ortools": 1536}  # virtual-memory caps per solver process
+SOLVER_MEMORY_MB = {"exact": 768, "highs": 1024, "ortools": 1536, "cg": 1024}  # virtual-memory caps per solver process
 MAX_PARALLEL_SOLVERS = 3
 SOLVERS = {
     "exact": {"name": "LinearOpt Exact Engine", "module": "optimization.exact_engine",
@@ -23,6 +23,9 @@ SOLVERS = {
     "highs": {"name": "HiGHS MIP", "module": "optimization.adapter_highs",
               "objectives": {"stock_count", "material_cost", "total_stock_length", "scrap_length", "distinct_patterns",
                              "reusable_remnant"}, "constraints": {"max_pieces_per_pattern"}},
+    "cg": {"name": "HiGHS column generation (LP dual bound)", "module": "optimization.adapter_cg",
+           "objectives": {"stock_count", "material_cost", "total_stock_length", "scrap_length", "distinct_patterns",
+                          "reusable_remnant"}, "constraints": set(), "bound_provider": True},
 }
 UNAVAILABLE = {"scip": "SCIP adapter not installed in this runtime (planned, Phase 2)",
                "gurobi": "Requires a valid commercial Gurobi production license (not configured)"}
@@ -49,6 +52,9 @@ def _child(key, cp, budget, incumbent, inject, q, mem_mb=None):
         mod = importlib.import_module(SOLVERS[key]["module"])
         res = mod.solve(cp, budget, incumbent)
         res["version"] = mod.version() if hasattr(mod, "version") else exact_engine.ENGINE_VERSION
+        ru = resource.getrusage(resource.RUSAGE_SELF)
+        res["peak_rss_mb"] = round(ru.ru_maxrss / 1024, 1)
+        res["cpu_s"] = round(ru.ru_utime + ru.ru_stime, 3)
         if inject == "invalid_output" and res.get("plan"):
             s, c, r = res["plan"][0]
             c = list(c)
@@ -113,7 +119,7 @@ def select(cp, mode, requested):
             n_pat = len(enumerate_patterns(cp, 20000))
         except PatternLimit:
             n_pat = None
-        chosen = ["exact"] + (["highs"] if n_pat is not None else []) + (["ortools"] if pieces <= 600 else [])
+        chosen = ["exact", "cg"] + (["highs"] if n_pat is not None else []) + (["ortools"] if pieces <= 600 else [])
         chosen = [c for c in chosen if c in compat]
         rationale += f"; patterns={n_pat if n_pat is not None else '>20000'}, pieces={pieces} -> {chosen}"
     else:
@@ -197,6 +203,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     hard_deadline = time.monotonic() + budget + 8
     cancelled = False
     full_proof = False
+    duals = {}
 
     def record(key, outcome, payload):
         nonlocal full_proof
@@ -210,7 +217,11 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             att.update({"outcome": st, "levels_proven": payload.get("levels_proven", 0),
                         "lower_bound": payload.get("lower_bound"), "basis": payload.get("basis"),
                         "reason": payload.get("reason"), "model": payload.get("model"), "nodes": payload.get("nodes"),
+                        "peak_rss_mb": payload.get("peak_rss_mb"), "cpu_s": payload.get("cpu_s"),
+                        "memory_cap_mb": SOLVER_MEMORY_MB[key], "lp_bound": payload.get("lp_bound"),
                         "first_feasible_s": payload.get("first_feasible_s")})
+            if payload.get("duals"):
+                duals[key] = payload["duals"]
             if payload.get("plan"):
                 pub, rep, okey = _evaluate(cp, payload["plan"])
                 att["verified"] = okey is not None
@@ -262,7 +273,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
 
     on_event({"stage": "VERIFYING", "message": "Comparing verified candidates and proof claims"})
     ext_failed = all(a["outcome"] in ("crashed", "error", "timeout", "unknown", "incompatible")
-                     for a in res["attempts"] if a["solver"] != "exact")
+                     for a in res["attempts"] if a["solver"] not in ("exact", "cg"))
     if not candidates:
         infeasible = [a for a in res["attempts"] if a["outcome"] == "infeasible"]
         if infeasible:
@@ -281,12 +292,26 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             res["diagnostics"].append(f"{c['solver']}: optimality claim contradicted by a better verified solution; claim ignored")
         if n > levels:
             levels, basis = n, next(a.get("basis") for a in res["attempts"] if a["solver"] == c["solver"])
+    cert = {}
+    for k in ("stock_count", "total_stock_length"):  # L1-type certificate: profits = item weights
+        lb = bounds.certify(cp, k, [p["w"] for p in cp["parts"]])
+        if lb is not None:
+            cert[k] = lb
+    for ys in duals.values():
+        for kind, y in ys.items():
+            lb = bounds.certify(cp, kind, bounds.scaled(y))
+            if lb is not None and lb > cert.get(kind, -1):
+                cert[kind] = lb
+    lvl = bounds.level_bounds(cp, cert)
+    res["certified_bounds"] = lvl
+    if hub_lb:
+        hub_lb = [max(v, lvl[o]) if v is not None and o in lvl else v for v, o in zip(hub_lb, objs)]
     if hub_lb:
         n = 0
         while n < len(objs) and hub_lb[n] is not None and best["key"][n] == hub_lb[n]:
             n += 1
         if n > levels:
-            levels, basis = n, "verified incumbent equals Solver Hub relaxation lower bound"
+            levels, basis = n, "verified incumbent equals certified lower bound (exact-integer Farley/LP-dual certificate)"
     lbs = [hub_lb[0]] if hub_lb and hub_lb[0] is not None else []
     lbs += [a["lower_bound"][0] for a in res["attempts"] if a.get("lower_bound") and a.get("verified") is not False]
     lb1 = best["key"][0] if levels >= 1 else (max(lbs) if lbs else None)

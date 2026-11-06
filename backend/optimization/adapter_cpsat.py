@@ -43,6 +43,9 @@ def solve(cp, time_limit, incumbent=None):
     if any(o not in SUPPORTED_OBJECTIVES for o in objs):
         return {"status": "incompatible", "reason": "objective not supported by CP-SAT adapter"}
     nb = _bar_bounds(cp, incumbent)
+    big = max([s["cost"] for s in cp["stocks"]] + [s["L"] for s in cp["stocks"]]) * max(1, sum(nb))
+    if big >= 2**53 or any(p["d"] >= 2**31 for p in cp["parts"]):
+        return {"status": "incompatible", "reason": "coefficients exceed safe integer range of the CP-SAT model"}
     if sum(nb) > MAX_BARS:
         return {"status": "incompatible", "reason": f"bar-indexed model too large ({sum(nb)} > {MAX_BARS} bars)"}
     parts, stocks = cp["parts"], cp["stocks"]
@@ -88,6 +91,8 @@ def solve(cp, time_limit, incumbent=None):
         hint(incumbent)
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 2
+    solver.parameters.relative_gap_limit = 0.0
+    solver.parameters.absolute_gap_limit = 0.5  # objectives are integral: OPTIMAL then implies a zero integer gap
     plan, levels, lbs, first_feasible = None, 0, [], None
     status = "unknown"
     for lvl, o in enumerate(objs):

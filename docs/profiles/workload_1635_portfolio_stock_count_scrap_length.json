@@ -1,0 +1,102 @@
+{
+  "objectives": [
+    "stock_count",
+    "scrap_length"
+  ],
+  "mode": "portfolio",
+  "time_limit_s": 30,
+  "pieces": 1635,
+  "part_types": 30,
+  "feasible_patterns": ">20000",
+  "pattern_enumeration_s": 0.059,
+  "status": "FEASIBLE_NOT_PROVEN",
+  "best_solver": "exact",
+  "objective_vector": [
+    {
+      "key": "stock_count",
+      "value": 227,
+      "proven": false
+    },
+    {
+      "key": "scrap_length",
+      "value": 2266500,
+      "proven": false
+    }
+  ],
+  "bounds": {
+    "objective": "stock_count",
+    "upper": 227,
+    "lower": 224,
+    "gap": 0.013216
+  },
+  "certified_bounds": {
+    "stock_count": 224,
+    "scrap_length": 417750
+  },
+  "proof_basis": null,
+  "timings": {
+    "presolve_s": 0.0,
+    "first_feasible_s": 0.0034,
+    "total_s": 34.7678
+  },
+  "strategy": "mode=portfolio; capability-compatible: ['exact', 'highs', 'cg']",
+  "attempts": [
+    {
+      "solver": "highs",
+      "outcome": "incompatible",
+      "duration_s": 1.19,
+      "peak_rss_mb": 48.4,
+      "cpu_s": 0.261,
+      "memory_cap_mb": 1024,
+      "model": null,
+      "nodes": null,
+      "first_feasible_s": null,
+      "lower_bound": null,
+      "lp_bound": null,
+      "objective": null,
+      "verified": null,
+      "reason": "more than 20000 feasible patterns",
+      "error": null
+    },
+    {
+      "solver": "cg",
+      "outcome": "crashed",
+      "duration_s": 2.441,
+      "peak_rss_mb": null,
+      "cpu_s": null,
+      "memory_cap_mb": null,
+      "model": null,
+      "nodes": null,
+      "first_feasible_s": null,
+      "lower_bound": null,
+      "lp_bound": null,
+      "objective": null,
+      "verified": null,
+      "reason": null,
+      "error": "process exited with code -6"
+    },
+    {
+      "solver": "exact",
+      "outcome": "feasible",
+      "duration_s": 30.512,
+      "peak_rss_mb": 34.6,
+      "cpu_s": 28.745,
+      "memory_cap_mb": 768,
+      "model": null,
+      "nodes": 2272256,
+      "first_feasible_s": 0.0018822900019586086,
+      "lower_bound": [
+        224,
+        0
+      ],
+      "lp_bound": null,
+      "objective": [
+        227,
+        2266500
+      ],
+      "verified": true,
+      "reason": null,
+      "error": null
+    }
+  ]
+}
