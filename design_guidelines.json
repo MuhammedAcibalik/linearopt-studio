@@ -1,0 +1,118 @@
+{
+  "name": "LinearOpt Studio",
+  "description": "Universal 1D cutting-stock optimization SaaS for manufacturing engineers, workshop managers and fabricators on desktop workstations.",
+  "build_now": "Choose the smallest useful set of features from the user's scope that delivers the fastest aha moment through a complete core workflow, honoring explicit user priorities.",
+  "tokens": {
+    "colors": {
+      "primary": "#2563EB",
+      "on-primary": "#FFFFFF",
+      "primary-container": "#EFF6FF",
+      "on-primary-container": "#1E40AF",
+      "background": "#F8FAFC",
+      "surface": "#FFFFFF",
+      "surface-container": "#F1F5F9",
+      "on-surface": "#0F172A",
+      "on-surface-variant": "#64748B",
+      "outline": "#94A3B8",
+      "outline-variant": "#E2E8F0",
+      "error": "#DC2626",
+      "on-error": "#FFFFFF",
+      "error-container": "#FEF2F2",
+      "on-error-container": "#991B1B",
+      "success-container": "#ECFDF5",
+      "on-success-container": "#065F46",
+      "warning-container": "#FFFBEB",
+      "on-warning-container": "#92400E",
+      "info-container": "#EFF6FF",
+      "on-info-container": "#1E40AF",
+      "chart-1": "#2563EB",
+      "chart-2": "#059669",
+      "chart-3": "#D97706",
+      "chart-4": "#6366F1"
+    },
+    "typography": {
+      "headline-lg": {"fontFamily": "Inter", "fontSize": "24px", "fontWeight": 600, "lineHeight": 1.25},
+      "headline-md": {"fontFamily": "Inter", "fontSize": "18px", "fontWeight": 600, "lineHeight": 1.35},
+      "body-md": {"fontFamily": "Inter", "fontSize": "14px", "fontWeight": 400, "lineHeight": 1.5},
+      "label-lg": {"fontFamily": "Inter", "fontSize": "14px", "fontWeight": 500, "lineHeight": 1.4},
+      "label-md": {"fontFamily": "Inter", "fontSize": "12px", "fontWeight": 500, "lineHeight": 1.4},
+      "number-lg": {"fontFamily": "Inter", "fontSize": "28px", "fontWeight": 600, "lineHeight": 1.2, "fontFeature": "tnum"},
+      "body-lg": {"fontFamily": "Inter", "fontSize": "16px", "fontWeight": 400, "lineHeight": 1.6},
+      "display-lg": {"fontFamily": "Inter", "fontSize": "40px", "fontWeight": 600, "lineHeight": 1.15}
+    },
+    "rounded": {"sm": "4px", "md": "6px", "lg": "10px", "full": "9999px"},
+    "spacing": {"base": "4px", "sm": "8px", "md": "16px", "lg": "24px", "xl": "32px", "control": "36px", "row": "40px", "content-max": "1440px"},
+    "components": {
+      "button-primary": {"backgroundColor": "{colors.primary}", "textColor": "{colors.on-primary}", "rounded": "{rounded.md}", "height": "{spacing.control}"},
+      "button-secondary": {"backgroundColor": "{colors.surface}", "textColor": "{colors.on-surface}", "rounded": "{rounded.md}", "height": "{spacing.control}"},
+      "input": {"backgroundColor": "{colors.surface}", "textColor": "{colors.on-surface}", "rounded": "{rounded.md}", "height": "{spacing.control}"},
+      "nav-item-active": {"backgroundColor": "{colors.primary-container}", "textColor": "{colors.on-primary-container}", "rounded": "{rounded.md}"},
+      "table-header": {"backgroundColor": "{colors.surface-container}", "textColor": "{colors.on-surface-variant}", "height": "36px"},
+      "table-row": {"backgroundColor": "{colors.surface}", "textColor": "{colors.on-surface}", "height": "{spacing.row}"},
+      "badge-status": {"backgroundColor": "{colors.success-container}", "textColor": "{colors.on-success-container}", "rounded": "{rounded.full}"}
+    }
+  },
+  "guidelines": {
+    "overview": [
+      "Category: industrial engineering and manufacturing ops; sub-category: 1D linear cutting stock optimization software (steel bars, aluminium profiles, pipes, timber).",
+      "Users and usage: manufacturing engineers, estimation planners and workshop foremen at dual-monitor office desks or workshop laptops; running jobs multiple times daily to minimise scrap, calculate procurement lengths, and export cutting dockets.",
+      "What suits it: high information density, tabular numerals for mm/m measurements and yield percentages, keyboard-driven data tables (CSV paste/add row), calm light theme, crisp SVG layout visualization.",
+      "Concept: The Millimeter Guillotine & Billet Docket — engineering blueprint hairlines, true-scale proportioned segment bars with kerf gaps, proof-stamp optimality banners, and clean workshop-ready cutting dockets. Brand moment: landing page hero with interactive live stock preview and Clerk sign-in modal.",
+      "User choices: Light theme primary (#F8FAFC / #FFFFFF / #F1F5F9); Brand blue #2563EB; Deep navy #0F172A; Border #E2E8F0; Success #059669; Warning #D97706; Error #DC2626; Inter typeface with tabular nums; Turkish default UI with English toggle; Clerk authentication; proportional SVG cutting patterns with kerf, trim, scrap, and remnant segments.",
+      "This design is deliberate: its fonts, colours, flat surfaces, spacing and calm motion take precedence over generic visual defaults."
+    ],
+    "colors": [
+      "Primary brand blue (#2563EB) paired with clean slate neutrals (#F8FAFC background, #FFFFFF surface, #0F172A text, #E2E8F0 borders).",
+      "The primary marks the main action, the selected item, links and focus; everything else stays neutral.",
+      "Statuses: GLOBAL_OPTIMAL (success), FEASIBLE_NOT_PROVEN (warning), INFEASIBLE/FAILED (error), RUNNING/QUEUED (info), DRAFT (neutral). Each shows its status pill with container background and contrasting text, plus mathematical proof label (Gap: 0.00% vs Heuristic Bound)."
+    ],
+    "typography": [
+      "Inter from Google Fonts at 400, 500 and 600 with font-feature-settings: 'tnum' for all data tables, millimeter lengths, scrap percentages, and solver runtimes.",
+      "Labels 12px in on-surface-variant, the smallest size used. Amounts, counts, times and prices in tabular figures, upright and right-aligned in tables; IDs and codes left-aligned. Sentence case. Turkish defaults (Örn: Kesim Planı, Fire Oranı, Stok Profili, Küresel Optimal)."
+    ],
+    "layout": [
+      "Navigation: fixed left sidebar (LinearOpt Studio logo, workspace switcher dropdown, Quick Optimize, Projects, Materials, Jobs History, Settings, Language TR/EN switch), clean top header with breadcrumb and user menu.",
+      "Content up to 1440px with 24px gutters; page header with title/context on left and primary action ('Optimizasyonu Başlat' / 'Yeni Proje') on right; 40px table rows with compact 8px padding.",
+      "Breakpoints: desktop 1024px+ primary target with dense side-by-side spec and results; tablet 768 to 1023px stacked; mobile below 768px with horizontal scrolling tables and touch-friendly visualizer cards."
+    ],
+    "elevation_and_depth": [
+      "Flat: cards and tables have a 1px outline-variant border; one soft shadow only for menus, popovers and dialogs."
+    ],
+    "shapes": [
+      "6px corners on buttons, inputs and cards; 10px on modals; fully round for status badges and part count pills."
+    ],
+    "components": [
+      "States: hover tints surface with #F1F5F9, focus shows 2px #2563EB ring, disabled buttons dimmed to 50% with not-allowed cursor.",
+      "Names (profile name, material code, job tag) show in full; dimensions in mm with 'mm' suffix, yield percentages formatted to 2 decimals (e.g. 96.42%).",
+      "Tables: numbers and their header share right edge; sticky table header row; quick-add row at bottom; bulk paste from Excel/CSV supported.",
+      "Status pills fit their word on one line with colored border and container tint.",
+      "Inputs have visible label above; dimension fields have inline unit badge ('mm', 'TL', 'adet'); instant inline validation.",
+      "Filter bars hold search and profile material select in one row; reset action clearable in 1 click.",
+      "Key numbers: bordered KPI stat card with top label, big 28px value in deep navy #0F172A, and delta or subtext underneath.",
+      "Charts: bar visualizer for stock yield comparison, solver convergence iterations line chart.",
+      "Icons from Lucide line icons (Scissors, Ruler, Layers, BarChart2, CheckCircle, Clock, FileText, Download, Play, Sliders).",
+      "Signature: 1) Proportional SVG Cutting Pattern Bar: segmented raw stock bar showing head trim (slashed grey), finished cut pieces (blue #2563EB with part tag and mm length), saw kerfs (1px red/dark tick with kerf width tooltip), reusable remnant (green tint #ECFDF5), and scrap/waste (cross-hatched amber/red tint). 2) Solution Proof Badge: distinct callout showing Engine (LinearOpt Exact vs Heuristic) + Proof Status (GLOBAL_OPTIMAL / FEASIBLE) + Optimality Gap (0.0%). 3) Printable Workshop Cutting Docket: high-contrast printable table and pattern layout with QR/Job ID for fabrication shop floor."
+    ],
+    "dos_and_donts": [
+      "Do: strictly follow Light Theme (#F8FAFC bg, #FFFFFF cards); use tabular numerals for mm measurements; provide instant sample demo profiles (IPE 200, Alüminyum Kutu Profil 60x40x2, Paslanmaz Boru Ø42); allow instant TR/EN switch; provide printable cutting list.",
+      "Don't: no dark theme default; no neon accents or AI glow effects; no unscaled decorative cutting bars (must be proportional to raw bar length); no generic lorem ipsum; no oversized empty padding."
+    ]
+  },
+  "screens": [
+    "In build order; screen 1 is what the main user sees after signing in.",
+    "1. `/app` Gösterge Paneli (Dashboard): workshop planner; answers 'Bugünkü kesim verimliliği ve bekleyen optimizasyon işleri neler?'; KPI cards (Ortalama Verim %96.8, Toplam Kurtarılan Fire, Aktif İşler, Harcanan Profil Metrajı), son optimizasyon işleri tablosu, hızlı başlat butonu; main action 'Hızlı Optimizasyon Başlat'.",
+    "2. `/app/optimize` Hızlı Optimizasyon (Cutting Engine): manufacturing engineer; answers 'Elimdeki stok boyları ve parça sipariş listesi için minimum fireli kesim planı nedir?'; parameters panel (Testere Payı/Kerf 3.2mm, Baş/Son Fire, Min Tekrar Kullanılabilir Parça), Stok Boyları Tablosu (Uzunluk, Adet, Maliyet), Parça İhtiyaç Tablosu (Parça Kodu, Boy mm, Adet, Açı), Çözücü Seçimi (Hızlı / Kesin Exact Engine / Portföy); main action 'Optimizasyonu Çalıştır (Hesapla)'.",
+    "3. `/app/jobs/[id]` Optimizasyon Sonuç & Kesim Planı (Job Result & Cutting Pattern): workshop foreman & engineer; answers 'Hangi profilden kaçar adet kesilecek, fire oranı ne ve çözüm kanıtlanmış optimal mi?'; Proof Status Banner (GLOBAL_OPTIMAL, Gap %0.00, Çözüm Süresi 1.4s), KPI Özeti (Tüketilen Stok, Net Parça, Verim %97.2, Fire %2.8), Ölçekli SVG Kesim Çubukları (desen ID, tekrar adedi, parça kodları, kerf çizgileri, fire ve artık parçalar), Parça Listesi ve Yazdırılabilir Kesim Fişi; main action 'Kesim Fişini Yazdır / PDF İndir'.",
+    "4. `/app/projects` Projeler & İş Geçmişi (Projects & History): project manager; answers 'Farklı şantiye ve siparişler için geçmiş kesim planları ve malzeme tasarrufları ne durumda?'; proje kartları, malzeme tiplerine göre filtrelenebilir geçmiş iş listesi, maliyet analizi; main action 'Yeni Proje Oluştur'.",
+    "5. `/app/materials` Malzeme & Profil Kataloğu (Materials Catalog): inventory planner; answers 'Atölyede tanımlı standart profil ve çubuk tipleri, birim maliyetleri ve hazır fire stokları neler?'; profil tipi tablosu (Çelik IPE, Kutu Profil, Boru), stok boyları, atölye artık depo listesi (kurtarılan parçalar); main action 'Yeni Profil Tanımla'.",
+    "6. `/login` & `/register` Giriş / Kayıt: platform users; answers 'Hesabıma nasıl güvenle giriş yapabilirim?'; LinearOpt Studio kurumsal mühendislik marka paneli + Clerk SignIn/SignUp bileşenleri; main action 'Giriş Yap'."
+  ],
+  "first_run": [
+    "Demo data: 3 gerçekçi atölye projesi (1. 'Cephe Giydirme Alüminyum Doğrama 60x40x2mm' - 6000mm stok boyları, 184 parça talep, %97.4 verim, 2. 'Çelik Konstrüksiyon Çatı Makası IPE 180' - 12000mm stok boyları, 72 parça talep, %98.1 verim, 3. 'Endüstriyel Korkuluk Borusu Ø42.4x2.5mm' - 6000mm stok, 310 parça, %95.8 verim); para birimi ₺ (TRY) ve $, uzunluk birimi mm, tarih formatı DD.MM.YYYY; tamamı tutarlı ve gerçek kesim motoru verilerine dayalı.",
+    "The sign-in page shows the brand moment and the form, without sample credentials."
+  ],
+  "customer_pages": [
+    "Halka Açık Tanıtım & Hızlı Test (Landing Page & Live Demo Sandbox): İmalatçılar ve mühendisler için tarayıcıda anında çalışan demo kesim çubuğu görselleştiricisi, 1D kesim stok motoru özellikleri (Exact Engine vs Heuristic), verimlilik hesaplayıcı ve Clerk ile ücretsiz deneme butonu.",
+    "Trust from checkable facts: 'Endüstri Standartlarında Doğrulanabilir Matematiksel Çözücü', yerli üretim atölyeleri için optimize edilmiş, kesim firesini %15'ten %3'ün altına düşüren kanıtlanmış algoritma referansları."
+  ]
+}

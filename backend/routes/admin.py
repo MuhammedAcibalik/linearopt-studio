@@ -1,0 +1,22 @@
+from fastapi import APIRouter, Depends
+
+from core import db, require_platform_admin
+from worker import WORKER_ID, worker_state
+
+router = APIRouter(prefix="/api/admin")
+
+
+@router.get("/ops")
+async def ops(_: dict = Depends(require_platform_admin)):
+    """Operational metrics only — no tenant business data is exposed."""
+    states = {d["_id"]: d["n"] async for d in db.jobs.aggregate([{"$group": {"_id": "$state", "n": {"$sum": 1}}}])}
+    statuses = {d["_id"] or "none": d["n"] async for d in
+                db.jobs.aggregate([{"$group": {"_id": "$result_status", "n": {"$sum": 1}}}])}
+    attempts = [d async for d in db.jobs.aggregate([
+        {"$match": {"result.attempts": {"$exists": True}}}, {"$unwind": "$result.attempts"},
+        {"$group": {"_id": {"solver": "$result.attempts.solver", "outcome": "$result.attempts.outcome"},
+                    "n": {"$sum": 1}, "avg_s": {"$avg": "$result.attempts.duration_s"}}}])]
+    return {"worker": {"id": WORKER_ID, **worker_state}, "job_states": states, "result_statuses": statuses,
+            "solver_outcomes": [{"solver": a["_id"]["solver"], "outcome": a["_id"]["outcome"], "count": a["n"],
+                                 "avg_duration_s": round(a["avg_s"] or 0, 3)} for a in attempts],
+            "tenants": await db.organizations.count_documents({}), "users": await db.users.count_documents({})}
