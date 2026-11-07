@@ -7,6 +7,7 @@ from . import exact_engine
 from .bounds import DUAL_SCALE, bar_costs, knapsack_upper
 
 SUPPORTED_OBJECTIVES = {"stock_count", "material_cost", "total_stock_length", "scrap_length"}
+SUPPORTED_CONSTRAINTS = set()
 MAX_ITER = 400
 
 
@@ -47,17 +48,24 @@ def _cg(cp, kind, deadline, stats):
                 a[i] = min(p["d"], s["C"] // p["w"])
                 cols.add((s_idx, tuple(a)))
     cols = sorted(cols)
+    if not cols:
+        return None, None, None, cols
+    if any(not any(c[i] for _, c in cols) for i in range(len(parts))):
+        return None, None, None, cols
     y, x, obj = None, None, None
     for it in range(MAX_ITER):
         if time.monotonic() > deadline:
             break
         h = highspy.Highs()
         h.setOptionValue("output_flag", False)
+        h.setOptionValue("threads", 1)
         xs = [h.addVariable(lb=0) for _ in cols]
         for i, p in enumerate(parts):
             h.addConstr(sum(c[i] * xs[j] for j, (_, c) in enumerate(cols) if c[i]) >= p["d"])
         h.minimize(sum(costs[s] * xs[j] for j, (s, _) in enumerate(cols)))
         sol = h.getSolution()
+        if h.getModelStatus() != highspy.HighsModelStatus.kOptimal or not sol.value_valid or not sol.dual_valid:
+            break
         y, x, obj = list(sol.row_dual), [h.val(v) for v in xs], h.getInfo().objective_function_value
         stats["lp_solves"] += 1
         added = 0
@@ -148,6 +156,8 @@ def _restricted_ip(cp, kind, cols, time_limit):
 
 def solve(cp, time_limit, incumbent=None):
     t0 = time.monotonic()
+    if set(cp["objectives"]) - SUPPORTED_OBJECTIVES or set(cp["constraints"]) - SUPPORTED_CONSTRAINTS:
+        return {"status": "incompatible", "reason": "column generation does not model this objective/constraint contract"}
     kinds = _kinds(cp)
     if not kinds:
         return {"status": "incompatible", "reason": "no objective with a column-generation bound"}

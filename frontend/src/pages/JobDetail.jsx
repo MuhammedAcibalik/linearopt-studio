@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Download, Printer, ZoomIn, ZoomOut } from "lucide-react";
 import { api, download, errMsg } from "../lib/api";
+import { displayBounds } from "../lib/proof";
 import { useWorkspace } from "../lib/workspace";
 import { useI18n } from "../lib/i18n";
 import { PageHeader, Panel, Kpi } from "../components/Common";
@@ -28,6 +29,8 @@ const Live = ({ job }) => {
 
 const Proof = ({ r }) => {
   const { t, num, objLabel, pct, lang } = useI18n();
+  const bounds = displayBounds(r.bounds);
+  const boundValue = (value) => num(["stock_count", "distinct_patterns"].includes(bounds.objective) ? value : value / 100, 2);
   return (
     <Panel title={t("objective_vector")} testId="objective-vector-panel">
       <table className="w-full text-sm">
@@ -41,8 +44,8 @@ const Proof = ({ r }) => {
       </table>
       {r.bounds && (
         <div className="mt-3 grid grid-cols-3 gap-2 border-t border-[#E2E8F0] pt-3 text-xs text-[#64748B]" data-testid="bounds">
-          <div>{t("lower")}<div className="tnum text-sm font-semibold text-[#0F172A]">{num(r.bounds.lower)}</div></div>
-          <div>{t("upper")}<div className="tnum text-sm font-semibold text-[#0F172A]">{num(r.bounds.upper)}</div></div>
+          <div>{t("lower")}<div className="tnum text-sm font-semibold text-[#0F172A]">{boundValue(bounds.lower)}</div></div>
+          <div>{t("upper")}<div className="tnum text-sm font-semibold text-[#0F172A]">{boundValue(bounds.upper)}</div></div>
           <div>{t("gap")}<div className="tnum text-sm font-semibold text-[#0F172A]">{r.bounds.gap == null ? "—" : pct(r.bounds.gap)}</div></div>
         </div>
       )}
@@ -58,7 +61,7 @@ const Attempts = ({ r }) => {
     <Panel title={t("attempts")} testId="attempts-panel">
       {r.fallback_activated && <div className="mb-3 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]" data-testid="fallback-banner">{t("fallback")}</div>}
       <div className="overflow-x-auto"><table className="w-full text-sm">
-        <thead><tr className="text-left text-xs text-[#64748B]"><th className="pb-2 font-medium">Solver</th><th className="pb-2 font-medium">{t("outcome")}</th><th className="pb-2 font-medium">{lang === "tr" ? "Doğrulandı" : "Verified"}</th><th className="pb-2 text-right font-medium">{t("duration")}</th></tr></thead>
+        <thead><tr className="text-left text-xs text-[#64748B]"><th className="pb-2 font-medium">Solver</th><th className="pb-2 font-medium">{lang === "tr" ? "Solver bildirimi" : "Solver report"}</th><th className="pb-2 font-medium">{lang === "tr" ? "Plan doğrulaması" : "Primal check"}</th><th className="pb-2 text-right font-medium">{t("duration")}</th></tr></thead>
         <tbody>{(r.attempts || []).map((a) => (
           <tr key={a.solver} className="border-t border-[#F1F5F9] align-top" data-testid={`attempt-${a.solver}`}>
             <td className="py-1.5"><div className="font-medium">{a.name}</div><div className="text-[11px] text-[#94A3B8]">{a.version || ""}{a.injected ? ` · injected: ${a.injected}` : ""}</div></td>

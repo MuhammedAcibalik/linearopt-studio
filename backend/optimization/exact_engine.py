@@ -15,6 +15,7 @@ from .canonical import objective_key
 
 ENGINE_VERSION = "lo-exact/0.1.0"
 SUPPORTED_OBJECTIVES = {"stock_count", "material_cost", "total_stock_length", "scrap_length", "distinct_patterns"}
+SUPPORTED_CONSTRAINTS = {"max_pieces_per_pattern"}
 ADDITIVE = {"stock_count", "material_cost", "total_stock_length", "scrap_length"}
 MEMO_LIMIT = 150_000  # bounded dominance memo keeps the engine inside its memory budget
 
@@ -145,7 +146,7 @@ def _patterns_with(cp, first, R, avail):
 def solve(cp, time_limit, incumbent=None):
     objectives = cp["objectives"]
     unsupported = [o for o in objectives if o not in SUPPORTED_OBJECTIVES]
-    if unsupported:
+    if unsupported or set(cp["constraints"]) - SUPPORTED_CONSTRAINTS:
         return {"status": "incompatible", "reason": f"objectives not supported: {unsupported}"}
     sys.setrecursionlimit(1_000_000)
     t0 = time.monotonic()

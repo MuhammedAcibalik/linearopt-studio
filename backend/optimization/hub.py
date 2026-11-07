@@ -8,11 +8,11 @@ import queue
 import resource
 import time
 
-from . import bounds, exact_engine, physical, verifier
+from . import certification, exact_engine, physical, verifier
 from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
 
-HUB_VERSION = "lo-solver-hub/0.1.0"
+HUB_VERSION = "lo-solver-hub/0.2.0"
 SOLVER_MEMORY_MB = {"exact": 768, "highs": 1024, "ortools": 1536, "cg": 1024}  # virtual-memory caps per solver process
 MAX_PARALLEL_SOLVERS = 3
 SOLVERS = {
@@ -24,8 +24,8 @@ SOLVERS = {
               "objectives": {"stock_count", "material_cost", "total_stock_length", "scrap_length", "distinct_patterns",
                              "reusable_remnant"}, "constraints": {"max_pieces_per_pattern"}},
     "cg": {"name": "HiGHS column generation (LP dual bound)", "module": "optimization.adapter_cg",
-           "objectives": {"stock_count", "material_cost", "total_stock_length", "scrap_length", "distinct_patterns",
-                          "reusable_remnant"}, "constraints": set(), "bound_provider": True},
+           "objectives": {"stock_count", "material_cost", "total_stock_length", "scrap_length"},
+           "constraints": set(), "bound_provider": True},
 }
 UNAVAILABLE = {"scip": "SCIP adapter not installed in this runtime (planned, Phase 2)",
                "gurobi": "Requires a valid commercial Gurobi production license (not configured)"}
@@ -82,6 +82,19 @@ def publish(cp, plan):
 
 def _evaluate(cp, plan):
     """Publish + independently verify. Returns (published, report, key) or (None, report, None)."""
+    rejected = {"valid": False, "errors": ["invalid or oversized raw solver plan"], "objective_values": {}}
+    if not isinstance(plan, (list, tuple)) or len(plan) > 20000:
+        return None, rejected, None
+    segments = 0
+    try:
+        for s, counts, reps in plan:
+            if type(s) is not int or not 0 <= s < len(cp["stocks"]) or type(reps) is not int or reps <= 0 or not physical.fits(cp, s, counts):
+                return None, rejected, None
+            segments += 2 * sum(counts) + 6
+            if segments > 100000:
+                return None, rejected, None
+    except (ValueError, TypeError, IndexError, KeyError):
+        return None, rejected, None
     pub = publish(cp, plan)
     rep = verifier.verify_plan(cp, pub)
     if rep["valid"] and rep["objective_values"] != physical.objective_values(cp, plan):
@@ -89,6 +102,84 @@ def _evaluate(cp, plan):
         rep["errors"].append("objective recomputation mismatch between generator and verifier")
     key = objective_key(cp["objectives"], rep["objective_values"]) if rep["valid"] else None
     return pub, rep, key
+
+
+def inspect_evidence(cp, solver, payload):
+    """A verified primal and a solver claim are separate pieces of evidence."""
+    att = {"solver": solver, "name": SOLVERS[solver]["name"], "proof_trust": "solver_report_only"}
+    if not isinstance(payload, dict):
+        return {**att, "outcome": "error", "error": "invalid solver payload"}, None, {}
+    status = payload.get("status", "unknown")
+    if status not in ("optimal", "feasible", "infeasible", "unknown", "incompatible", "error"):
+        return {**att, "outcome": "error", "solver_reported_status": "invalid", "error": "invalid solver status"}, None, {}
+    att.update({"outcome": status, "solver_reported_status": status,
+        **{k: payload.get(k) for k in ("version", "lower_bound", "basis", "reason", "model", "nodes", "peak_rss_mb", "cpu_s", "lp_bound", "first_feasible_s")},
+        "memory_cap_mb": SOLVER_MEMORY_MB[solver]})
+    claimed = payload.get("levels_proven", 0)
+    att["solver_reported_levels"] = claimed if type(claimed) is int and 0 <= claimed <= len(cp["objectives"]) else None
+    att["levels_proven"] = 0  # independently certified levels belong to the Hub, never the adapter
+    candidate = None
+    if payload.get("plan") is not None:
+        pub, report, key = _evaluate(cp, payload["plan"])
+        att.update(verified=key is not None, objective=list(key) if key is not None else None)
+        if key is None:
+            att["verification_errors"] = report["errors"][:5]
+        else:
+            candidate = {"solver": solver, "plan": payload["plan"], "published": pub, "report": report, "key": key,
+                         "reported_levels": att["solver_reported_levels"] or 0}
+            if "objective" in payload and payload["objective"] != list(key):
+                att["reported_objective_rejected"] = True
+    return att, candidate, payload.get("duals") or {}
+
+
+def _complete(cp, res, started, status, best=None, proof=None):
+    res["status"] = status
+    res.setdefault("timings", {})["total_s"] = round(time.monotonic() - started, 4)
+    if proof:
+        res["certification"] = proof
+        for record in proof.get("level_records", []):
+            record["proven_by_s"] = res["timings"]["total_s"]
+        res["proof_basis"] = proof.get("method") or proof.get("guarantee")
+    else:
+        res["proof_basis"] = None
+    if best:
+        values = best["report"]["objective_values"]
+        levels = proof["levels_proven"] if proof else 0
+        res.update(best_solver=best["solver"], plan=best["published"], verification=best["report"], solution_hash=_solution_hash(best["plan"]))
+        res["objective_vector"] = [{"key": o, "value": values[o], "proven": i < levels} for i, o in enumerate(cp["objectives"])]
+        res["kpis"] = _kpis(cp, values)
+        if proof:
+            lower, upper = proof.get("primary_lower"), best["key"][0]
+            res["certified_bounds"] = {k: v for k, v in proof.get("unconditional_bounds", {}).items() if k in cp["objectives"]}
+            if lower is not None:
+                res["bounds"] = {"objective": cp["objectives"][0], "upper": upper, "lower": lower,
+                    "normalization": "minimization_key", "gap": 0.0 if upper == lower else round((upper - lower) / abs(upper), 6) if upper else None}
+    certification.verify_result(cp, res)
+    res["timings"]["total_s"] = round(time.monotonic() - started, 4)
+    if proof:
+        for record in proof.get("level_records", []):
+            record["proven_by_s"] = res["timings"]["total_s"]
+    return res
+
+
+def finalize(cp, candidates, res=None, duals=None, started=None):
+    """Shared production/test aggregation: only independently checked evidence has proof authority."""
+    started = started or time.monotonic()
+    res = res if res is not None else {"hub": HUB_VERSION, "objectives": cp["objectives"], "attempts": [], "diagnostics": [], "limitations": []}
+    best = min(candidates, key=lambda c: c["key"]) if candidates else None
+    for candidate in candidates:
+        n = candidate.get("reported_levels", 0)
+        if n and best and candidate["key"][:n] != best["key"][:n]:
+            res["diagnostics"].append(candidate["solver"] + ": solver proof claim contradicted by a verified candidate")
+    proof = certification.certify(cp, best["key"] if best else None, duals)
+    if not best:
+        failed = bool(res["attempts"]) and all(a["outcome"] in ("crashed", "error", "timeout") for a in res["attempts"])
+        return _complete(cp, res, started, "PROVEN_INFEASIBLE" if proof["infeasible"] else "FAILED" if failed else "UNKNOWN", proof=proof)
+    external = [a for a in res["attempts"] if a["solver"] not in ("exact", "cg")]
+    res["fallback_activated"] = best["solver"] == "exact" and bool(external) and all(a["outcome"] in ("crashed", "error", "timeout", "unknown", "incompatible") or a.get("verified") is False for a in external)
+    if proof["levels_proven"] < len(cp["objectives"]):
+        res["limitations"].append(f"Independently proven objective prefix: {proof['levels_proven']}/{len(cp['objectives'])}; solver OPTIMAL is a separate, trusted-model report")
+    return _complete(cp, res, started, "GLOBAL_OPTIMAL" if proof["levels_proven"] == len(cp["objectives"]) else "FEASIBLE_NOT_PROVEN", best, proof)
 
 
 def presolve(cp):
@@ -148,33 +239,20 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
            "mode": mode, "objectives": objs, "attempts": [], "diagnostics": [], "limitations": [],
            "fallback_activated": False, "timings": {}}
 
-    def finish(status, best=None, levels=0, basis=None, lb1=None):
-        res["status"] = status
-        res["timings"]["total_s"] = round(time.monotonic() - t0, 4)
-        if best:
-            vals = best["report"]["objective_values"]
-            res.update({"best_solver": best["solver"], "plan": best["published"], "verification": best["report"],
-                        "solution_hash": _solution_hash(best["plan"])})
-            res["objective_vector"] = [{"key": o, "value": vals[o], "proven": i < levels} for i, o in enumerate(objs)]
-            ub1 = best["key"][0]
-            if lb1 is not None:
-                res["bounds"] = {"objective": objs[0], "upper": ub1, "lower": lb1,
-                                 "gap": 0.0 if ub1 == lb1 else round((ub1 - lb1) / abs(ub1), 6) if ub1 else None}
-            res["kpis"] = _kpis(cp, vals)
-        res["proof_basis"] = basis
-        return res
-
+    initial = certification.initial_proof(cp)
+    if initial["guarantee"] == "independent_infeasibility":
+        return _complete(cp, res, t0, "PROVEN_INFEASIBLE", proof=initial)
     if not cp["parts"]:
-        res["kpis"] = _kpis(cp, physical.objective_values(cp, []))
-        res["plan"] = {"units": "0.01mm", "patterns": []}
-        res["objective_vector"] = [{"key": o, "value": 0, "proven": True} for o in objs]
-        return finish("GLOBAL_OPTIMAL", basis="zero demand: the empty plan is trivially optimal")
+        pub = {"units": "0.01mm", "patterns": []}
+        report = verifier.verify_plan(cp, pub)
+        candidate = {"solver": "constructive", "plan": [], "published": pub, "report": report,
+                     "key": tuple(0 for _ in objs)}
+        return finalize(cp, [candidate], res, started=t0)
     on_event({"stage": "PRESOLVE", "message": "Lossless aggregation and infeasibility screening"})
     diags = presolve(cp)
     res["timings"]["presolve_s"] = round(time.monotonic() - t0, 4)
     if diags:
         res["diagnostics"] = diags
-        return finish("PROVEN_INFEASIBLE", basis="presolve: necessary feasibility conditions violated")
 
     candidates = []
     inc = exact_engine.construct(cp, deadline=t0 + min(5, time_limit))
@@ -185,9 +263,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                                "levels": 0})
             res["timings"]["first_feasible_s"] = round(time.monotonic() - t0, 4)
             on_event({"stage": "INCUMBENT", "message": "Verified constructive incumbent", "objective": list(key)})
-    root = exact_engine._lower_bounds(cp, [p["d"] for p in cp["parts"]], [o for o in objs if o in exact_engine.ADDITIVE])
-    hub_lb = [root.get(o, 0) if o != "reusable_remnant" else None for o in objs] if root else None
-
+        else:
+            inc = None
     chosen, incompatible, rationale = select(cp, mode, requested or [])
     res["strategy"] = {"selected": chosen, "incompatible": incompatible, "rationale": rationale,
                        "unavailable": [{"solver": k, "reason": r} for k, r in UNAVAILABLE.items()]}
@@ -210,33 +287,21 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
 
     def record(key, outcome, payload):
         nonlocal full_proof
-        att = {"solver": key, "name": SOLVERS[key]["name"],
-               "version": payload.get("version") if isinstance(payload, dict) else None,
-               "duration_s": round(time.monotonic() - started[key], 3), "injected": inject.get(key)}
         if outcome != "ok":
-            att.update({"outcome": outcome, "error": payload})
+            att = {"solver": key, "name": SOLVERS[key]["name"], "outcome": outcome, "error": payload}
         else:
-            st = payload.get("status")
-            att.update({"outcome": st, "levels_proven": payload.get("levels_proven", 0),
-                        "lower_bound": payload.get("lower_bound"), "basis": payload.get("basis"),
-                        "reason": payload.get("reason"), "model": payload.get("model"), "nodes": payload.get("nodes"),
-                        "peak_rss_mb": payload.get("peak_rss_mb"), "cpu_s": payload.get("cpu_s"),
-                        "memory_cap_mb": SOLVER_MEMORY_MB[key], "lp_bound": payload.get("lp_bound"),
-                        "first_feasible_s": payload.get("first_feasible_s")})
-            if payload.get("duals"):
-                duals[key] = payload["duals"]
-            if payload.get("plan"):
-                pub, rep, okey = _evaluate(cp, payload["plan"])
-                att["verified"] = okey is not None
-                att["objective"] = list(okey) if okey else None
-                if okey is None:
-                    att["verification_errors"] = rep["errors"][:5]
-                    res["diagnostics"].append(f"{key}: solution rejected by independent verifier")
-                else:
-                    candidates.append({"solver": key, "plan": payload["plan"], "published": pub, "report": rep,
-                                       "key": okey, "levels": payload.get("levels_proven", 0)})
-                    if payload.get("levels_proven", 0) == len(objs):
-                        full_proof = True
+            att, candidate, ys = inspect_evidence(cp, key, payload)
+            if ys:
+                duals[key] = ys
+            if candidate:
+                candidates.append(candidate)
+                if "first_feasible_s" not in res["timings"]:
+                    res["timings"]["first_feasible_s"] = round(time.monotonic() - t0, 4)
+                # Cheap checked relaxations can stop the race. A raw proof flag,
+                # solver lower bound or unverifiable OPTIMAL can never do so.
+                checked = certification.evaluate_certificates(cp, initial["certificates"], candidate["key"])
+                full_proof = checked["levels_proven"] == len(objs)
+        att.update(duration_s=round(time.monotonic() - started[key], 3), injected=inject.get(key))
         res["attempts"].append(att)
         on_event({"stage": "ATTEMPT", "solver": key, "message": f"{att['name']}: {att['outcome']}"})
 
@@ -275,55 +340,10 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     q.cancel_join_thread()
     if cancelled:
         res["diagnostics"].append("Cancelled by user")
-        return finish("CANCELLED")
+        return _complete(cp, res, t0, "CANCELLED")
 
     on_event({"stage": "VERIFYING", "message": "Comparing verified candidates and proof claims"})
-    ext_failed = all(a["outcome"] in ("crashed", "error", "timeout", "unknown", "incompatible")
-                     for a in res["attempts"] if a["solver"] not in ("exact", "cg"))
-    if not candidates:
-        infeasible = [a for a in res["attempts"] if a["outcome"] == "infeasible"]
-        if infeasible:
-            return finish("PROVEN_INFEASIBLE", basis=f"{infeasible[0]['name']}: {infeasible[0].get('basis')}")
-        failed = all(a["outcome"] in ("crashed", "error", "timeout") for a in res["attempts"])
-        return finish("FAILED" if failed and res["attempts"] else "UNKNOWN")
-    best = min(candidates, key=lambda c: c["key"])
-    if best["solver"] == "exact" and ext_failed and any(a["solver"] != "exact" for a in res["attempts"]):
-        res["fallback_activated"] = True
-    levels, basis = 0, None
-    for c in candidates:
-        n = 0
-        while n < c["levels"] and c["key"][n] == best["key"][n]:
-            n += 1
-        if n < c["levels"]:
-            res["diagnostics"].append(f"{c['solver']}: optimality claim contradicted by a better verified solution; claim ignored")
-        if n > levels:
-            levels, basis = n, next(a.get("basis") for a in res["attempts"] if a["solver"] == c["solver"])
-    cert = {}
-    for k in ("stock_count", "total_stock_length"):  # L1-type certificate: profits = item weights
-        lb = bounds.certify(cp, k, [p["w"] for p in cp["parts"]])
-        if lb is not None:
-            cert[k] = lb
-    for ys in duals.values():
-        for kind, y in ys.items():
-            lb = bounds.certify(cp, kind, bounds.scaled(y))
-            if lb is not None and lb > cert.get(kind, -1):
-                cert[kind] = lb
-    lvl = bounds.level_bounds(cp, cert)
-    res["certified_bounds"] = lvl
-    if hub_lb:
-        hub_lb = [max(v, lvl[o]) if v is not None and o in lvl else v for v, o in zip(hub_lb, objs)]
-    if hub_lb:
-        n = 0
-        while n < len(objs) and hub_lb[n] is not None and best["key"][n] == hub_lb[n]:
-            n += 1
-        if n > levels:
-            levels, basis = n, "verified incumbent equals certified lower bound (exact-integer Farley/LP-dual certificate)"
-    lbs = [hub_lb[0]] if hub_lb and hub_lb[0] is not None else []
-    lbs += [a["lower_bound"][0] for a in res["attempts"] if a.get("lower_bound") and a.get("verified") is not False]
-    lb1 = best["key"][0] if levels >= 1 else (max(lbs) if lbs else None)
-    if levels < len(objs):
-        res["limitations"].append(f"Objective levels proven: {levels}/{len(objs)}; remaining levels are feasible, not proven optimal")
-    return finish("GLOBAL_OPTIMAL" if levels == len(objs) else "FEASIBLE_NOT_PROVEN", best, levels, basis, lb1)
+    return finalize(cp, candidates, res, duals, t0)
 
 
 def _kpis(cp, vals):

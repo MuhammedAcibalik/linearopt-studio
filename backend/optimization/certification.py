@@ -1,0 +1,388 @@
+"""Independent integer proof boundary. No solver, generator, physical or engine imports.
+
+Small problems admit a finite Bellman-potential certificate. The checker verifies
+EVERY legal transition, not a solver's selected branches or a claimed optimum.
+Lexicographic potentials are conditional-prefix bounds, including negative max
+objectives and the previously used pattern set for distinct-pattern minimization.
+Larger problems can use exact relaxation/Farley certificates; solver statuses
+alone are never certificates. All work/storage is bounded and may fail unproven.
+"""
+from fractions import Fraction
+from hashlib import sha256
+from itertools import product
+import json
+from math import ceil
+import time
+
+VERSION = "lo-certifier/1.0"
+OBJECTIVES = ("stock_count", "material_cost", "total_stock_length", "scrap_length", "distinct_patterns", "reusable_remnant")
+MAX_PARTS = 6
+MAX_PIECES = 12
+MAX_PATTERNS = 512
+MAX_STATES = 5000
+MAX_CERT_BYTES = 1024 * 1024
+PRICING_NODES = 4096
+
+
+class Uncertified(Exception):
+    pass
+
+
+def _require(condition):
+    if not condition:
+        raise Uncertified("invalid_certificate_or_snapshot")
+
+
+def integer(value):
+    return type(value) is int
+
+
+def snapshot_hash(cp):
+    return sha256(json.dumps({k: v for k, v in cp.items() if k != "hash"}, sort_keys=True).encode()).hexdigest()
+
+
+def validate_snapshot(cp):
+    try:
+        _require(cp["schema"] == "lo-canonical/1.0" and cp["policy"] == "lo-cut/1.0" and integer(cp["scale"]) and cp["scale"] == 100)
+        _require(cp["hash"] == snapshot_hash(cp))
+        objectives = cp["objectives"]
+        _require(1 <= len(objectives) <= 6 and len(set(objectives)) == len(objectives))
+        _require(all(o in OBJECTIVES for o in objectives))
+        _require(set(cp["constraints"]) <= {"max_pieces_per_pattern"})
+        _require(all(integer(v) and v >= 1 for v in cp["constraints"].values()))
+        r = cp["rules"]
+        _require(set(r) == {"k", "h", "t", "rmin"} and all(integer(v) and v >= 0 for v in r.values()))
+        for s in cp["stocks"]:
+            _require(integer(s["L"]) and s["L"] > 0 and integer(s["cost"]) and s["cost"] >= 0)
+            _require(s["avail"] is None or (integer(s["avail"]) and s["avail"] >= 0))
+            w = s["L"] - (r["h"] + r["k"] if r["h"] else 0) - (r["t"] + r["k"] if r["t"] else 0)
+            _require(w > 0 and integer(s["W"]) and integer(s["C"]) and s["W"] == w and s["C"] == w + r["k"])
+            _require(isinstance(s["code"], str) and isinstance(s["material"], str))
+        for p in cp["parts"]:
+            _require(integer(p["l"]) and p["l"] > 0 and integer(p["d"]) and p["d"] > 0)
+            _require(p["w"] == p["l"] + r["k"] and integer(p["w"]))
+            _require(isinstance(p["code"], str) and isinstance(p["material"], str))
+        _require(cp["stocks"] and len({s["code"] for s in cp["stocks"]}) == len(cp["stocks"]))
+        _require(len({p["code"] for p in cp["parts"]}) == len(cp["parts"]))
+    except (AssertionError, KeyError, TypeError, ValueError):
+        raise Uncertified("invalid_canonical_snapshot") from None
+
+
+def necessary_infeasibility(cp):
+    """Exact necessary conditions; limited-stock capacity ignores packing (a relaxation)."""
+    for p in cp["parts"]:
+        if not any(s["avail"] != 0 and s["material"] == p["material"] and p["w"] <= s["C"] for s in cp["stocks"]):
+            return {"format": "necessary/v1", "canonical_hash": cp["hash"], "rule": "part_has_no_stock", "part": p["code"]}
+    for material in sorted({p["material"] for p in cp["parts"]}):
+        stocks = [s for s in cp["stocks"] if s["material"] == material]
+        if all(s["avail"] is not None for s in stocks) and sum(s["C"] * s["avail"] for s in stocks) < sum(
+                p["w"] * p["d"] for p in cp["parts"] if p["material"] == material):
+            return {"format": "necessary/v1", "canonical_hash": cp["hash"], "rule": "material_capacity", "material": material}
+    return None
+
+
+def relaxation_bounds(cp):
+    """Independently derived unconditional lower bounds in normalized minimization units."""
+    out = {o: 0 for o in OBJECTIVES}
+    maxp = cp["constraints"].get("max_pieces_per_pattern")
+    for material in {p["material"] for p in cp["parts"]}:
+        parts = [p for p in cp["parts"] if p["material"] == material]
+        stocks = [s for s in cp["stocks"] if s["material"] == material and s["avail"] != 0]
+        if not stocks:
+            raise Uncertified("no_stock_for_relaxation")
+        weight = sum(p["w"] * p["d"] for p in parts)
+        number = sum(p["d"] for p in parts)
+        out["stock_count"] += max(ceil(Fraction(weight, max(s["C"] for s in stocks))), ceil(Fraction(number, maxp)) if maxp else 0)
+        for objective, field in (("material_cost", "cost"), ("total_stock_length", "L")):
+            out[objective] += ceil(weight * min(Fraction(s[field], s["C"]) for s in stocks))
+        out["distinct_patterns"] += 1
+        # Every nonempty bar consumes at least one demanded piece. Ignoring cuts
+        # and availability gives an upper bound on possible reusable material.
+        out["reusable_remnant"] -= number * max(s["L"] for s in stocks) - sum(p["l"] * p["d"] for p in parts)
+    if cp["rules"]["rmin"] == 0:
+        out["scrap_length"] = max(0, out["total_stock_length"] - sum(p["l"] * p["d"] for p in cp["parts"]))
+        out["reusable_remnant"] = 0
+    return {o: out[o] for o in cp["objectives"]}
+
+
+def _patterns(cp, deadline):
+    """Exhaust all demand-bounded count vectors; re-derive physics without generators."""
+    parts, r = cp["parts"], cp["rules"]
+    answer = []
+    for si, s in enumerate(cp["stocks"]):
+        if s["avail"] == 0:
+            continue
+        usable = s["L"] - (r["h"] + r["k"] if r["h"] else 0) - (r["t"] + r["k"] if r["t"] else 0)
+        ranges = [range(min(p["d"], (usable + r["k"]) // (p["l"] + r["k"])) + 1)
+                  if p["material"] == s["material"] else range(1) for p in parts]
+        for counts in product(*ranges):
+            if time.monotonic() > deadline:
+                raise Uncertified("certificate_time_limit")
+            n = sum(counts)
+            if not n or n > cp["constraints"].get("max_pieces_per_pattern", n):
+                continue
+            length = sum(p["l"] * c for p, c in zip(parts, counts))
+            load = length + r["k"] * (n - 1)
+            if load > usable:
+                continue
+            left = usable - load
+            rem = left - min(r["k"], left)
+            retained = rem if r["rmin"] > 0 and rem >= r["rmin"] else 0
+            vals = {"stock_count": 1, "material_cost": s["cost"], "total_stock_length": s["L"],
+                    "scrap_length": s["L"] - length - retained, "reusable_remnant": -retained}
+            answer.append((si, counts, vals))
+            if len(answer) > MAX_PATTERNS:
+                raise Uncertified("certificate_pattern_limit")
+    return answer
+
+
+def _root(cp):
+    pieces = sum(p["d"] for p in cp["parts"])
+    return (tuple(p["d"] for p in cp["parts"]), tuple(-1 if s["avail"] is None else min(pieces, s["avail"]) for s in cp["stocks"]), 0)
+
+
+def _edges(cp, patterns, state):
+    remaining, available, mask = state
+    distinct = "distinct_patterns" in cp["objectives"]
+    for pi, (si, counts, vals) in enumerate(patterns):
+        if available[si] == 0 or any(c > q for c, q in zip(counts, remaining)):
+            continue
+        new_avail = tuple(a - 1 if j == si and a >= 0 else a for j, a in enumerate(available))
+        child = (tuple(q - c for q, c in zip(remaining, counts)), new_avail, mask | (1 << pi) if distinct else 0)
+        cost = tuple((0 if mask & (1 << pi) else 1) if o == "distinct_patterns" else vals[o] for o in cp["objectives"])
+        yield child, cost
+
+
+def enumerated_certificate(cp, deadline=None):
+    """Untrusted certificate construction. Only check_certificate grants authority."""
+    if len(cp["parts"]) > MAX_PARTS or sum(p["d"] for p in cp["parts"]) > MAX_PIECES:
+        raise Uncertified("certificate_instance_limit")
+    deadline = deadline or time.monotonic() + 0.75
+    patterns = _patterns(cp, deadline)
+    table = {}
+
+    def visit(state):
+        if state in table:
+            return table[state]
+        if len(table) >= MAX_STATES or time.monotonic() > deadline:
+            raise Uncertified("certificate_state_or_time_limit")
+        table[state] = None
+        best = (0,) * len(cp["objectives"]) if not any(state[0]) else None
+        if any(state[0]):
+            for child, cost in _edges(cp, patterns, state):
+                value = visit(child)
+                if value is not None:
+                    candidate = tuple(a + b for a, b in zip(cost, value))
+                    best = candidate if best is None or candidate < best else best
+        table[state] = best
+        return best
+
+    value = visit(_root(cp))
+    certificate = {"format": "bellman/v1", "canonical_hash": cp["hash"], "objectives": cp["objectives"],
+        "root_value": value, "pattern_count": len(patterns),
+        "states": [[list(r), list(a), mask, list(v) if v is not None else None] for (r, a, mask), v in table.items()]}
+    if len(json.dumps(certificate)) > MAX_CERT_BYTES:
+        raise Uncertified("certificate_storage_limit")
+    return certificate
+
+
+def check_certificate(cp, certificate, deadline=None):
+    """Reject missing branches, forged potentials, fixations, hashes and infeasibility.
+
+    A potential <= edge_cost + child_potential for ALL legal choices is a lower
+    bound on every completion. Strictly decreasing demand makes this induction
+    finite. A root None is accepted only if all completions are impossible.
+    """
+    validate_snapshot(cp)
+    deadline = deadline or time.monotonic() + 0.75
+    try:
+        _require(certificate["canonical_hash"] == cp["hash"])
+        kind = certificate["format"]
+        if kind == "necessary/v1":
+            _require(certificate == necessary_infeasibility(cp) and certificate is not None)
+            return None
+        if kind == "relaxation/v1":
+            _require(isinstance(certificate["bounds"], dict) and all(integer(v) for v in certificate["bounds"].values()))
+            _require(certificate["bounds"] == relaxation_bounds(cp))
+            return certificate["bounds"]
+        if kind == "farley/v1":
+            from . import bounds
+            value = bounds.certify(cp, certificate["objective"], certificate["profits"], node_limit=PRICING_NODES)
+            _require(value is not None and integer(certificate["value"]) and value == certificate["value"])
+            return value
+        _require(kind == "bellman/v1" and certificate["objectives"] == cp["objectives"])
+        _require(len(cp["parts"]) <= MAX_PARTS and sum(p["d"] for p in cp["parts"]) <= MAX_PIECES)
+        _require(len(certificate["states"]) <= MAX_STATES and len(json.dumps(certificate)) <= MAX_CERT_BYTES)
+        patterns = _patterns(cp, deadline)
+        _require(integer(certificate["pattern_count"]) and certificate["pattern_count"] == len(patterns))
+        _require(certificate["root_value"] is None or (len(certificate["root_value"]) == len(cp["objectives"]) and all(integer(v) for v in certificate["root_value"])))
+        table = {}
+        for r, a, mask, v in certificate["states"]:
+            _require(len(r) == len(cp["parts"]) and len(a) == len(cp["stocks"]))
+            _require(all(integer(x) for x in [*r, *a, mask]) and mask >= 0)
+            _require(all(0 <= x <= p["d"] for x, p in zip(r, cp["parts"])))
+            _require(v is None or (len(v) == len(cp["objectives"]) and all(integer(x) for x in v)))
+            state = (tuple(r), tuple(a), mask)
+            _require(state not in table)
+            table[state] = tuple(v) if v is not None else None
+        root = _root(cp)
+        _require(root in table)
+        pending, seen = [root], set()
+        while pending:
+            if time.monotonic() > deadline:
+                raise Uncertified("certificate_check_time_limit")
+            state = pending.pop()
+            if state in seen:
+                continue
+            seen.add(state)
+            value = table[state]
+            if not any(state[0]):
+                _require(value == (0,) * len(cp["objectives"]))
+                continue
+            for child, cost in _edges(cp, patterns, state):
+                _require(child in table)
+                sub = table[child]
+                if sub is not None:
+                    _require(value is not None and value <= tuple(a + b for a, b in zip(cost, sub)))
+                pending.append(child)
+        _require(len(seen) == len(table))
+        _require(certificate["root_value"] == (list(table[root]) if table[root] is not None else None) or certificate["root_value"] == table[root])
+        return table[root]
+    except (AssertionError, KeyError, TypeError, ValueError, OverflowError, IndexError):
+        raise Uncertified("invalid_certificate") from None
+
+
+def initial_proof(cp):
+    validate_snapshot(cp)
+    necessary = necessary_infeasibility(cp)
+    if necessary:
+        check_certificate(cp, necessary)
+        return {"version": VERSION, "guarantee": "independent_infeasibility", "certificates": [necessary], "levels_proven": 0}
+    certificate = {"format": "relaxation/v1", "canonical_hash": cp["hash"], "bounds": relaxation_bounds(cp)}
+    check_certificate(cp, certificate)
+    return {"version": VERSION, "guarantee": "unproven", "certificates": [certificate], "levels_proven": 0}
+
+
+def evaluate_certificates(cp, certificates, key=None):
+    """Reconstruct authority from checked evidence; never consume levels_proven."""
+    validate_snapshot(cp)
+    _require(isinstance(certificates, list) and 1 <= len(certificates) <= 16)
+    lower, vectors, impossible = {}, [], False
+    for certificate in certificates:
+        value = check_certificate(cp, certificate)
+        kind = certificate["format"]
+        if kind == "necessary/v1" or (kind == "bellman/v1" and value is None):
+            impossible = True
+        elif kind == "bellman/v1":
+            vectors.append(tuple(value))
+        elif kind == "relaxation/v1":
+            for o, v in value.items():
+                lower[o] = max(lower.get(o, v), v)
+        elif kind == "farley/v1":
+            o = certificate["objective"]
+            lower[o] = max(lower.get(o, value), value)
+            if o == "total_stock_length" and cp["rules"]["rmin"] == 0:
+                v = value - sum(p["l"] * p["d"] for p in cp["parts"])
+                lower["scrap_length"] = max(lower.get("scrap_length", v), v)
+    _require(not impossible or key is None)
+    relaxation = tuple(lower.get(o) for o in cp["objectives"])
+    vectors.append(relaxation)
+    levels, source = 0, None
+    if key is not None:
+        for vector in vectors:
+            # A later unconditional bound is used only after the exact earlier
+            # optima are proven and fixed to the verified primal prefix.
+            prefix = 0
+            while prefix < len(key) and vector[prefix] is not None and key[prefix] == vector[prefix]:
+                prefix += 1
+            if prefix > levels:
+                levels, source = prefix, "unconditional_relaxation_under_fixed_prefix" if vector is relaxation else "complete_lexicographic_bellman_potential"
+        primary = [v[0] for v in vectors if v and v[0] is not None]
+        _require(not primary or max(primary) <= key[0])
+    return {"levels_proven": levels, "method": source, "infeasible": impossible, "unconditional_bounds": lower,
+            "primary_lower": max((v[0] for v in vectors if v and v[0] is not None), default=None)}
+
+
+def certify(cp, key=None, duals=None, enumerate_small=True):
+    proof = initial_proof(cp)
+    certificates = proof["certificates"]
+    rejected = []
+    if proof["guarantee"] != "independent_infeasibility":
+        from . import bounds
+        # Profit vectors are untrusted. The claimed LP objective is never used.
+        proposals = {"stock_count": [p["w"] for p in cp["parts"]], "total_stock_length": [p["w"] for p in cp["parts"]]}
+        for o, profits in proposals.items():
+            value = bounds.certify(cp, o, profits, node_limit=PRICING_NODES)
+            if value is not None:
+                certificates.append({"format": "farley/v1", "canonical_hash": cp["hash"], "objective": o, "profits": profits, "value": value})
+        for ys in list((duals or {}).values())[:4]:
+            if not isinstance(ys, dict):
+                rejected.append("invalid_dual_mapping")
+                continue
+            for o, y in list(ys.items())[:3]:
+                try:
+                    profits = bounds.scaled(y)
+                    value = bounds.certify(cp, o, profits, node_limit=PRICING_NODES)
+                    if value is None:
+                        raise ValueError()
+                    certificates.append({"format": "farley/v1", "canonical_hash": cp["hash"], "objective": o, "profits": profits, "value": value})
+                except (ValueError, TypeError, OverflowError):
+                    rejected.append("invalid_or_vacuous_dual")
+        if enumerate_small:
+            try:
+                certificate = enumerated_certificate(cp)
+                check_certificate(cp, certificate)
+                certificates.append(certificate)
+            except Uncertified as exc:
+                rejected.append(str(exc))
+    assessment = evaluate_certificates(cp, certificates, key)
+    proof.update(assessment, rejected_evidence=rejected)
+    proof["guarantee"] = "independent_infeasibility" if assessment["infeasible"] else "independent_global" if key is not None and assessment["levels_proven"] == len(cp["objectives"]) else "independent_prefix" if assessment["levels_proven"] else "unproven"
+    proof["level_records"] = [{"objective": o, "normalized_value": key[i], "method": assessment["method"],
+                               "conditioned_on": [{"objective": p, "normalized_value": key[j]} for j, p in enumerate(cp["objectives"][:i])]}
+                              for i, o in enumerate(cp["objectives"][:assessment["levels_proven"]])] if key is not None else []
+    return proof
+
+
+def verify_result(cp, result):
+    """Second boundary before storage: recheck primal AND the published guarantee."""
+    from .verifier import verify_plan
+    from .canonical import objective_key
+    status = result.get("status")
+    _require(status in ("GLOBAL_OPTIMAL", "FEASIBLE_NOT_PROVEN", "PROVEN_INFEASIBLE", "UNKNOWN", "FAILED", "CANCELLED"))
+    key = None
+    if result.get("plan") is not None:
+        report = verify_plan(cp, result["plan"])
+        _require(report["valid"])
+        key = objective_key(cp["objectives"], report["objective_values"])
+        vector = result.get("objective_vector", [])
+        _require(len(vector) == len(cp["objectives"]))
+        for i, o in enumerate(cp["objectives"]):
+            _require(vector[i].get("key") == o and integer(vector[i].get("value")) and vector[i]["value"] == report["objective_values"][o])
+    proof = result.get("certification")
+    if status == "FEASIBLE_NOT_PROVEN":
+        _require(key is not None)
+    if status in ("GLOBAL_OPTIMAL", "PROVEN_INFEASIBLE") or key is not None:
+        _require(isinstance(proof, dict))
+    if proof:
+        assessment = evaluate_certificates(cp, proof["certificates"], key)
+        _require(integer(proof.get("levels_proven")) and proof["levels_proven"] == assessment["levels_proven"])
+        guarantee = "independent_infeasibility" if assessment["infeasible"] else "independent_global" if key is not None and assessment["levels_proven"] == len(cp["objectives"]) else "independent_prefix" if assessment["levels_proven"] else "unproven"
+        _require(proof.get("guarantee") == guarantee)
+        if key is not None:
+            _require(all(type(v.get("proven")) is bool and v["proven"] == (i < assessment["levels_proven"]) for i, v in enumerate(result["objective_vector"])))
+            _require(len(proof.get("level_records", [])) == assessment["levels_proven"])
+            for i, record in enumerate(proof["level_records"]):
+                _require(record["objective"] == cp["objectives"][i] and integer(record["normalized_value"]) and record["normalized_value"] == key[i])
+                _require(record["conditioned_on"] == [{"objective": o, "normalized_value": key[j]} for j, o in enumerate(cp["objectives"][:i])])
+            _require(all(integer((result.get("kpis") or {}).get(o)) and result["kpis"][o] == report["objective_values"][o] for o in OBJECTIVES))
+            if result.get("bounds"):
+                _require(integer(result["bounds"]["lower"]) and integer(result["bounds"]["upper"]))
+                _require(result["bounds"]["lower"] == assessment["primary_lower"] and result["bounds"]["upper"] == key[0] and result["bounds"]["objective"] == cp["objectives"][0])
+            if "certified_bounds" in result:
+                _require(result["certified_bounds"] == {k: v for k, v in assessment["unconditional_bounds"].items() if k in cp["objectives"]})
+        if status == "GLOBAL_OPTIMAL":
+            _require(key is not None and assessment["levels_proven"] == len(cp["objectives"]) and not assessment["infeasible"])
+        if status == "PROVEN_INFEASIBLE":
+            _require(key is None and assessment["infeasible"])
+    return True

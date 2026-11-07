@@ -532,9 +532,11 @@ def test_unlabelled_vectors_and_opaque_text_are_not_conditionally_disclosed(api,
     r=api.client.get("/api/jobs/job-A",headers=api.headers("operator"))
     assert r.status_code==200
     no_money(r.json())
-    assert r.json()["result"]["bounds"]=={"objective":"stock_count","lower":1,"upper":1,"gap":0}
-    assert r.json()["result"]["objective_vector"]==[{"key":"material_cost","restricted":True,"proven":True},
-                                                  {"key":"stock_count","value":1,"proven":True}]
+    # Legacy solver flags/bounds have no current independent certificate. Preserve
+    # financial redaction and objective positions without promoting their claims.
+    assert "bounds" not in r.json()["result"]
+    assert r.json()["result"]["objective_vector"]==[{"key":"material_cost","restricted":True,"proven":False},
+                                                  {"key":"stock_count","value":1,"proven":False}]
     assert "objective" not in r.json()["result"]["attempts"][0]
 
 

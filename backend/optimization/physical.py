@@ -29,6 +29,8 @@ def metrics(cp, s_idx, counts):
 def fits(cp, s_idx, counts) -> bool:
     s = cp["stocks"][s_idx]
     parts = cp["parts"]
+    if len(counts) != len(parts) or any(type(c) is not int or c < 0 for c in counts):
+        return False
     n = sum(counts)
     if n < 1:
         return False
@@ -52,13 +54,15 @@ def objective_values(cp, patterns):
     """patterns: list of (s_idx, counts tuple, reps)."""
     vals = {"stock_count": 0, "material_cost": 0, "total_stock_length": 0, "scrap_length": 0,
             "reusable_remnant": 0, "distinct_patterns": 0}
+    signatures = set()
     for s_idx, counts, reps in patterns:
         if reps <= 0:
             continue
         c = additive_coeffs(cp, s_idx, counts)
         for key, v in c.items():
             vals[key] += v * reps
-        vals["distinct_patterns"] += 1
+        signatures.add((s_idx, tuple(counts)))
+    vals["distinct_patterns"] = len(signatures)
     return vals
 
 

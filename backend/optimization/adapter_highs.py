@@ -7,6 +7,7 @@ from .patterns import PatternLimit, enumerate_patterns
 
 SUPPORTED_OBJECTIVES = {"stock_count", "material_cost", "total_stock_length", "scrap_length",
                         "distinct_patterns", "reusable_remnant"}
+SUPPORTED_CONSTRAINTS = {"max_pieces_per_pattern"}
 PATTERN_LIMIT = 20000
 
 
@@ -21,14 +22,20 @@ def solve(cp, time_limit, incumbent=None):
 
     t0 = time.monotonic()
     objs = cp["objectives"]
+    if set(objs) - SUPPORTED_OBJECTIVES or set(cp["constraints"]) - SUPPORTED_CONSTRAINTS:
+        return {"status": "incompatible", "reason": "unsupported mathematical contract"}
+    if not cp["parts"]:
+        return {"status": "optimal", "plan": [], "levels_proven": len(objs), "lower_bound": [0] * len(objs),
+                "basis": "empty demand", "duration_s": 0}
+    # Bound the TOTAL integer objective domain, rather than one part type's demand.
+    top = max([s["cost"] for s in cp["stocks"]] + [s["L"] for s in cp["stocks"]]) * sum(p["d"] for p in cp["parts"])
+    if top >= 2**52:
+        return {"status": "incompatible", "reason": "total objective magnitude exceeds safe double-precision range"}
     try:
         pats = enumerate_patterns(cp, PATTERN_LIMIT)
     except PatternLimit:
         return {"status": "incompatible", "reason": f"more than {PATTERN_LIMIT} feasible patterns"}
     parts, stocks = cp["parts"], cp["stocks"]
-    top = max([s["cost"] for s in stocks] + [s["L"] for s in stocks]) * max(p["d"] for p in parts)
-    if top >= 2**52:
-        return {"status": "incompatible", "reason": "objective magnitude exceeds exact double-precision range"}
     h = highspy.Highs()
     h.setOptionValue("output_flag", False)
     h.setOptionValue("mip_rel_gap", 0.0)
@@ -44,6 +51,8 @@ def solve(cp, time_limit, incumbent=None):
     if not pats:
         return {"status": "infeasible", "basis": "no feasible pattern exists", "duration_s": 0}
     for i, p in enumerate(parts):
+        if not any(c[i] for _, c in pats):
+            return {"status": "infeasible", "basis": "complete pattern set cannot cover a demanded part", "duration_s": 0}
         h.addConstr(sum(c[i] * xs[j] for j, (_, c) in enumerate(pats) if c[i]) == p["d"])
     for s_idx, s in enumerate(stocks):
         cols = [xs[j] for j, (sp, _) in enumerate(pats) if sp == s_idx]
@@ -56,12 +65,13 @@ def solve(cp, time_limit, incumbent=None):
             for j, (_, ub) in enumerate(coefs):
                 y = h.addVariable(lb=0, ub=1, type=highspy.HighsVarType.kInteger)
                 h.addConstr(xs[j] - ub * y <= 0)
+                h.addConstr(xs[j] >= y)
                 ys.append(y)
             expr[o] = sum(ys)
         elif o == "reusable_remnant":
             expr[o] = sum(-c["reusable_remnant"] * xs[j] for j, (c, _) in enumerate(coefs) if c["reusable_remnant"]) + 0 * xs[0]
         else:
-            expr[o] = sum(c[o] * xs[j] for j, (c, _) in enumerate(coefs))
+            expr[o] = sum(c[o] * xs[j] for j, (c, _) in enumerate(coefs)) + 0 * xs[0]
     plan, levels, lbs, first_feasible = None, 0, [], None
     MS = highspy.HighsModelStatus
     for lvl, o in enumerate(objs):
@@ -77,15 +87,20 @@ def solve(cp, time_limit, incumbent=None):
                     "duration_s": round(time.monotonic() - t0, 4)}
         if not sol.value_valid:
             break
-        plan = [(pats[j][0], pats[j][1], int(round(h.val(x)))) for j, x in enumerate(xs) if round(h.val(x)) > 0]
+        candidate = [(pats[j][0], pats[j][1], int(round(h.val(x)))) for j, x in enumerate(xs) if round(h.val(x)) > 0]
+        if any(sum(c[i] * r for _, c, r in candidate) != p["d"] for i, p in enumerate(parts)) or any(
+                s["avail"] is not None and sum(r for si, _, r in candidate if si == k) > s["avail"] for k, s in enumerate(stocks)):
+            break  # A floating-point point is not an integer primal certificate.
+        plan = candidate
         first_feasible = first_feasible or time.monotonic() - t0
-        val = int(round(h.getInfo().objective_function_value))
+        values = physical.objective_values(cp, plan)
+        val = -values[o] if o == "reusable_remnant" else values[o]
         if abs(h.getInfo().objective_function_value - val) > 1e-6:
             return {"status": "error", "reason": "non-integral objective reported"}
         if st == MS.kOptimal:
             levels += 1
             lbs.append(val)
-            h.addConstr(expr[o] <= val)
+            h.addConstr(expr[o] == val)
             continue
         lbs.append(int(ceil(h.getInfo().mip_dual_bound - 1e-6)))
         break

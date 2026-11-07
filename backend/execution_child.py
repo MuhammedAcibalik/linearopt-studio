@@ -52,13 +52,14 @@ def main():
     payload = json.loads(input_path.read_text())
     event = bootstrap(payload)
     try:
-        from optimization import hub, verifier
+        from optimization import certification, hub, verifier
         result = hub.run(payload["canonical"], mode=payload["mode"], requested=payload["solvers"],
                          time_limit=payload["time_limit_s"], inject=payload.get("inject_failures"), on_event=event)
         if result.get("plan") is not None:
             report = verifier.verify_plan(payload["canonical"], result["plan"])
             if not report["valid"]:
                 raise ValueError("Final independent plan verification failed")
+        certification.verify_result(payload["canonical"], result)
         outcome = {"result": result}
     except BaseException as exc:
         outcome = {"infrastructure_error": type(exc).__name__}

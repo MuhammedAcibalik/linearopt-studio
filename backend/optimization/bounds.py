@@ -7,7 +7,7 @@ The duals may come from an untrusted LP (HiGHS); validity depends only on this e
 If the knapsack search hits its node limit, z_s is replaced by its fractional upper bound (still valid).
 """
 from fractions import Fraction
-from math import ceil, floor
+from math import ceil, floor, isfinite
 
 DUAL_SCALE = 10**6
 NODE_LIMIT = 200_000
@@ -29,9 +29,9 @@ def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT):
         return v
 
     best, nodes, best_vec = 0, 0, ()
-    stack = [(0, cap, 0, ())]
+    stack = [(0, cap, 0, (), None)]
     while stack:
-        k, c, val, chosen = stack.pop()
+        k, c, val, chosen, quantity = stack.pop()
         nodes += 1
         if nodes > node_limit:
             return max(best, floor(frac_ub(0, cap))), False, _vec(items, best_vec, len(profits))
@@ -40,8 +40,12 @@ def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT):
         if k == len(items) or val + frac_ub(k, c) <= best:
             continue
         i = items[k]
-        for q in range(0, min(bounds[i], c // weights[i]) + 1):  # pushed ascending -> largest popped first
-            stack.append((k + 1, c - q * weights[i], val + q * profits[i], chosen + (q,)))
+        q = min(bounds[i], c // weights[i]) if quantity is None else quantity
+        # Lazy siblings: huge multiplicities must not allocate millions of stack
+        # entries before the node limit has a chance to protect memory.
+        if q > 0:
+            stack.append((k, c, val, chosen, q - 1))
+        stack.append((k + 1, c - q * weights[i], val + q * profits[i], chosen + (q,), None))
     return best, True, _vec(items, best_vec, len(profits))
 
 
@@ -56,10 +60,12 @@ def bar_costs(cp, kind):
     return [1 if kind == "stock_count" else s["L"] if kind == "total_stock_length" else s["cost"] for s in cp["stocks"]]
 
 
-def certify(cp, kind, profits):
+def certify(cp, kind, profits, node_limit=NODE_LIMIT):
     """Valid integer lower bound on objective `kind` (stock_count | total_stock_length | material_cost) or None."""
     parts, stocks = cp["parts"], cp["stocks"]
-    profits = [max(0, int(p)) for p in profits]
+    if kind not in ("stock_count", "total_stock_length", "material_cost") or not isinstance(profits, (list, tuple)) or \
+            len(profits) != len(parts) or any(type(p) is not int or p < 0 or p.bit_length() > 1024 for p in profits):
+        return None
     num = sum(p["d"] * profits[i] for i, p in enumerate(parts))
     if num == 0:
         return None
@@ -69,7 +75,7 @@ def certify(cp, kind, profits):
         if s["avail"] == 0:
             continue
         pr = [profits[i] if parts[i]["material"] == s["material"] else 0 for i in range(len(parts))]
-        z, _, _ = knapsack_upper(pr, [p["w"] for p in parts], [p["d"] for p in parts], s["C"])
+        z, _, _ = knapsack_upper(pr, [p["w"] for p in parts], [p["d"] for p in parts], s["C"], node_limit=node_limit)
         if z == 0:
             continue
         if costs[s_idx] <= 0:
@@ -82,7 +88,9 @@ def certify(cp, kind, profits):
 
 
 def scaled(y):
-    return [floor(max(0.0, v) * DUAL_SCALE) for v in y]
+    if not isinstance(y, (list, tuple)) or any(type(v) not in (int, float) or not isfinite(v) for v in y):
+        raise ValueError("invalid dual vector")
+    return [floor(max(Fraction(0), Fraction(str(v))) * DUAL_SCALE) for v in y]
 
 
 def level_bounds(cp, cert):

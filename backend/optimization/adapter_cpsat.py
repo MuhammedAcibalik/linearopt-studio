@@ -7,6 +7,7 @@ from . import physical
 from .patterns import compatible_parts
 
 SUPPORTED_OBJECTIVES = {"stock_count", "material_cost", "total_stock_length"}
+SUPPORTED_CONSTRAINTS = {"max_pieces_per_pattern"}
 MAX_BARS = 800  # keeps the bar-indexed model inside the solver memory budget
 
 
@@ -40,7 +41,7 @@ def solve(cp, time_limit, incumbent=None):
 
     t0 = time.monotonic()
     objs = cp["objectives"]
-    if any(o not in SUPPORTED_OBJECTIVES for o in objs):
+    if any(o not in SUPPORTED_OBJECTIVES for o in objs) or set(cp["constraints"]) - SUPPORTED_CONSTRAINTS:
         return {"status": "incompatible", "reason": "objective not supported by CP-SAT adapter"}
     nb = _bar_bounds(cp, incumbent)
     big = max([s["cost"] for s in cp["stocks"]] + [s["L"] for s in cp["stocks"]]) * max(1, sum(nb))
@@ -109,11 +110,13 @@ def solve(cp, time_limit, incumbent=None):
                     used[(s_idx, tuple(solver.Value(x[i]) if i in x else 0 for i in range(len(parts))))] += 1
             plan = [(s, c, r) for (s, c), r in used.items()]
             first_feasible = first_feasible or time.monotonic() - t0
-            val = int(round(solver.ObjectiveValue()))
+            # CpSolver.Value returns an integer; ObjectiveValue is a double and
+            # must not define exact objective fixations.
+            val = solver.Value(expr[o])
             if st == cp_model.OPTIMAL:
                 levels += 1
                 lbs.append(val)
-                m.Add(expr[o] <= val)
+                m.Add(expr[o] == val)
                 hint(plan)
                 continue
             lbs.append(int(ceil(solver.BestObjectiveBound() - 1e-9)))

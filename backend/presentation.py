@@ -76,8 +76,41 @@ def plan(doc, financial):
     return out
 
 
+def proof_receipt(doc):
+    """Current receipts originate only at the checked execution/storage boundary.
+
+    Historical records are immutable. Their old flags must not be promoted into
+    today's independent guarantee just because the API reads an old document.
+    Database/current application writers remain part of the trusted boundary;
+    the offline checker validates the actual certificate against its snapshot.
+    """
+    c = doc.get("certification") or {}
+    if not isinstance(c, dict) or c.get("version") != "lo-certifier/1.0" or not isinstance(c.get("certificates"), list) or not c["certificates"]:
+        return False
+    n, levels, guarantee = len(doc.get("objectives", [])), c.get("levels_proven"), c.get("guarantee")
+    if type(levels) is not int or not 0 <= levels <= n:
+        return False
+    if doc.get("status") == "GLOBAL_OPTIMAL":
+        return guarantee == "independent_global" and levels == n and n > 0
+    if doc.get("status") == "PROVEN_INFEASIBLE":
+        return guarantee == "independent_infeasibility" and levels == 0
+    return guarantee in {"independent_global", "independent_prefix", "independent_infeasibility", "unproven"}
+
+
+def result_status(doc, fallback=None):
+    status = doc.get("status", fallback)
+    if not proof_receipt(doc):
+        return "FEASIBLE_NOT_PROVEN" if status == "GLOBAL_OPTIMAL" else "UNKNOWN" if status == "PROVEN_INFEASIBLE" else status
+    return status
+
+
 def result(doc, financial):
     out = pick(doc, "hub schema_version cut_policy mode status best_solver fallback_activated")
+    current = proof_receipt(doc)
+    out["status"] = result_status(doc)
+    if not current and doc.get("status") in ("GLOBAL_OPTIMAL", "PROVEN_INFEASIBLE"):
+        out["legacy_solver_reported_status"] = doc["status"]
+        out["certification"] = {"version": "legacy", "guarantee": "legacy_solver_report", "levels_proven": 0}
     allowed = OBJECTIVES if financial else PHYSICAL_OBJECTIVES
     out["objectives"] = [o for o in doc.get("objectives", []) if o in OBJECTIVES]
     if "kpis" in doc:
@@ -98,6 +131,8 @@ def result(doc, financial):
             if objective.get("key") not in OBJECTIVES:
                 continue
             entry = pick(objective, "key proven")
+            if not current:
+                entry["proven"] = False
             if objective["key"] in allowed:
                 entry.update(pick(objective, "value"))
             else:
@@ -105,18 +140,27 @@ def result(doc, financial):
             # Keep the original lexicographic positions; hiding a higher-priority
             # financial goal must not imply unconditional physical optimality.
             out["objective_vector"].append(entry)
-    if (doc.get("bounds") or {}).get("objective") in allowed:
-        out["bounds"] = pick(doc["bounds"], "objective lower upper gap")
-    if "certified_bounds" in doc:
+    if current and (doc.get("bounds") or {}).get("objective") in allowed:
+        out["bounds"] = pick(doc["bounds"], "objective lower upper gap normalization")
+    if current and "certified_bounds" in doc:
         out["certified_bounds"] = {k: deepcopy(v) for k, v in doc["certified_bounds"].items() if k in allowed}
     if "timings" in doc:
         out["timings"] = pick(doc["timings"], "total_s presolve_s first_feasible_s")
+    if current:
+        c = doc["certification"]
+        out["certification"] = pick(c, "version guarantee levels_proven")
+        if financial:
+            out["certification"].update(pick(c, "method level_records certificates rejected_evidence"))
     if "attempts" in doc:
-        safe = "solver name version duration_s outcome verified nodes peak_rss_mb cpu_s memory_cap_mb first_feasible_s injected"
-        protected = "levels_proven lower_bound basis reason model lp_bound objective error verification_errors"
+        safe = "solver name version duration_s outcome solver_reported_status proof_trust verified nodes peak_rss_mb cpu_s memory_cap_mb first_feasible_s injected"
+        protected = "levels_proven solver_reported_levels reported_objective_rejected lower_bound basis reason model lp_bound objective error verification_errors"
         out["attempts"] = [pick(a, safe + (" " + protected if financial else "")) for a in doc["attempts"]]
     if financial:
         out.update(pick(doc, "problem_hash solution_hash proof_basis limitations diagnostics"))
+        if not current:
+            out.pop("proof_basis", None)
+            if doc.get("bounds"):
+                out["legacy_solver_reported_bounds"] = pick(doc["bounds"], "objective lower upper gap")
         if "strategy" in doc:
             strategy = doc["strategy"]
             out["strategy"] = pick(strategy, "selected rationale")
@@ -137,6 +181,10 @@ def job(doc, p):
         out["input"] = problem(doc["input"], financial)
     if doc.get("result") is not None:
         out["result"] = result(doc["result"], financial)
+        if out["result"].get("status"):
+            out["result_status"] = out["result"]["status"]
+    elif "result_status" in doc:
+        out["result_status"] = result_status({}, doc["result_status"])
     if "events" in doc:
         out["events"] = []
         for event in doc["events"]:
@@ -150,6 +198,7 @@ def job(doc, p):
 def job_summary(doc, p):
     r = doc.get("result") or {}
     out = pick(doc, "id name state result_status mode created_at")
+    out["result_status"] = result_status(r, doc.get("result_status"))
     out.update(best_solver=r.get("best_solver"), duration_s=(r.get("timings") or {}).get("total_s"))
     out["kpis"] = kpis(r["kpis"], p.can("cost:read")) if r.get("kpis") else None
     return out

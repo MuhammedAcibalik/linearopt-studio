@@ -2,7 +2,7 @@
 canonical snapshot and walks the published segment geometry."""
 from collections import Counter
 
-VERIFIER_VERSION = "lo-verifier/1.0"
+VERIFIER_VERSION = "lo-verifier/1.1"
 
 
 def _check_bar(cp, stock, segs, errors, tag):
@@ -11,7 +11,7 @@ def _check_bar(cp, stock, segs, errors, tag):
     parts = {p["code"]: p for p in cp["parts"]}
     pos = 0
     for sg in segs:
-        if sg.get("start") != pos or not isinstance(sg.get("length"), int) or sg["length"] <= 0:
+        if not isinstance(sg, dict) or type(sg.get("start")) is not int or sg.get("start") != pos or type(sg.get("length")) is not int or sg["length"] <= 0:
             errors.append(f"{tag}: segment gap/overlap or non-positive length at {pos}")
             return None
         pos += sg["length"]
@@ -82,7 +82,7 @@ def _check_bar(cp, stock, segs, errors, tag):
     return got
 
 
-def verify_plan(cp, plan) -> dict:
+def _verify_plan(cp, plan) -> dict:
     errors = []
     stocks = {s["code"]: s for s in cp["stocks"]}
     produced, used = Counter(), Counter()
@@ -93,13 +93,31 @@ def verify_plan(cp, plan) -> dict:
         tag = f"pattern {idx + 1}"
         reps = pat.get("repetitions")
         st = stocks.get(pat.get("stock"))
-        if not isinstance(reps, int) or reps < 1 or st is None:
+        if type(reps) is not int or reps < 1 or st is None:
             errors.append(f"{tag}: invalid stock or repetitions")
             continue
         segs = pat.get("segments", [])
         got = _check_bar(cp, st, segs, errors, tag)
         if got is None:
             continue
+        if "counts" in pat and (not isinstance(pat["counts"], dict) or any(type(v) is not int or v <= 0 for v in pat["counts"].values()) or pat["counts"] != dict(got)):
+            errors.append(f"{tag}: declared counts do not match geometry")
+        if "stock_length" in pat and (type(pat["stock_length"]) is not int or pat["stock_length"] != st["L"]):
+            errors.append(f"{tag}: declared stock length mismatch")
+        if "material" in pat and pat["material"] != st["material"]:
+            errors.append(f"{tag}: declared material mismatch")
+        lengths = Counter()
+        for segment in segs:
+            lengths[segment["kind"]] += segment["length"]
+        expected_metrics = {"n": sum(got.values()), "parts_len": lengths["part"], "L": st["L"], "cost": st["cost"],
+            "kerf": lengths["kerf"], "trim": lengths["head_trim"] + lengths["tail_trim"],
+            "remnant": lengths["remnant"], "leftover_scrap": lengths["scrap"],
+            "scrap": lengths["kerf"] + lengths["head_trim"] + lengths["tail_trim"] + lengths["scrap"]}
+        r = cp["rules"]
+        expected_metrics["leftover"] = st["L"] - (r["h"] + r["k"] if r["h"] else 0) - (r["t"] + r["k"] if r["t"] else 0) - lengths["part"] - r["k"] * (sum(got.values()) - 1)
+        if "metrics" in pat and (not isinstance(pat["metrics"], dict) or any(
+                type(v) is not int or v != expected_metrics.get(k) for k, v in pat["metrics"].items())):
+            errors.append(f"{tag}: declared metrics do not match exact geometry")
         for code, c in got.items():
             produced[code] += c * reps
         used[st["code"]] += reps
@@ -108,7 +126,9 @@ def verify_plan(cp, plan) -> dict:
         vals["total_stock_length"] += st["L"] * reps
         vals["scrap_length"] += sum(s["length"] for s in segs if s["kind"] in ("kerf", "head_trim", "tail_trim", "scrap")) * reps
         vals["reusable_remnant"] += sum(s["length"] for s in segs if s["kind"] == "remnant") * reps
-        sigs.add((st["code"], tuple((s["kind"], s["length"], s.get("part")) for s in segs)))
+        # Model patterns are stock identity + counts. Geometric part order and
+        # splitting the same pattern into multiple rows do not create new types.
+        sigs.add((st["code"], tuple(sorted(got.items()))))
     vals["distinct_patterns"] = len(sigs)
     for p in cp["parts"]:
         if produced[p["code"]] != p["d"]:
@@ -124,3 +144,15 @@ def verify_plan(cp, plan) -> dict:
             "checks": ["segment contiguity", "material balance", "trim & kerf policy", "part lengths",
                        "material compatibility", "exact demand", "stock availability", "leftover classification",
                        "registered constraints", "objective recomputation"]}
+
+
+def verify_plan(cp, plan) -> dict:
+    """Malformed, floating-point and boolean geometry fails closed, without exceptions."""
+    invalid = {"verifier": VERIFIER_VERSION, "valid": False, "errors": ["invalid published plan structure or units"],
+               "objective_values": {}, "checks": []}
+    if not isinstance(plan, dict) or plan.get("units") != "0.01mm" or not isinstance(plan.get("patterns"), list) or len(plan["patterns"]) > 20000:
+        return invalid
+    try:
+        return _verify_plan(cp, plan)
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        return invalid

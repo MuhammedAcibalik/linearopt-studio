@@ -96,7 +96,7 @@ def canonicalize(p: ProblemIn) -> dict:
         if c.type == "max_pieces_per_pattern":
             if c.value is None or c.value < 1:
                 raise InvalidInput("max_pieces_per_pattern requires an integer value >= 1")
-            constraints["max_pieces_per_pattern"] = c.value
+            constraints["max_pieces_per_pattern"] = min(constraints.get("max_pieces_per_pattern", c.value), c.value)
     r = p.rules
     k, h, t, rmin = (_units(r.kerf_mm, "kerf"), _units(r.head_trim_mm, "head_trim"),
                      _units(r.tail_trim_mm, "tail_trim"), _units(r.min_remnant_mm, "min_remnant"))
