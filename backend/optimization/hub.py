@@ -39,8 +39,11 @@ def capabilities():
     return out
 
 
-def _child(key, cp, budget, incumbent, inject, q, mem_mb=None):
+def _child(key, cp, budget, incumbent, inject, q, mem_mb=None, parent_pid=None):
     try:
+        if parent_pid is not None:
+            from execution_process import arm_parent_death
+            arm_parent_death(parent_pid)
         mem = (mem_mb or SOLVER_MEMORY_MB[key]) * 1024 * 1024
         resource.setrlimit(resource.RLIMIT_AS, (mem, mem))
         if inject == "crash":
@@ -191,11 +194,11 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     budget = min(time_limit, 10) if mode == "fast" else time_limit
     budget = max(0.5, budget - (time.monotonic() - t0))
     ctx = mp.get_context("spawn")
-    q = ctx.Queue()
+    q = ctx.Queue(maxsize=max(1, len(chosen)))
     procs, started = {}, {}
     for key in chosen:
         inj = inject.get(key) if inject.get(key) in INJECTIONS else None
-        p = ctx.Process(target=_child, args=(key, cp, budget, inc, inj, q), daemon=True)
+        p = ctx.Process(target=_child, args=(key, cp, budget, inc, inj, q, None, os.getpid()), daemon=True)
         p.start()
         procs[key], started[key] = p, time.monotonic()
         on_event({"stage": "RUNNING", "solver": key, "message": f"{SOLVERS[key]['name']} started"})
@@ -267,6 +270,9 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             p.join(1)
             if p.is_alive():
                 p.kill()
+        p.join(timeout=1)
+    q.close()
+    q.cancel_join_thread()
     if cancelled:
         res["diagnostics"].append("Cancelled by user")
         return finish("CANCELLED")

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
@@ -95,7 +95,7 @@ const DEFAULT_PARTS = [
 
 export default function Optimize() {
   const { t, lang } = useI18n();
-  const { can } = useWorkspace();
+  const { can, org } = useWorkspace();
   const financial = can("cost:read");
   const nav = useNavigate();
   const [sp] = useSearchParams();
@@ -115,6 +115,7 @@ export default function Optimize() {
   const [inject, setInject] = useState({});
   const [paste, setPaste] = useState(false);
   const [busy, setBusy] = useState(false);
+  const pendingRun = useRef(null);
 
   useEffect(() => {
     api.get("/projects", { params: { size: 100 } }).then((r) => setProjects(r.data.items)).catch(() => {});
@@ -131,6 +132,8 @@ export default function Optimize() {
   };
 
   const run = async () => {
+    const targetOrg = org?.org?.id;
+    if (busy || !targetOrg) return;
     setBusy(true);
     try {
       const body = {
@@ -142,7 +145,12 @@ export default function Optimize() {
           objectives, constraints: maxPieces ? [{ type: "max_pieces_per_pattern", value: parseInt(maxPieces, 10) }] : [],
         },
       };
-      const { data } = await api.post("/jobs", body, { headers: { "Idempotency-Key": crypto.randomUUID() } });
+      const signature = JSON.stringify([targetOrg, body]);
+      if (pendingRun.current?.signature !== signature) pendingRun.current = { signature, key: crypto.randomUUID() };
+      const { data } = await api.post("/jobs", body, { headers: {
+        "Idempotency-Key": pendingRun.current.key, "X-Org-Id": targetOrg,
+      } });
+      pendingRun.current = null;
       nav(`/app/jobs/${data.id}`);
     } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
   };

@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 
 from core import db, require_platform_admin
 from worker import WORKER_ID, worker_state
+import presentation
 
 router = APIRouter(prefix="/api/admin")
 
@@ -16,7 +17,10 @@ async def ops(_: dict = Depends(require_platform_admin)):
         {"$match": {"result.attempts": {"$exists": True}}}, {"$unwind": "$result.attempts"},
         {"$group": {"_id": {"solver": "$result.attempts.solver", "outcome": "$result.attempts.outcome"},
                     "n": {"$sum": 1}, "avg_s": {"$avg": "$result.attempts.duration_s"}}}])]
-    return {"worker": {"id": WORKER_ID, **worker_state}, "job_states": states, "result_statuses": statuses,
+    workers = [presentation.worker_metrics(row) async for row in db.worker_telemetry.find({}, {"_id": 0})]
+    tenant_usage = [{"org_id": org["id"], "reserved_jobs": len(org.get("job_admissions", {}))}
+                    async for org in db.organizations.find({}, {"id": 1, "job_admissions": 1})]
+    return {"worker": presentation.worker_metrics({"id": WORKER_ID, **worker_state}), "workers": workers, "tenant_execution_usage": tenant_usage, "job_states": states, "result_statuses": statuses,
             "solver_outcomes": [{"solver": a["_id"]["solver"], "outcome": a["_id"]["outcome"], "count": a["n"],
                                  "avg_duration_s": round(a["avg_s"] or 0, 3)} for a in attempts],
             "tenants": await db.organizations.count_documents({}), "users": await db.users.count_documents({})}

@@ -14,7 +14,8 @@ from starlette.concurrency import run_in_threadpool
 from clerk_auth import require_user
 import access
 
-client = AsyncIOMotorClient(os.environ["MONGO_URL"])
+client = AsyncIOMotorClient(os.environ["MONGO_URL"], serverSelectionTimeoutMS=3000,
+                              connectTimeoutMS=3000, socketTimeoutMS=5000)
 db = client[os.environ["DB_NAME"]]
 log = logging.getLogger("linearopt")
 ENV = "live" if os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_") else "preview"

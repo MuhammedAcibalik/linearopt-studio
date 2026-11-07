@@ -16,7 +16,8 @@ from pymongo import ASCENDING, DESCENDING, IndexModel  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 
 from clerk_auth import clerk_router  # noqa: E402
-from core import client, db  # noqa: E402
+from core import client, db
+from job_store import JobStore  # noqa: E402
 from routes import account, admin, jobs, materials, projects, team  # noqa: E402
 from material_history import recovery_loop  # noqa: E402
 from worker import worker_loop  # noqa: E402
@@ -47,8 +48,13 @@ INDEXES = {
              IndexModel([("org_id", ASCENDING), ("created_at", DESCENDING)], name="org_created"),
              IndexModel([("org_id", ASCENDING), ("project_id", ASCENDING)], name="org_project"),
              IndexModel([("state", ASCENDING), ("queued_at", ASCENDING)], name="state_queued"),
+             IndexModel([("state", ASCENDING), ("lease_until", ASCENDING)], name="state_lease"),
+             IndexModel([("state", ASCENDING), ("queued_at_server", ASCENDING)], name="state_server_queue"),
              IndexModel([("org_id", ASCENDING), ("idempotency_key", ASCENDING)], name="org_idem", unique=True,
                         partialFilterExpression={"idempotency_key": {"$type": "string"}})],
+    "job_submissions": [IndexModel([("org_id", ASCENDING), ("id", ASCENDING)], name="org_submission", unique=True)],
+    "worker_resources": [IndexModel([("id", ASCENDING)], name="resource_domain", unique=True)],
+    "worker_telemetry": [IndexModel([("id", ASCENDING)], name="worker_identity", unique=True)],
     "audit_events": [IndexModel([("org_id", ASCENDING), ("at", DESCENDING)], name="org_at")],
 }
 
@@ -61,6 +67,11 @@ async def ensure_indexes():
             except Exception:
                 log.error("Required index unavailable: %s.%s", coll, m.document["name"])
                 raise RuntimeError("Required database indexes are unavailable") from None
+
+
+async def ensure_worker_storage():
+    # Fail startup before serving incompatible legacy job/admission authority.
+    await asyncio.to_thread(JobStore(db.delegate).reconcile)
 
 
 app = FastAPI(title="LinearOpt Studio API", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -130,6 +141,7 @@ app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.envi
 async def startup():
     # Tenant identities and authorization CAS require database uniqueness before serving traffic.
     await ensure_indexes()
+    await ensure_worker_storage()
     app.state.worker_task = asyncio.create_task(worker_loop())
     app.state.history_task = asyncio.create_task(recovery_loop(db))
 

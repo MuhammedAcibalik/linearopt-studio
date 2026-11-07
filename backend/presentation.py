@@ -160,3 +160,11 @@ def project(doc, p, jobs=None):
     if jobs is not None:
         out["jobs"] = [job_summary(j, p) for j in jobs]
     return out
+
+
+def worker_metrics(doc):
+    """Operational allowlist; even platform admins do not inherit tenant financial access."""
+    out = pick(doc, "id running processed slots started_at last_tick claim_success claim_conflict capacity_deferred lease_renewal_failure recovered retry_exhausted orphan_processes peak_execution_rss_bytes peak_hub_rss_bytes peak_solver_children_rss_bytes peak_cgroup_memory_bytes worker_rss_bytes queue_depth oldest_queued_at oldest_queued_age_s last_seen resource_domain")
+    if "active_executions" in doc:
+        out["active_executions"] = [pick(e, "job_id org_id generation") for e in doc["active_executions"] if isinstance(e, dict)]
+    return out

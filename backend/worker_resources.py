@@ -1,0 +1,304 @@
+"""Resource measurement and shared-host reservations; no customer input is logged.
+
+Memory reservations bound the sum of unchanged solver address-space caps plus
+Hub/spawn overhead. RSS is additionally supervised, not advertised as a hard
+whole-job cgroup limit. Resource entries never expire merely because a clock did:
+local marked execution processes must be gone before another worker reuses them.
+"""
+from dataclasses import dataclass
+from hashlib import sha256
+import os
+from pathlib import Path
+import signal
+import time
+import shutil
+import tempfile
+import glob
+
+from pymongo.errors import DuplicateKeyError
+
+from job_store import DURABLE
+
+MIB = 1024 * 1024
+BASELINE_MB = 1400
+HUB_MEMORY_MB = 512
+SPAWN_OVERHEAD_MB = 512
+
+
+def _read(path):
+    try:
+        return Path(path).read_text().strip()
+    except (OSError, ValueError):
+        return None
+
+
+def _integer(path):
+    try:
+        v = int(_read(path))
+        return v if 0 <= v < 2**60 else None
+    except (ValueError, TypeError):
+        return None
+
+
+@dataclass(frozen=True)
+class Capacity:
+    memory_bytes: int
+    current_bytes: int
+    available_bytes: int
+    cpu_units: int
+    reliable: bool
+
+    @property
+    def budget_bytes(self):
+        return max(0, self.memory_bytes - max(BASELINE_MB * MIB, self.current_bytes, self.memory_bytes - self.available_bytes))
+
+
+def process_cgroup(root=Path("/sys/fs/cgroup"), membership=Path("/proc/self/cgroup")):
+    """Use the process leaf when mounted hierarchy and cgroup namespace expose it."""
+    for line in (_read(membership) or "").splitlines():
+        if line.startswith("0::"):
+            relative = line.split("::", 1)[1].lstrip("/")
+            candidate = root / relative
+            try:
+                candidate.resolve().relative_to(root.resolve())
+            except ValueError:
+                break
+            if candidate.is_dir():
+                return candidate
+    # In a cgroup namespace, the mount itself may represent the process's leaf.
+    return root
+
+
+def capacity(cgroup=Path("/sys/fs/cgroup"), meminfo=Path("/proc/meminfo"), affinity=None):
+    hierarchy_reliable = True
+    if cgroup == Path("/sys/fs/cgroup"):
+        membership = (_read("/proc/self/cgroup") or "").splitlines()
+        hierarchy_reliable = bool(membership) and all(line.startswith("0::") for line in membership)
+        original_root = cgroup
+        cgroup = process_cgroup(cgroup)
+        if cgroup == original_root and membership:
+            relative = membership[0].split("::", 1)[-1]
+            # A namespaced mount with an exposed finite/explicit limit is valid;
+            # an unresolved hidden hierarchy is not evidence of unlimited resources.
+            if relative != "/" and _read(original_root / "memory.max") is None:
+                hierarchy_reliable = False
+    info = {}
+    for line in (_read(meminfo) or "").splitlines():
+        key, _, value = line.partition(":")
+        try:
+            info[key] = int(value.split()[0]) * 1024
+        except (ValueError, IndexError):
+            pass
+    total = info.get("MemTotal", 2 * 1024 * MIB)
+    available = info.get("MemAvailable", min(total, 2 * 1024 * MIB))
+    current = 0
+    reliable = "MemAvailable" in info and hierarchy_reliable
+    cpu_count = affinity if affinity is not None else len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    cpu = max(1, int(cpu_count * 1000))
+    # Read every visible ancestor; a nested group cannot exceed a parent's limit.
+    paths = [cgroup]
+    for parent in cgroup.parents:
+        if parent == Path("/sys/fs") or parent == Path("/"):
+            break
+        if (parent / "cgroup.controllers").exists():
+            paths.append(parent)
+    for root in paths:
+        limit = _integer(root / "memory.max")
+        usage = _integer(root / "memory.current")
+        memory_spec = _read(root / "memory.max")
+        if limit is None and memory_spec != "max":
+            limit = _integer(root / "memory/memory.limit_in_bytes")
+            usage = _integer(root / "memory/memory.usage_in_bytes")
+        if root == cgroup and (usage is None or (memory_spec != "max" and limit is None)):
+            reliable = False
+        if root == cgroup and usage is not None:
+            current = usage
+        if limit is not None:
+            total = min(total, limit)
+            if usage is None:
+                reliable = False
+            else:
+                available = min(available, max(0, limit - usage))
+        quota = (_read(root / "cpu.max") or "").split()
+        try:
+            if len(quota) == 2:
+                if int(quota[1]) <= 0 or (quota[0] != "max" and int(quota[0]) <= 0):
+                    raise ValueError("Invalid CPU quota")
+                if quota[0] != "max":
+                    cpu = min(cpu, max(1, int(int(quota[0]) * 1000 / int(quota[1]))))
+            else:
+                q = _integer(root / "cpu/cpu.cfs_quota_us")
+                period = _integer(root / "cpu/cpu.cfs_period_us")
+                if q is not None and period:
+                    cpu = min(cpu, max(1, int(q * 1000 / period)))
+                elif root == cgroup and not (_read(root / "cpu/cpu.cfs_quota_us") == "-1" and period):
+                    reliable = False
+        except (ValueError, ZeroDivisionError):
+            reliable = False
+    if not reliable:
+        total = min(total, 2 * 1024 * MIB)
+        cpu = min(cpu, 1000)
+    return Capacity(total, current, min(available, total), cpu, reliable)
+
+
+def execution_budget(job):
+    from optimization.hub import SOLVERS, SOLVER_MEMORY_MB
+    cp = job["canonical"]
+    compat = [k for k, v in SOLVERS.items() if set(cp["objectives"]) <= v["objectives"] and set(cp["constraints"]) <= v["constraints"]]
+    if job.get("mode") != "adaptive" and job.get("solvers"):
+        compat = [k for k in compat if k in job["solvers"] or k == "exact"]
+    memory_mb = HUB_MEMORY_MB + SPAWN_OVERHEAD_MB + sum(SOLVER_MEMORY_MB[k] for k in compat)
+    return {"memory_bytes": memory_mb * MIB, "solver_processes": len(compat), "cpu_units": max(1, len(compat)) * 1000}
+
+
+def process_info(pid):
+    try:
+        tail = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+        return {"pid": int(pid), "state": tail[0], "parent": int(tail[1]), "group": int(tail[2]),
+                "session": int(tail[3]), "start": int(tail[19]),
+                "rss": int(tail[21]) * os.sysconf("SC_PAGE_SIZE")}
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def marked_processes(execution_id):
+    marker = ("LINEAROPT_EXECUTION_ID=" + execution_id).encode()
+    result = []
+    for path in Path("/proc").iterdir():
+        if not path.name.isdigit():
+            continue
+        try:
+            if marker not in (path / "environ").read_bytes().split(b"\0"):
+                continue
+        except OSError:
+            continue
+        info = process_info(path.name)
+        if info and info["state"] != "Z":
+            result.append(info)
+    return result
+
+
+def terminate_execution(execution_id, root_pid=None, grace=1.0):
+    """Signal only marked processes, never a recycled PID belonging to another job."""
+    started = time.monotonic()
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        for p in marked_processes(execution_id):
+            descriptor = None
+            try:
+                # Bind the signal to the kernel process identity, not a reusable numeric PID.
+                descriptor = os.pidfd_open(p["pid"])
+                current = process_info(p["pid"])
+                marker = ("LINEAROPT_EXECUTION_ID=" + execution_id).encode()
+                if not current or current["start"] != p["start"] or marker not in Path(f"/proc/{p['pid']}/environ").read_bytes().split(b"\0"):
+                    continue
+                signal.pidfd_send_signal(descriptor, sig)
+            except OSError:
+                # /proc permissions/mm can change during exec/exit. Never signal an
+                # unverified identity, and never abandon the entire cleanup on that race.
+                pass
+            finally:
+                if descriptor is not None:
+                    os.close(descriptor)
+        deadline = time.monotonic() + (grace if sig == signal.SIGTERM else 0.5)
+        while time.monotonic() < deadline:
+            if not marked_processes(execution_id):
+                return {"cleanup_s": time.monotonic() - started, "orphans_remaining": 0}
+            time.sleep(0.02)
+    return {"cleanup_s": time.monotonic() - started, "orphans_remaining": len(marked_processes(execution_id))}
+
+
+def cleanup_abandoned_files(execution_id):
+    if marked_processes(execution_id):
+        return
+    root = Path(tempfile.gettempdir()).resolve()
+    for path in root.glob("linearopt-execution-" + glob.escape(execution_id) + "-*"):
+        # Only our nonce-scoped, private runtime directories; no persisted user records.
+        if path.is_symlink() or not path.is_dir() or path.resolve().parent != root:
+            continue
+        stat = path.stat()
+        if stat.st_uid == os.getuid() and stat.st_mode & 0o777 == 0o700:
+            shutil.rmtree(path)
+
+
+def domain_id():
+    root = Path("/sys/fs/cgroup")
+    identity = f"{_read('/proc/sys/kernel/random/boot_id')}:{root.stat().st_ino}"
+    return sha256(identity.encode()).hexdigest()
+
+
+class ResourcePool:
+    def __init__(self, database, identifier=None):
+        self.c = database.worker_resources.with_options(write_concern=DURABLE)
+        self.identifier = identifier or domain_id()
+        self.namespace = os.stat("/proc/self/ns/pid").st_ino
+        self.owner = process_info(os.getpid())
+        try:
+            self.c.update_one({"id": self.identifier}, {"$setOnInsert": {"id": self.identifier, "revision": 0, "entries": {}}}, upsert=True)
+        except DuplicateKeyError:
+            pass
+
+    def reserve(self, execution_id, budget, cap=None):
+        cap = cap or capacity()
+        for _ in range(30):
+            doc = self.c.find_one({"id": self.identifier})
+            entries = dict(doc["entries"])
+            if execution_id in entries:
+                return True
+            cpu = min(budget["cpu_units"], cap.cpu_units)
+            if sum(e["memory_bytes"] for e in entries.values()) + budget["memory_bytes"] > cap.budget_bytes or \
+                    sum(e["cpu_units"] for e in entries.values()) + cpu > cap.cpu_units or \
+                    budget["memory_bytes"] > cap.available_bytes or (not cap.reliable and entries):
+                return False
+            entries[execution_id] = {"execution_id": execution_id, "owner_pid": self.owner["pid"],
+                "owner_start": self.owner["start"], "namespace": self.namespace,
+                "memory_bytes": budget["memory_bytes"], "cpu_units": cpu}
+            res = self.c.update_one({"id": self.identifier, "revision": doc["revision"]},
+                {"$set": {"entries": entries}, "$inc": {"revision": 1}})
+            if res.matched_count:
+                return True
+        return False
+
+    def register(self, execution_id, pid):
+        p = process_info(pid)
+        if not p:
+            return False
+        return bool(self.c.update_one({"id": self.identifier, f"entries.{execution_id}.owner_pid": self.owner["pid"],
+                f"entries.{execution_id}.owner_start": self.owner["start"]},
+            {"$set": {f"entries.{execution_id}.root_pid": pid, f"entries.{execution_id}.root_start": p["start"]},
+             "$inc": {"revision": 1}}).matched_count)
+
+    def release(self, execution_id):
+        if marked_processes(execution_id):
+            return False
+        self.c.update_one({"id": self.identifier, f"entries.{execution_id}": {"$exists": True}},
+            {"$unset": {f"entries.{execution_id}": ""}, "$inc": {"revision": 1}})
+        return True
+
+    def summary(self):
+        doc = self.c.find_one({"id": self.identifier}) or {"entries": {}}
+        return {"reserved_memory_bytes": sum(e["memory_bytes"] for e in doc["entries"].values()),
+                "reserved_cpu_units": sum(e["cpu_units"] for e in doc["entries"].values())}
+
+    def reap(self):
+        reaped = 0
+        doc = self.c.find_one({"id": self.identifier})
+        for key, entry in doc["entries"].items():
+            if entry["namespace"] != self.namespace:
+                continue  # Never infer death from a PID hidden in another namespace.
+            owner = process_info(entry["owner_pid"])
+            owner_alive = owner and owner["start"] == entry["owner_start"] and owner["state"] != "Z"
+            if owner_alive:
+                root = process_info(entry["root_pid"]) if "root_pid" in entry else None
+                root_gone = "root_pid" in entry and (not root or root["start"] != entry["root_start"] or root["state"] == "Z")
+                if root_gone and not marked_processes(key) and not entry.get("retired"):
+                    # Free compute capacity, retain the live owner's files/entry until it resumes.
+                    # An execution launches exactly one root; a retired nonce is never relaunched.
+                    self.c.update_one({"id": self.identifier, f"entries.{key}.root_start": entry["root_start"]},
+                        {"$set": {f"entries.{key}.retired": True, f"entries.{key}.memory_bytes": 0,
+                                  f"entries.{key}.cpu_units": 0}, "$inc": {"revision": 1}})
+                continue
+            terminate_execution(key)
+            if self.release(key):
+                cleanup_abandoned_files(key)
+                reaped += 1
+        return reaped

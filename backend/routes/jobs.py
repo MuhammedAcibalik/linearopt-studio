@@ -8,9 +8,13 @@ from typing import Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import PyMongoError
+from starlette.concurrency import run_in_threadpool
 
-from core import Principal, Repo, audit, db, new_id, now_iso, require
+import core
+from job_store import JobStore, request_fingerprint, submission_id
+
+from core import Principal, Repo, audit, db, now_iso, require
 from optimization import hub
 from optimization.canonical import InvalidInput, ProblemIn, UnsupportedConstraint, canonicalize
 import presentation
@@ -47,6 +51,7 @@ async def solvers(p: Principal = Depends(require("job:read"))):
 @router.post("/jobs", status_code=201)
 async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
                      idempotency_key: Optional[str] = Header(default=None, max_length=100)):
+    idempotency_key = idempotency_key or None
     if not p.can("cost:read") and ("material_cost" in body.problem.objectives or
                                    any("unit_cost" in stock.model_fields_set for stock in body.problem.stocks)):
         raise HTTPException(403, "Financial optimization input requires cost:read")
@@ -62,11 +67,8 @@ async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
     ent = p.entitlements
     if body.time_limit_s > ent["max_time_limit_s"]:
         raise HTTPException(status_code=402, detail=f"Plan allows at most {ent['max_time_limit_s']} s per job")
-    active = await db.jobs.count_documents({"org_id": p.org_id, "state": {"$in": ["QUEUED", "RUNNING", "VERIFYING"]}})
-    if active >= ent["concurrent_jobs"]:
-        raise HTTPException(status_code=429, detail="Concurrent optimization limit of current plan reached")
     ts = now_iso()
-    job = {"id": new_id(), "name": body.name or "Optimizasyon", "project_id": body.project_id,
+    job = {"id": submission_id(p.org_id, idempotency_key), "org_id": p.org_id, "name": body.name or "Optimizasyon", "project_id": body.project_id,
            "created_by": p.user_id, "mode": body.mode, "solvers": body.solvers, "time_limit_s": body.time_limit_s,
            "inject_failures": body.inject_failures, "input": body.problem.model_dump(mode="json"),
            "state": "VALIDATING", "attempt": 0, "cancel_requested": False, "events": [], "created_at": ts,
@@ -79,13 +81,13 @@ async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
         job.update({"state": "COMPLETED", "result_status": status, "completed_at": ts,
                     "result": {"status": status, "diagnostics": [str(e)]}})
     try:
-        await Repo("jobs", p).insert(job)
-    except DuplicateKeyError:
-        prev = await db.jobs.find_one({"org_id": p.org_id, "idempotency_key": idempotency_key}, {"_id": 0, "id": 1})
-        if not prev:
-            raise HTTPException(409, "Job submission conflict; retry")
-        return presentation.job(await Repo("jobs", p).get(prev["id"]), p)
-    await audit(p, "job.submit", "job", job["id"], detail={"mode": body.mode})
+        # PyMongo is thread-safe; use the same database binding as the API, off its event loop.
+        job = await run_in_threadpool(JobStore(core.db.delegate).submit, job, request_fingerprint(body),
+                                     p.user_id, "material_cost" in body.problem.objectives or
+                                     any("unit_cost" in stock.model_fields_set for stock in body.problem.stocks))
+    except PyMongoError:
+        raise HTTPException(503, "Submission outcome unavailable; retry with the same idempotency key") from None
+    await audit(p, "job.submit", "job", job["id"], detail={"mode": job["mode"]})
     return presentation.job(job, p)
 
 
@@ -110,14 +112,13 @@ async def get_job(jid: str, p: Principal = Depends(require("job:read"))):
 
 @router.post("/jobs/{jid}/cancel")
 async def cancel_job(jid: str, p: Principal = Depends(require("job:cancel"))):
-    repo = Repo("jobs", p)
-    await repo.get(jid)
-    await repo.update({"id": jid, "state": {"$in": ["QUEUED", "RUNNING", "VERIFYING"]}},
-                      {"$set": {"cancel_requested": True, "updated_at": now_iso()}})
-    await repo.update({"id": jid, "state": "QUEUED"},
-                      {"$set": {"state": "CANCELLED", "result_status": "CANCELLED", "completed_at": now_iso()}})
+    await Repo("jobs", p).get(jid)
+    try:
+        job = await run_in_threadpool(JobStore(core.db.delegate).cancel, p.org_id, jid)
+    except PyMongoError:
+        raise HTTPException(503, "Cancellation outcome unavailable; retry the same request") from None
     await audit(p, "job.cancel", "job", jid)
-    return presentation.job(await repo.get(jid), p)
+    return presentation.job(job, p)
 
 
 @router.get("/jobs/{jid}/cutting-list.csv")

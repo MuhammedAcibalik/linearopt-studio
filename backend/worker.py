@@ -1,141 +1,306 @@
-"""Durable optimization job worker: leases jobs from MongoDB, runs the Solver Hub off the event loop, recovers expired leases."""
+"""Token-fenced durable workers with supervised credential-free solver sessions."""
 import asyncio
 import logging
 import os
+import signal
 import socket
 import time
-from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
-from pymongo import MongoClient, ReturnDocument
+from pymongo.errors import PyMongoError
 
-from optimization import hub
+from execution_process import Execution, arm_subreaper
+from job_store import JobStore
+from worker_resources import ResourcePool, capacity, execution_budget
 
 log = logging.getLogger("linearopt.worker")
-WORKER_ID = f"{socket.gethostname()}-{os.getpid()}"
-def _job_slots():
-    """Resource-aware concurrency: one slot per JOB_RESERVATION_MB of cgroup memory above the service baseline."""
-    try:
-        raw = open("/sys/fs/cgroup/memory.max").read().strip()
-        total_mb = os.cpu_count() * 4096 if raw == "max" else int(raw) // 2**20
-    except OSError:
-        total_mb = 4096
-    by_mem = (total_mb - BASELINE_MB) // JOB_RESERVATION_MB
-    by_cpu = (os.cpu_count() or 2) // 4
-    return max(1, min(by_mem, by_cpu, 32))
-
-
-BASELINE_MB = 1400  # API, frontend dev server and MongoDB in the preview pod
-JOB_RESERVATION_MB = 900  # measured peak RSS of one portfolio job (see SOLVER_PERFORMANCE_REPORT.md)
-MAX_CONCURRENT = _job_slots()
+WORKER_ID = f"{socket.gethostname()}-{os.getpid()}-{uuid4().hex[:12]}"
 LEASE_S = 30
-MAX_ATTEMPTS = 2  # a job that kills its worker is retried once, then failed (poison-job guard)
-worker_state = {"running": 0, "started_at": None, "last_tick": None, "processed": 0, "slots": None}
-_sync = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
+MAX_ATTEMPTS = 2
 
 
-def _now():
-    return datetime.now(timezone.utc)
+def _job_slots():
+    cap = capacity()
+    # CPU task ceiling only; the live shared memory/CPU reservation gates every launch.
+    return min(32, max(1, cap.cpu_units // 1000))
 
 
-def _iso(dt=None):
-    return (dt or _now()).isoformat()
+MAX_CONCURRENT = 32
+worker_state = {"running": 0, "started_at": None, "last_tick": None, "processed": 0, "slots": _job_slots()}
 
 
-def _execute(job_id: str):
-    jobs = _sync.jobs
-    job = jobs.find_one({"id": job_id})
-    last = {"t": 0.0, "cancel": False}
+class Worker:
+    def __init__(self, database, worker_id=None, lease_ms=30000, execution_factory=Execution, poll_s=0.1):
+        self.store = JobStore(database, lease_ms=lease_ms, max_attempts=MAX_ATTEMPTS)
+        self.pool = ResourcePool(database)
+        self.worker_id = worker_id or WORKER_ID
+        self.execution_factory = execution_factory
+        self.poll_s = poll_s
+        self.tasks = set()
+        self.active = {}
+        self.pending_resources = set()
+        self.metrics = {"running": 0, "processed": 0, "claim_success": 0, "claim_conflict": 0,
+                        "lease_renewal_failure": 0, "recovered": 0, "retry_exhausted": 0,
+                        "orphan_processes": 0, "peak_execution_rss_bytes": 0, "peak_cgroup_memory_bytes": 0}
 
-    def heartbeat():
-        jobs.update_one({"id": job_id, "worker_id": WORKER_ID},
-                        {"$set": {"lease_until": _iso(_now() + timedelta(seconds=LEASE_S)), "updated_at": _iso()}})
+    async def io(self, fn, *args, **kwargs):
+        return await asyncio.to_thread(fn, *args, **kwargs)
 
-    def on_event(e):
-        e["at"] = _iso()
-        upd = {"$push": {"events": {"$each": [e], "$slice": -200}}, "$set": {"stage": e.get("stage")}}
-        if e.get("stage") == "VERIFYING":
-            upd["$set"]["state"] = "VERIFYING"
-        jobs.update_one({"id": job_id}, upd)
-        heartbeat()
+    async def supervise(self, claim, budget):
+        execution = None
+        outcome = None
+        failure = None
+        metrics = {}
+        shutting_down = False
+        cgroup_peak = None
+        key = claim["execution_id"]
+        try:
+            if not await self.io(self.store.heartbeat, claim):
+                failure = "ownership_lost"
+            else:
+                execution = self.execution_factory(claim, watchdog_s=min(10.0, self.store.lease_ms / 2000))
+                if not await self.io(self.pool.register, key, execution.process.pid):
+                    failure = "resource_registration_lost"
+                deadline = time.monotonic() + claim["time_limit_s"] + 12
+                heartbeat_at = 0.0
+                while failure is None:
+                    for event in execution.events():
+                        if not await self.io(self.store.event, claim, event):
+                            failure = "ownership_lost"
+                            break
+                    if failure:
+                        break
+                    now = time.monotonic()
+                    if now >= heartbeat_at:
+                        if not await self.io(self.store.heartbeat, claim):
+                            self.metrics["lease_renewal_failure"] += 1
+                            failure = "ownership_lost"
+                            break
+                        execution.pulse()
+                        heartbeat_at = now + min(0.25, self.store.lease_ms / 4000)
+                    rss = execution.sample()
+                    cap = capacity()
+                    if cap.current_bytes:
+                        cgroup_peak = max(cgroup_peak or 0, cap.current_bytes)
+                    self.metrics["peak_cgroup_memory_bytes"] = max(self.metrics["peak_cgroup_memory_bytes"], cap.current_bytes)
+                    if rss > budget["memory_bytes"]:
+                        failure = "execution_memory_budget_exceeded"
+                        break
+                    if cap.current_bytes and cap.current_bytes > cap.memory_bytes - 128 * 1024 * 1024:
+                        failure = "cgroup_memory_pressure"
+                        break
+                    if now > deadline:
+                        failure = "execution_timeout"
+                        break
+                    if execution.process.poll() is not None:
+                        # Drain the final verification event before terminal publication.
+                        for event in execution.events():
+                            if not await self.io(self.store.event, claim, event):
+                                failure = "ownership_lost"
+                                break
+                        if failure is None:
+                            if execution.process.returncode:
+                                failure = "execution_process_exit"
+                            else:
+                                outcome = execution.result()
+                                if not outcome:
+                                    failure = "execution_result_missing"
+                        break
+                    await asyncio.sleep(min(self.poll_s, 0.1))
+        except asyncio.CancelledError:
+            failure = "worker_shutdown"
+            shutting_down = True
+        except PyMongoError:
+            self.metrics["lease_renewal_failure"] += 1
+            failure = "database_unavailable"
+        except Exception as exc:
+            failure = "execution_supervision_error"
+            log.warning("execution_supervision_error type=%s", type(exc).__name__)
+        finally:
+            if execution:
+                metrics = await self.io(execution.stop)
+                from worker_resources import process_info
+                metrics["worker_rss_bytes"] = (process_info(os.getpid()) or {}).get("rss", 0)
+                metrics["cgroup_memory_peak_bytes"] = cgroup_peak
+                self.metrics["orphan_processes"] += metrics["orphans_remaining"]
+                self.metrics["peak_execution_rss_bytes"] = max(self.metrics["peak_execution_rss_bytes"], metrics["execution_peak_rss_bytes"])
+                self.metrics["peak_hub_rss_bytes"] = max(self.metrics.get("peak_hub_rss_bytes", 0), metrics["hub_peak_rss_bytes"])
+                self.metrics["peak_solver_children_rss_bytes"] = max(self.metrics.get("peak_solver_children_rss_bytes", 0), metrics["solver_children_peak_rss_bytes"])
+            self.pending_resources.add(key)
+            try:
+                if metrics.get("orphans_remaining", 0) == 0:
+                    await self.io(self.pool.release, key)
+                else:
+                    failure = "orphan_cleanup_incomplete"
+                cancelled = await self.io(self.store.acknowledge_cancel, claim, metrics)
+                if not cancelled:
+                    if failure:
+                        await self.io(self.store.fail, claim, failure,
+                                      retryable=failure in {"execution_process_exit", "execution_result_missing", "worker_shutdown", "database_unavailable"},
+                                      metrics=metrics)
+                    elif outcome and outcome.get("infrastructure_error"):
+                        kind = outcome["infrastructure_error"]
+                        code = "execution_memory_exhausted" if kind == "MemoryError" else "execution_result_too_large" if kind == "ResultTooLarge" else "execution_child_error"
+                        await self.io(self.store.fail, claim, code, metrics=metrics)
+                    elif outcome and outcome.get("result", {}).get("status") in {
+                            "GLOBAL_OPTIMAL", "FEASIBLE_NOT_PROVEN", "PROVEN_INFEASIBLE", "UNKNOWN", "FAILED", "CANCELLED"}:
+                        published = await self.io(self.store.finish, claim, outcome["result"], metrics)
+                        if not published:
+                            # A cancellation can win after our first acknowledgement check.
+                            await self.io(self.store.acknowledge_cancel, claim, metrics)
+                    else:
+                        await self.io(self.store.fail, claim, "execution_result_invalid", metrics=metrics)
+                    # Cancellation may also win concurrently with a failure/retry write.
+                    await self.io(self.store.acknowledge_cancel, claim, metrics)
+            except PyMongoError:
+                # Never invent a terminal state after an unknown write outcome.
+                # Server-clock lease recovery and the durable admission sweeper repair it.
+                self.metrics["lease_renewal_failure"] += 1
+            finally:
+                self.active.pop(key, None)
+                self.metrics["running"] -= 1
+                self.metrics["processed"] += 1
+                worker_state.update(self.metrics)
+        if shutting_down:
+            raise asyncio.CancelledError
 
-    def is_cancelled():
-        if time.monotonic() - last["t"] > 1.0:
-            last["t"] = time.monotonic()
-            d = jobs.find_one({"id": job_id}, {"cancel_requested": 1})
-            last["cancel"] = bool(d and d.get("cancel_requested"))
-            heartbeat()
-        return last["cancel"]
+    async def tick(self):
+        from worker_resources import terminate_execution
+        for key in list(self.pending_resources):
+            await self.io(terminate_execution, key)
+            if await self.io(self.pool.release, key):
+                self.pending_resources.discard(key)
+        await self.io(self.pool.reap)
+        slots = min(MAX_CONCURRENT, _job_slots())
+        worker_state["slots"] = slots
+        for candidate in await self.io(self.store.candidates):
+            if len(self.tasks) >= slots:
+                break
+            cap = capacity()
+            try:
+                budget = execution_budget(candidate)
+            except (KeyError, TypeError, ValueError):
+                claim = await self.io(self.store.claim, candidate, self.worker_id)
+                if claim:
+                    await self.io(self.store.fail, claim, "invalid_execution_snapshot")
+                continue
+            from worker_resources import BASELINE_MB, MIB
+            if budget["memory_bytes"] > max(0, cap.memory_bytes - BASELINE_MB * MIB):
+                # Another resource domain may be able to run it; never fail a cluster
+                # job solely because this API/worker instance has a smaller cgroup.
+                self.metrics["capacity_deferred"] = self.metrics.get("capacity_deferred", 0) + 1
+                continue
+            key = str(uuid4())
+            self.pending_resources.add(key)
+            if not await self.io(self.pool.reserve, key, budget, cap):
+                self.pending_resources.discard(key)
+                self.metrics["capacity_deferred"] = self.metrics.get("capacity_deferred", 0) + 1
+                totals = await self.io(self.pool.summary)
+                if totals["reserved_memory_bytes"] or totals["reserved_cpu_units"]:
+                    break  # Drain active jobs for this fair-queue head; avoid small-job backfill starvation.
+                continue
+            claim = await self.io(self.store.claim, candidate, self.worker_id, key)
+            if not claim:
+                self.metrics["claim_conflict"] += 1
+                await self.io(self.pool.release, key)
+                self.pending_resources.discard(key)
+                continue
+            self.pending_resources.discard(key)
+            self.metrics["claim_success"] += 1
+            self.metrics["running"] += 1
+            self.active[key] = {"job_id": claim["id"], "org_id": claim["org_id"], "generation": claim["execution_generation"]}
+            task = asyncio.create_task(self.supervise(claim, budget))
+            self.tasks.add(task)
+            task.add_done_callback(self._task_done)
 
-    try:
-        res = hub.run(job["canonical"], mode=job["mode"], requested=job.get("solvers"), time_limit=job["time_limit_s"],
-                      inject=job.get("inject_failures"), on_event=on_event, is_cancelled=is_cancelled)
-        state = "CANCELLED" if res["status"] == "CANCELLED" else "COMPLETED"
-        jobs.update_one({"id": job_id}, {"$set": {"state": state, "result_status": res["status"], "result": res,
-                                                  "completed_at": _iso(), "updated_at": _iso()}})
-    except Exception as e:  # orchestrator-level failure: never fabricate a result
-        log.exception("job %s failed", job_id)
-        jobs.update_one({"id": job_id}, {"$set": {"state": "FAILED", "result_status": "FAILED", "completed_at": _iso(),
-                                                  "result": {"status": "FAILED", "diagnostics": [type(e).__name__]}}})
+    def _task_done(self, task):
+        self.tasks.discard(task)
+        if not task.cancelled() and task.exception():
+            log.warning("execution_supervisor_failed type=%s", type(task.exception()).__name__)
 
+    async def run(self):
+        arm_subreaper()
+        tick = 0
+        worker_state["started_at"] = time.time()
+        try:
+            await self.io(self.store.reconcile)
+            while True:
+                try:
+                    if tick % 10 == 0:
+                        await self.io(self.store.reconcile)
+                        recovered = await self.io(self.store.recover)
+                        self.metrics["recovered"] += recovered["recovered"]
+                        self.metrics["retry_exhausted"] += recovered["retry_exhausted"]
+                    await self.tick()
+                    if tick % 10 == 0:
+                        await self.io(self.telemetry_sync)
+                except PyMongoError as exc:
+                    log.warning("worker_database_unavailable type=%s", type(exc).__name__)
+                except Exception as exc:
+                    log.warning("worker_tick_failed type=%s", type(exc).__name__)
+                tick += 1
+                await asyncio.sleep(0.25)
+        finally:
+            for task in list(self.tasks):
+                task.cancel()
+            await asyncio.gather(*self.tasks, return_exceptions=True)
+            for key in list(self.pending_resources):
+                try:
+                    await self.io(self.pool.release, key)
+                except PyMongoError:
+                    pass
+            try:
+                await self.io(self.telemetry_sync)
+            except PyMongoError:
+                pass
 
-def _claim():
-    """Fair claim: highest priority first, then the organization with the fewest running jobs, then FIFO."""
-    running = {d["_id"]: d["n"] for d in _sync.jobs.aggregate([
-        {"$match": {"state": {"$in": ["RUNNING", "VERIFYING"]}}}, {"$group": {"_id": "$org_id", "n": {"$sum": 1}}}])}
-    queued = list(_sync.jobs.find({"state": "QUEUED", "cancel_requested": {"$ne": True}},
-                                  {"id": 1, "org_id": 1, "priority": 1, "queued_at": 1}).sort("queued_at", 1).limit(200))
-    queued.sort(key=lambda j: (-j.get("priority", 0), running.get(j["org_id"], 0), j["queued_at"]))
-    for cand in queued:
-        job = _sync.jobs.find_one_and_update(
-            {"id": cand["id"], "state": "QUEUED"},
-            {"$set": {"state": "RUNNING", "worker_id": WORKER_ID, "started_at": _iso(),
-                      "lease_until": _iso(_now() + timedelta(seconds=LEASE_S))}, "$inc": {"attempt": 1}},
-            return_document=ReturnDocument.AFTER, projection={"id": 1})
-        if job:
-            return job
-    return None
-
-
-def _recover():
-    now = _iso()
-    for j in _sync.jobs.find({"state": {"$in": ["RUNNING", "VERIFYING"]}, "lease_until": {"$lt": now}}, {"id": 1, "attempt": 1}):
-        if j.get("attempt", 0) >= MAX_ATTEMPTS:
-            _sync.jobs.update_one({"id": j["id"], "lease_until": {"$lt": now}},
-                                  {"$set": {"state": "FAILED", "result_status": "FAILED", "completed_at": now,
-                                            "result": {"status": "FAILED", "diagnostics": ["worker lost; retry budget exhausted"]}}})
-        else:
-            _sync.jobs.update_one({"id": j["id"], "lease_until": {"$lt": now}},
-                                  {"$set": {"state": "QUEUED", "queued_at": now},
-                                   "$push": {"events": {"stage": "RECOVERED", "message": "Lease expired; job re-queued", "at": now}}})
-    cutoff = _iso(_now() - timedelta(hours=24))
-    _sync.jobs.update_many({"state": "QUEUED", "queued_at": {"$lt": cutoff}},
-                           {"$set": {"state": "EXPIRED", "result_status": "UNKNOWN", "completed_at": now}})
-
-
-async def _run_one(job_id):
-    worker_state["running"] += 1
-    try:
-        await asyncio.to_thread(_execute, job_id)
-    finally:
-        worker_state["running"] -= 1
-        worker_state["processed"] += 1
+    def telemetry_sync(self):
+        from job_store import literal
+        from worker_resources import process_info
+        queue = list(self.store.jobs.aggregate([
+            {"$match": {"state": "QUEUED"}},
+            {"$group": {"_id": None, "depth": {"$sum": 1}, "oldest": {"$min": "$queued_at_server"}}},
+            {"$project": {"depth": 1, "oldest": 1, "age_s": {"$dateDiff": {
+                "startDate": "$oldest", "endDate": "$$NOW", "unit": "second"}}}}]))
+        queued = queue[0] if queue else {"depth": 0, "oldest": None, "age_s": 0}
+        proc = process_info(os.getpid()) or {}
+        record = {"id": self.worker_id, **self.metrics, "queue_depth": queued["depth"],
+                  "oldest_queued_at": queued["oldest"], "oldest_queued_age_s": queued["age_s"],
+                  "resource_domain": self.pool.identifier, "worker_rss_bytes": proc.get("rss", 0),
+                  "active_executions": list(self.active.values())}
+        self.store.db.worker_telemetry.update_one({"id": self.worker_id},
+            [{"$set": {**{k: literal(v) for k, v in record.items()}, "last_seen": "$$NOW"}}], upsert=True)
+        worker_state.update(self.metrics, queue_depth=queued["depth"], oldest_queued_age_s=queued["age_s"])
 
 
 async def worker_loop():
-    worker_state["started_at"] = _iso()
-    worker_state["slots"] = MAX_CONCURRENT
-    tick = 0
+    from core import db
     while True:
         try:
-            worker_state["last_tick"] = _iso()
-            if tick % 10 == 0:
-                await asyncio.to_thread(_recover)
-            while worker_state["running"] < MAX_CONCURRENT:
-                job = await asyncio.to_thread(_claim)
-                if not job:
-                    break
-                asyncio.create_task(_run_one(job["id"]))
-        except Exception:
-            log.exception("worker tick failed")
-        tick += 1
-        await asyncio.sleep(1)
+            worker = await asyncio.to_thread(Worker, db.delegate)
+            await worker.run()
+        except PyMongoError as exc:
+            log.warning("worker_initialization_unavailable type=%s", type(exc).__name__)
+            await asyncio.sleep(1)
+
+
+async def main():
+    from server import ensure_indexes, ensure_worker_storage
+    from core import client
+    await ensure_indexes()
+    await ensure_worker_storage()
+    loop = asyncio.get_running_loop()
+    task = asyncio.current_task()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, task.cancel)
+    try:
+        await worker_loop()
+    finally:
+        client.close()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except asyncio.CancelledError:
+        pass

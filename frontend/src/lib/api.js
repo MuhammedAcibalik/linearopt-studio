@@ -9,9 +9,10 @@ export const setActiveOrg = (id) => localStorage.setItem("lo.org", id);
 
 export const api = axios.create({ baseURL: API });
 api.interceptors.request.use(async (cfg) => {
+  // Freeze the request's tenant before asynchronous session retrieval/workspace switching.
+  const org = cfg.headers.get?.("X-Org-Id") || getActiveOrg();
   const token = tokenGetter ? await tokenGetter() : null;
   if (token) cfg.headers.Authorization = `Bearer ${token}`;
-  const org = getActiveOrg();
   if (org) cfg.headers["X-Org-Id"] = org;
   return cfg;
 });
