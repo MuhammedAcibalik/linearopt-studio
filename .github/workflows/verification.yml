@@ -1,4 +1,4 @@
-name: Authorization, integrity, workers and optimization
+name: Authorization, integrity, workers and mathematical correctness
 
 on:
   push:
@@ -110,12 +110,14 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - name: Install locked backend dependencies
         run: python -m pip install -r backend/requirements.txt
-      - name: Test authorization, integrity, workers and unchanged solvers
+      - name: Test authorization, integrity, workers and mathematical certification
         working-directory: backend
         run: >-
           WORKER_EVIDENCE_PATH="$RUNNER_TEMP/worker-measurements.json"
+          MATH_ORACLE_EVIDENCE_PATH="$RUNNER_TEMP/math-oracle.json"
           python -m pytest tests/test_authorization.py tests/test_data_integrity.py
-          tests/test_optimization.py tests/test_worker_reliability.py -q --tb=short
+          tests/test_optimization.py tests/test_worker_reliability.py
+          tests/test_mathematical_oracle.py tests/test_proof_adversarial.py -q --tb=short
           --junitxml="$RUNNER_TEMP/backend-results.xml"
       - name: Publish actual JUnit counts and resource evidence
         if: always()
@@ -129,7 +131,7 @@ jobs:
           if not path.exists():
               raise SystemExit("Backend JUnit evidence missing; inspect the failed prerequisite/test step")
           cases = list(ElementTree.parse(path).getroot().iter("testcase"))
-          required = ("test_authorization", "test_data_integrity", "test_optimization", "test_worker_reliability")
+          required = ("test_authorization", "test_data_integrity", "test_optimization", "test_worker_reliability", "test_mathematical_oracle", "test_proof_adversarial")
           if not cases or not all(any(module in c.get("classname", "") for c in cases) for module in required):
               raise SystemExit("Required backend suites are missing from JUnit evidence")
           counts = {"passed": 0, "skipped": 0, "failed": 0, "errors": 0}
@@ -137,6 +139,15 @@ jobs:
               key = "errors" if case.find("error") is not None else "failed" if case.find("failure") is not None else "skipped" if case.find("skipped") is not None else "passed"
               counts[key] += 1
           print("::notice title=Backend JUnit results::" + " ".join(f"{k}={v}" for k, v in counts.items()))
+          for module in required:
+              subset = [c for c in cases if module in c.get("classname", "")]
+              passed = sum(not any(c.find(k) is not None for k in ("error", "failure", "skipped")) for c in subset)
+              skipped = sum(c.find("skipped") is not None for c in subset)
+              print(f"::notice title=Suite {module}::passed={passed} skipped={skipped} total={len(subset)}")
+          oracle = json.loads((Path(os.environ["RUNNER_TEMP"]) / "math-oracle.json").read_text())
+          if oracle["instances"] < 3072 or oracle["objective_sequences"] != 1956 or oracle["feasible_instances"] < 1000:
+              raise SystemExit("Independent oracle coverage is incomplete")
+          print("::notice title=Independent oracle coverage::" + json.dumps(oracle, sort_keys=True))
           kernel = os.uname().release
           print(f"::notice title=Verified backend kernel::{kernel}")
           summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
@@ -149,6 +160,7 @@ jobs:
               metrics = Path(os.environ["RUNNER_TEMP"]) / "worker-measurements.json"
               if metrics.exists():
                   stream.write("\nSynthetic resource probe (not a universal benchmark):\n\n```json\n" + metrics.read_text() + "\n```\n")
+              stream.write("\nIndependent mathematical oracle and explicit adapter incompatibilities:\n\n```json\n" + json.dumps(oracle, indent=2) + "\n```\n")
           PYTHON
       - name: Verify tested source is unchanged
         run: git diff --exit-code HEAD && test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
@@ -166,6 +178,7 @@ jobs:
           path: |
             ${{ runner.temp }}/backend-results.xml
             ${{ runner.temp }}/worker-measurements.json
+            ${{ runner.temp }}/math-oracle.json
             ${{ runner.temp }}/backend-environment.txt
             ${{ runner.temp }}/backend-mongodb-validation.txt
             ${{ runner.temp }}/backend-mongodb-state.json
@@ -205,5 +218,26 @@ jobs:
       - name: Build production frontend
         working-directory: frontend
         run: yarn build
+      - name: Test proof-bound presentation
+        working-directory: frontend
+        run: yarn test --watchAll=false --runInBand --json --outputFile="$RUNNER_TEMP/frontend-tests.json"
+      - name: Publish actual frontend test counts
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+          from pathlib import Path
+          report = json.loads((Path(os.environ["RUNNER_TEMP"]) / "frontend-tests.json").read_text())
+          if report["numTotalTests"] < 5 or not report["success"]:
+              raise SystemExit("Frontend proof regressions did not pass")
+          print(f"::notice title=Frontend proof tests::passed={report['numPassedTests']} failed={report['numFailedTests']} skipped={report['numPendingTests']}")
+          PYTHON
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: frontend-proof-results
+          path: ${{ runner.temp }}/frontend-tests.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Verify built source is unchanged
         run: git diff --exit-code HEAD && test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"

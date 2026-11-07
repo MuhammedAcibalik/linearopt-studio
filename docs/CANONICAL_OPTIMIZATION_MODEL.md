@@ -10,7 +10,9 @@ All lengths are converted to exact integers in units of 0.01 mm (`SCALE=100`). I
 - Part type i: code, material, length l_i, demand d_i (exact fulfilment: produce exactly d_i, no over-production).
 - Rules: kerf k, head trim h, tail trim t, min usable remnant r_min.
 - Constraints (registered only): `max_pieces_per_pattern`. Any other type → `UNSUPPORTED_CONSTRAINT` (never silently ignored).
+- Repeated `max_pieces_per_pattern` upper bounds combine by their minimum; input order cannot weaken a hard constraint.
 - Objectives (lexicographic list): stock_count, material_cost, total_stock_length, scrap_length, distinct_patterns (min); reusable_remnant (max).
+- A distinct pattern is the pair (stock code, part-code count vector), independent of repetitions, row splitting or geometric ordering of those pieces. Different stock identities remain different patterns.
 
 Lossless presolve: lines with identical part code are merged (same length/material required); zero-quantity lines removed; deterministic ordering; SHA-256 problem hash.
 
@@ -25,3 +27,19 @@ Bar layout: `[head_trim h][kerf k]  part (kerf part)*  [final kerf min(k, leftov
 - Non-recoverable scrap = trims + all kerf + sub-threshold leftovers.
 
 Roll cutting and defect zones are NOT modelled in this release.
+
+## Primal feasibility and independent proof
+
+`verifier.py` checks strict integer segment positions/lengths/repetitions (booleans
+and floating-point geometry are rejected), all hard constraints and exact demand.
+It recomputes all six objective values, declared counts, stock identity and
+published pattern metrics without importing generators or solvers. Costs remain
+integer cents. `min_remnant` is a classification threshold, not an obligation to
+retain a remnant or a prohibition on short scrap.
+
+Solver OPTIMAL, integer primal feasibility, reported lower bounds and independent
+certification are different evidence types. `certification.py` grants GLOBAL_OPTIMAL
+only for an independently checked complete lexicographic prefix; otherwise a
+verified plan is FEASIBLE_NOT_PROVEN. All max objectives use negated values in
+internal lexicographic keys/bounds; published objective values retain their
+physical sign. See `TASK_003_MATHEMATICAL_AUDIT.md` for proof formats and limits.

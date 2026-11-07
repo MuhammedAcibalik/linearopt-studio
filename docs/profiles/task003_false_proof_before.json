@@ -1,0 +1,51 @@
+{
+  "baseline": "dcd351678dc69d3458b5e70895c304cf9a577b89",
+  "canonical": {
+    "schema": "lo-canonical/1.0",
+    "policy": "lo-cut/1.0",
+    "scale": 100,
+    "currency": "TRY",
+    "rules": {
+      "k": 0,
+      "h": 0,
+      "t": 0,
+      "rmin": 0
+    },
+    "stocks": [
+      {
+        "code": "S",
+        "material": "DEFAULT",
+        "L": 1000,
+        "W": 1000,
+        "C": 1000,
+        "avail": null,
+        "cost": 0
+      }
+    ],
+    "parts": [
+      {
+        "code": "P",
+        "material": "DEFAULT",
+        "l": 500,
+        "w": 500,
+        "d": 2
+      }
+    ],
+    "objectives": [
+      "stock_count"
+    ],
+    "constraints": {},
+    "hash": "e1e223b3990a99123577177d547dffc075dd8e28fdd7780ed8aa48854cf67a47"
+  },
+  "injection": "feasible two-bar plan with falsified levels_proven=1",
+  "returned_status": "GLOBAL_OPTIMAL",
+  "returned_objective": [
+    {
+      "key": "stock_count",
+      "value": 2,
+      "proven": true
+    }
+  ],
+  "true_optimum": 1,
+  "reason": "one bar holds both 5mm pieces in a 10mm stock"
+}
