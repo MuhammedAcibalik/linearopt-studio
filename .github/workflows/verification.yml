@@ -1,4 +1,4 @@
-name: Authorization, integrity and optimization
+name: Authorization, integrity, workers and optimization
 
 on:
   push:
@@ -110,12 +110,46 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - name: Install locked backend dependencies
         run: python -m pip install -r backend/requirements.txt
-      - name: Test authorization, integrity and unchanged solvers
+      - name: Test authorization, integrity, workers and unchanged solvers
         working-directory: backend
         run: >-
+          WORKER_EVIDENCE_PATH="$RUNNER_TEMP/worker-measurements.json"
           python -m pytest tests/test_authorization.py tests/test_data_integrity.py
-          tests/test_optimization.py -q --tb=short
+          tests/test_optimization.py tests/test_worker_reliability.py -q --tb=short
           --junitxml="$RUNNER_TEMP/backend-results.xml"
+      - name: Publish actual JUnit counts and resource evidence
+        if: always()
+        run: |
+          python - <<'PYTHON'
+          import json
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+          path = Path(os.environ["RUNNER_TEMP"]) / "backend-results.xml"
+          if not path.exists():
+              raise SystemExit("Backend JUnit evidence missing; inspect the failed prerequisite/test step")
+          cases = list(ElementTree.parse(path).getroot().iter("testcase"))
+          required = ("test_authorization", "test_data_integrity", "test_optimization", "test_worker_reliability")
+          if not cases or not all(any(module in c.get("classname", "") for c in cases) for module in required):
+              raise SystemExit("Required backend suites are missing from JUnit evidence")
+          counts = {"passed": 0, "skipped": 0, "failed": 0, "errors": 0}
+          for case in cases:
+              key = "errors" if case.find("error") is not None else "failed" if case.find("failure") is not None else "skipped" if case.find("skipped") is not None else "passed"
+              counts[key] += 1
+          print("::notice title=Backend JUnit results::" + " ".join(f"{k}={v}" for k, v in counts.items()))
+          kernel = os.uname().release
+          print(f"::notice title=Verified backend kernel::{kernel}")
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          with summary.open("a") as stream:
+              stream.write("Backend verification commit: `" + os.environ["EXPECTED_COMMIT"] + "`\n\n")
+              stream.write("Kernel: `" + kernel + "`\n\n")
+              stream.write("| Result | Count |\n|---|---:|\n")
+              for key, count in counts.items():
+                  stream.write(f"| {key} | {count} |\n")
+              metrics = Path(os.environ["RUNNER_TEMP"]) / "worker-measurements.json"
+              if metrics.exists():
+                  stream.write("\nSynthetic resource probe (not a universal benchmark):\n\n```json\n" + metrics.read_text() + "\n```\n")
+          PYTHON
       - name: Verify tested source is unchanged
         run: git diff --exit-code HEAD && test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
       - name: Preserve MongoDB diagnostic evidence
@@ -131,6 +165,7 @@ jobs:
           name: synthetic-backend-results
           path: |
             ${{ runner.temp }}/backend-results.xml
+            ${{ runner.temp }}/worker-measurements.json
             ${{ runner.temp }}/backend-environment.txt
             ${{ runner.temp }}/backend-mongodb-validation.txt
             ${{ runner.temp }}/backend-mongodb-state.json
