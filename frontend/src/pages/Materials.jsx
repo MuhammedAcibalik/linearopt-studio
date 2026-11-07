@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
 import { api, errMsg } from "../lib/api";
@@ -18,20 +18,26 @@ export default function Materials() {
   const [families, setFamilies] = useState([]);
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState(null);
+  const pendingSave = useRef(null);
 
   const load = () => api.get("/materials", { params: { q } }).then((r) => setItems(r.data.items)).catch((e) => toast.error(errMsg(e)));
   useEffect(() => { load(); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api.get("/materials/families").then((r) => setFamilies(r.data.families)); }, []);
 
   const saveM = async () => {
-    const body = { code: edit.code, description: edit.description, family: edit.family,
+    const body = { ...(edit.id ? { version: edit.version } : {}), code: edit.code, description: edit.description, family: edit.family,
       base_unit: edit.base_unit || "mm", supplier: edit.supplier, status: edit.status,
       stock_lengths: edit.stock_lengths.map((s) => ({ length_mm: String(s.length_mm).replace(",", "."),
         ...(s.id ? {id: s.id} : {}),
         quantity: s.quantity === "" || s.quantity == null ? null : parseInt(s.quantity, 10),
         ...(financial ? { unit_cost: String(s.unit_cost || 0).replace(",", ".") } : {}) })) };
     try {
-      if (edit.id) await api.put(`/materials/${edit.id}`, body); else await api.post("/materials", body);
+      if (edit.id) {
+        const signature = JSON.stringify([edit.id, body]);
+        if (pendingSave.current?.signature !== signature) pendingSave.current = { signature, key: crypto.randomUUID() };
+        await api.put(`/materials/${edit.id}`, body, { headers: { "Idempotency-Key": pendingSave.current.key } });
+      } else await api.post("/materials", body);
+      pendingSave.current = null;
       setEdit(null); load();
     } catch (e) { toast.error(errMsg(e)); }
   };
@@ -59,15 +65,15 @@ export default function Materials() {
           <DialogHeader><DialogTitle>{edit?.id ? edit.code : t("new_material")}</DialogTitle></DialogHeader>
           {edit && <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <Field label={t("code")}><input className={inp} value={edit.code} onChange={(e) => setEdit({ ...edit, code: e.target.value })} data-testid="material-code-input" /></Field>
-              <Field label={t("family")}><select className={inp} value={edit.family} onChange={(e) => setEdit({ ...edit, family: e.target.value })} data-testid="material-family-select">{families.map((f) => <option key={f} value={f}>{f}</option>)}</select></Field>
+              <Field label={t("code")}><input className={inp} disabled={!!edit.id && !financial} value={edit.code} onChange={(e) => setEdit({ ...edit, code: e.target.value })} data-testid="material-code-input" /></Field>
+              <Field label={t("family")}><select className={inp} disabled={!!edit.id && !financial} value={edit.family} onChange={(e) => setEdit({ ...edit, family: e.target.value })} data-testid="material-family-select">{families.map((f) => <option key={f} value={f}>{f}</option>)}</select></Field>
               <Field label={t("description")}><input className={inp} value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} data-testid="material-desc-input" /></Field>
-              <Field label={t("supplier")}><input className={inp} value={edit.supplier} onChange={(e) => setEdit({ ...edit, supplier: e.target.value })} /></Field>
+              <Field label={t("supplier")}><input className={inp} disabled={!!edit.id && !financial} value={edit.supplier} onChange={(e) => setEdit({ ...edit, supplier: e.target.value })} /></Field>
             </div>
             <div className="text-xs font-medium text-[#475569]">{t("stock_lengths")}</div>
             {edit.stock_lengths.map((s, i) => (
               <div key={i} className={`grid ${financial ? "grid-cols-[1fr_1fr_1fr_auto]" : "grid-cols-[1fr_1fr_auto]"} gap-2`}>
-                <input className={inp} placeholder={t("length")} value={s.length_mm} onChange={(e) => setSL(i, "length_mm", e.target.value)} data-testid={`sl-${i}-length`} />
+                <input className={inp} placeholder={t("length")} disabled={!!s.id && !financial} value={s.length_mm} onChange={(e) => setSL(i, "length_mm", e.target.value)} data-testid={`sl-${i}-length`} />
                 <input className={inp} placeholder={t("unlimited")} value={s.quantity} onChange={(e) => setSL(i, "quantity", e.target.value)} data-testid={`sl-${i}-qty`} />
                 {financial && <input className={inp} placeholder={t("unit_cost")} value={s.unit_cost} onChange={(e) => setSL(i, "unit_cost", e.target.value)} data-testid={`sl-${i}-cost`} />}
                 {(!s.id || financial) && <button onClick={() => setEdit({ ...edit, stock_lengths: edit.stock_lengths.filter((_, j) => j !== i) })} className="p-1 text-[#94A3B8] hover:text-[#DC2626]" aria-label="remove"><Trash2 size={14} /></button>}

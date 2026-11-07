@@ -110,6 +110,12 @@ def no_money(value):
     visit(value)
 
 
+class SessionHeaders(dict):
+    # Pytest assertion explanations/artifacts must not render even synthetic JWTs.
+    def __repr__(self):
+        return repr({k: "[test session redacted]" if k.lower() == "authorization" else v for k, v in self.items()})
+
+
 @pytest.fixture
 def api(monkeypatch, mongo_store, request):
     sync, name = mongo_store
@@ -165,7 +171,7 @@ def api(monkeypatch, mongo_store, request):
     add_user("foreign", "B", "owner")
     def headers(uid="owner", org="A", **claims):
         payload = {"sub": uid, "iss":"https://local.identity.example", "iat": int(time.time()), "exp": int(time.time())+300, **claims}
-        return {"Authorization": "Bearer "+jwt.encode(payload, KEY, algorithm="RS256", headers={"kid": "local-test"}), "X-Org-Id": org}
+        return SessionHeaders({"Authorization": "Bearer "+jwt.encode(payload, KEY, algorithm="RS256", headers={"kid": "local-test"}), "X-Org-Id": org})
     app = FastAPI(exception_handlers=server.app.exception_handlers)
     app.router.routes.extend(server.app.router.routes)
     app.middleware("http")(server.security_mw)
@@ -241,14 +247,14 @@ def test_material_create_permissions(api, role, price):
 @pytest.mark.parametrize("role", ROLES)
 @pytest.mark.parametrize("price", [None, "0", PRICE])
 def test_material_update_preserves_prices_without_equality_oracle(api, role, price):
-    body = {"code": "M", "description": "Updated", "stock_lengths": [{"length_mm": "1000", "quantity": 5}]}
+    body = {"version": 1, "code": "M", "description": "Updated", "stock_lengths": [{"length_mm": "1000", "quantity": 5}]}
     if price is not None:
         body["stock_lengths"][0]["unit_cost"] = price
     r = api.client.put("/api/materials/material-A", json=body, headers=api.headers(role))
     allowed = role in {"owner", "admin", "planning_manager", "inventory_manager"} and (price is None or role in FINANCIAL)
     assert r.status_code == (200 if allowed else 403)
     stored = api.db.materials.find_one({"id": "material-A"})
-    assert stored["stock_lengths"][0]["unit_cost"] == ((price or "0") if allowed and role in FINANCIAL else PRICE)
+    assert stored["stock_lengths"][0]["unit_cost"] == ((price if price is not None else PRICE) if allowed and role in FINANCIAL else PRICE)
     assert stored["stock_lengths"][0]["quantity"] == (5 if allowed else 10)
     if allowed and role not in FINANCIAL:
         no_money(r.json())
@@ -556,7 +562,7 @@ def test_concurrent_price_edit_is_not_overwritten_by_inventory_edit(api, monkeyp
             api.db.materials.update_one({"id":"material-A"},{"$set":{"stock_lengths.0.unit_cost":"123.45"},"$inc":{"version":1}})
         return await original(repo,q,changes)
     monkeypatch.setattr(core.Repo,"update",racing_update)
-    r=api.client.put("/api/materials/material-A",json={"code":"M","stock_lengths":[{"length_mm":1000,"quantity":8}]},headers=api.headers("inventory_manager"))
+    r=api.client.put("/api/materials/material-A",json={"version":1,"code":"M","stock_lengths":[{"length_mm":1000,"quantity":8}]},headers=api.headers("inventory_manager"))
     assert r.status_code==409
     assert api.db.materials.find_one({"id":"material-A"})["stock_lengths"][0]["unit_cost"]=="123.45"
     assert api.db.material_history.count_documents({})==0
@@ -684,7 +690,7 @@ def test_inventory_structural_edits_preserve_price_by_stable_identity(api):
     h=api.headers("inventory_manager")
     rows=api.client.get("/api/materials",headers=h).json()["items"][0]["stock_lengths"]
     first,second=rows
-    body={"code":"M","stock_lengths":[{**second,"length_mm":"2500.5","quantity":3},
+    body={"version":1,"code":"M","stock_lengths":[{**second,"quantity":3},
                                           {**first,"quantity":4},{"length_mm":3000,"quantity":2}]}
     r=api.client.put("/api/materials/material-A",json=body,headers=h)
     assert r.status_code==200
@@ -692,7 +698,7 @@ def test_inventory_structural_edits_preserve_price_by_stable_identity(api):
     stored=api.db.materials.find_one({"id":"material-A"})["stock_lengths"]
     assert [s["unit_cost"] for s in stored]==["123.45",PRICE,"0"]
     assert stored[0]["id"]==second["id"] and stored[1]["id"]==first["id"]
-    assert stored[0]["length_mm"]=="2500.5" and stored[1]["quantity"]==4
+    assert stored[0]["length_mm"]=="2000.5" and stored[1]["quantity"]==4
     # IDs are persisted, not recalculated from a row's new position/length/price.
     reread=api.client.get("/api/materials",headers=h).json()["items"][0]["stock_lengths"]
     assert [s["id"] for s in reread]==[s["id"] for s in stored]

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from core import PLANS, ROLES, Principal, accept_invitations, audit, create_org, current_user, db, get_principal, require
+from core import PLANS, ROLES, Principal, audit, create_org, current_user, db, get_principal, require
 import access
 import presentation
 
@@ -14,7 +14,6 @@ class OrgIn(BaseModel):
 
 @router.get("/me")
 async def me(u: dict = Depends(current_user)):
-    await accept_invitations(u)
     orgs = await access.workspaces(u["user_id"])
     return {"user": {k: u.get(k) for k in ("user_id", "email", "name", "platform_role", "personal_org_id")},
             "workspaces": [{"org_id": o["id"], "role": access.member(o, user_id=u["user_id"])["role"],

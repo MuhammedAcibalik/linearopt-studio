@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, EmailStr
+from pymongo.errors import DuplicateKeyError
 
 from core import RANK, ROLES, Principal, audit, db, new_id, now_iso, require
 import access
@@ -30,6 +31,10 @@ async def list_team(p: Principal = Depends(require("team:read"))):
     for m in members:
         m["name"] = users.get(m["user_id"], {}).get("name")
     invites = await db.invitations.find({"org_id": p.org_id, "status": "pending"}, {"_id": 0}).to_list(500)
+    for inv in invites:
+        if access.decision(org, inv["id"]):
+            await access.mirror_invitation(inv)
+    invites = [i for i in invites if not access.decision(org, i["id"])]
     return {"members": members, "invitations": [presentation.invitation(i) for i in invites],
             "roles": [r for r in ROLES if RANK[r] <= RANK[p.org_role]]}
 
@@ -43,20 +48,28 @@ async def invite(body: InviteIn, p: Principal = Depends(require("team:manage")))
            "invited_by": p.user_id, "created_at": now_iso(), "generation": generation}
     await db.invitations.update_many({"org_id": p.org_id, "email": email, "status": "pending",
                                       "generation": {"$ne": generation}}, {"$set": {"status": "revoked"}})
-    await db.invitations.update_one({"org_id": p.org_id, "email": email, "status": "pending"}, {"$setOnInsert": inv},
-                                    upsert=True)
+    # Clear any interrupted terminal mirror before creating a new invitation identity.
+    for pending in await db.invitations.find({"org_id": p.org_id, "email": email, "status": "pending"}).to_list(None):
+        await access.mirror_invitation(pending)
+    try:
+        await db.invitations.update_one({"org_id": p.org_id, "email": email, "status": "pending"},
+                                       {"$setOnInsert": inv}, upsert=True)
+    except DuplicateKeyError:
+        pass  # A concurrent invite won the unique pending-address key.
     inv = await db.invitations.find_one({"org_id": p.org_id, "email": email, "status": "pending"}, {"_id": 0})
+    if not inv:
+        raise HTTPException(409, "Invitation changed concurrently; reload to continue")
     await audit(p, "team.invite", "invitation", inv["id"], detail={"role": inv["role"]})
     return presentation.invitation(inv)
 
 
 @router.delete("/invitations/{inv_id}")
 async def revoke_invite(inv_id: str, p: Principal = Depends(require("team:manage"))):
-    await access.mutate(p.org_id, lambda org: access.grant(access.member(org, user_id=p.user_id), "viewer"))
-    r = await db.invitations.update_one({"id": inv_id, "org_id": p.org_id, "status": "pending"},
-                                        {"$set": {"status": "revoked"}})
-    if not r.matched_count:
-        raise HTTPException(status_code=404, detail="Not found")
+    inv = await db.invitations.find_one({"id": inv_id, "org_id": p.org_id}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Not found")
+    await access.revoke(inv, p.user_id)
+    await access.mirror_invitation(inv)
     await audit(p, "team.invite_revoke", "invitation", inv_id)
     return {"ok": True}
 

@@ -18,6 +18,7 @@ from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 from clerk_auth import clerk_router  # noqa: E402
 from core import client, db  # noqa: E402
 from routes import account, admin, jobs, materials, projects, team  # noqa: E402
+from material_history import recovery_loop  # noqa: E402
 from worker import worker_loop  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -31,11 +32,16 @@ INDEXES = {
     "memberships": [IndexModel([("org_id", ASCENDING), ("user_id", ASCENDING)], name="org_user", unique=True),
                     IndexModel([("user_id", ASCENDING)], name="user")],
     "invitations": [IndexModel([("email", ASCENDING), ("status", ASCENDING)], name="email_status"),
-                    IndexModel([("org_id", ASCENDING), ("status", ASCENDING)], name="org_status")],
+                    IndexModel([("org_id", ASCENDING), ("status", ASCENDING)], name="org_status"),
+                    IndexModel([("org_id", ASCENDING), ("email", ASCENDING)], name="one_pending_email",
+                               unique=True, partialFilterExpression={"status": "pending"})],
     "projects": [IndexModel([("org_id", ASCENDING), ("id", ASCENDING)], name="org_id_id", unique=True),
                  IndexModel([("org_id", ASCENDING), ("status", ASCENDING), ("updated_at", DESCENDING)], name="org_status_upd")],
     "materials": [IndexModel([("org_id", ASCENDING), ("code", ASCENDING)], name="org_code", unique=True),
                   IndexModel([("org_id", ASCENDING), ("id", ASCENDING)], name="org_id_id", unique=True)],
+    "material_history": [IndexModel([("org_id", ASCENDING), ("history_id", ASCENDING)],
+                                    name="org_history", unique=True,
+                                    partialFilterExpression={"history_id": {"$type": "string"}})],
     "jobs": [IndexModel([("org_id", ASCENDING), ("id", ASCENDING)], name="org_id_id", unique=True),
              IndexModel([("id", ASCENDING)], name="id", unique=True),
              IndexModel([("org_id", ASCENDING), ("created_at", DESCENDING)], name="org_created"),
@@ -81,7 +87,7 @@ async def security_mw(request: Request, call_next):
 
 
 CODES = {400: "bad_request", 401: "unauthenticated", 402: "entitlement_exceeded", 403: "forbidden", 404: "not_found",
-         409: "conflict", 413: "payload_too_large", 422: "validation_error", 429: "rate_limited", 503: "unavailable"}
+         409: "conflict", 413: "payload_too_large", 422: "validation_error", 428: "precondition_required", 429: "rate_limited", 503: "unavailable"}
 
 
 @app.exception_handler(HTTPException)
@@ -125,11 +131,12 @@ async def startup():
     # Tenant identities and authorization CAS require database uniqueness before serving traffic.
     await ensure_indexes()
     app.state.worker_task = asyncio.create_task(worker_loop())
+    app.state.history_task = asyncio.create_task(recovery_loop(db))
 
 
 @app.on_event("shutdown")
 async def shutdown():
-    for t in (getattr(app.state, "worker_task", None),):
+    for t in (getattr(app.state, "worker_task", None), getattr(app.state, "history_task", None)):
         if t is None:
             continue
         t.cancel()

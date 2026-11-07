@@ -65,10 +65,11 @@ Existing material/job write permissions still apply independently. Nonfinancial
 clients must omit `unit_cost` entirely, including explicit zero or an unchanged
 guess. Rejecting all explicit price submissions prevents equality probes.
 Inventory staff can create zero-priced catalog rows, add new zero-priced rows,
-and edit metadata, lengths, quantities and ordering while preserving prices by
+and edit operational descriptions/status, quantities and ordering while preserving prices by
 stable stock-row IDs. Legacy row IDs are derived only from public material
 identity and original position, then persisted on edit. Legacy metadata-only
-PUTs without IDs remain compatible when the row structure is unchanged. Clients
+PUTs without IDs remain compatible when the row structure is unchanged. Existing lengths and material economic identity now require financial permission
+(see TASK 001.1); PUTs must round-trip the loaded version. Clients
 must round-trip the public row IDs for structural edits; unknown/duplicate IDs
 are rejected. Removing existing rows requires financial permission because it
 would delete their hidden prices (even if guessed as zero). The React clients
@@ -92,16 +93,18 @@ invitation generation, preventing already-claimed old invitations from
 recreating access. Organization/profile responses exclude this private state.
 
 Stop old API versions before rollout. Do not run legacy membership writers or
-roll back to reading the old collection after roster mutations; first reconcile
-the authoritative roster offline if rollback is needed. Back up the database
+roll back to reading the old collection after roster mutations; use a compatible rollback build retaining
+the authoritative roster and durable-history protocols; never rewrite legacy
+membership history. See `TASK_001_1_DATA_INTEGRITY.md` for the full procedure. Back up the database
 before deploying a storage-authority change. There is no production deployment
 or destructive migration in this task.
 
-Invitation claims and roster updates are separate writes. Claims happen first;
-a crash between them fails closed (an administrator may need to reinvite).
+TASK 001.1 replaces separate invitation claims with terminal invitation decisions
+in the same organization CAS as roster changes. The invitation collection is a
+recoverable display mirror; revocation and acceptance have one atomic winner.
 Admission rechecks actual member capacity atomically, although concurrent pending
-invitation counts are not a transactional billing reservation. These are
-availability/entitlement limitations, not a path to financial or tenant access.
+invitation counts are not a transactional billing reservation.
+
 
 ## Route/consumer coverage
 
@@ -193,8 +196,8 @@ Live checks used temporary Clerk Development accounts and the running app, with
 helper scripts outside the checkout (`clerk-validation.py` and `task001-live.py`
 in `/workspace/.linearopt`). Password + Device Trust OTP sign-in, genuine JWT
 acceptance, tampered-JWT rejection, workspace access, optimization/worker/CSV
-flow all passed. Browser workflows also passed for inventory-manager length/quantity
-edits with unchanged confidential prices and planner catalog-to-optimization
+flow all passed. The baseline browser check allowed inventory-manager length/quantity
+edits with unchanged confidential prices; TASK 001.1 intentionally disallows existing-length changes and planner catalog-to-optimization
 submission without prices. A planner also viewed a financial-objective job: monetary values were restricted while original objective priority was preserved in both JSON and the proof UI. Accounts, sessions and only their generated data
 were cleaned up; no credentials or browser traces were committed.
 

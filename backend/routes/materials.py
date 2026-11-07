@@ -2,11 +2,13 @@ import re
 from decimal import Decimal
 from typing import List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
-from core import Principal, Repo, audit, db, new_id, now_iso, require
+from core import Principal, Repo, db, new_id, now_iso, require
 import presentation
+import material_history as history
 
 router = APIRouter(prefix="/api/materials")
 
@@ -21,6 +23,7 @@ class StockLength(BaseModel):
 
 
 class MaterialIn(BaseModel):
+    version: Optional[int] = Field(default=None, ge=1)
     code: str = Field(min_length=1, max_length=64)
     description: str = Field(default="", max_length=500)
     family: Literal[tuple(FAMILIES)] = "general_linear"
@@ -31,12 +34,21 @@ class MaterialIn(BaseModel):
 
 
 def _ser(body: MaterialIn, p: Principal, current=None) -> dict:
-    doc = body.model_dump(mode="json")
+    doc = body.model_dump(mode="json", exclude={"version"})
+    if current:
+        # Omitted metadata preserves stored identity; defaults apply only on creation.
+        for field in ("code", "description", "family", "base_unit", "supplier", "status"):
+            if field not in body.model_fields_set:
+                doc[field] = current.get(field, doc[field])
     financial = p.can("cost:read")
     if not financial:
         if any("unit_cost" in s.model_fields_set for s in body.stock_lengths):
             # Do not compare the proposed price with the secret: equality is a price oracle.
             raise HTTPException(403, "Changing prices requires cost:read")
+    if current and not financial:
+        for field in ("code", "family", "base_unit", "supplier"):
+            if doc[field] != current.get(field, doc[field]):
+                raise HTTPException(403, "Changing material economic identity requires cost:read")
     old = (current or {}).get("stock_lengths", [])
     old_ids = [presentation.stock_id(current, s, i) for i, s in enumerate(old)]
     if len(set(old_ids)) != len(old_ids):
@@ -55,8 +67,15 @@ def _ser(body: MaterialIn, p: Principal, current=None) -> dict:
             raise HTTPException(422, "Duplicate stock-row identity")
         seen.add(sid)
         stock["id"] = sid
-        if not financial:
-            stock["unit_cost"] = existing.get(sid, {}).get("unit_cost", "0")
+        previous = existing.get(sid)
+        if previous and not financial and Decimal(str(previous["length_mm"])) != body.stock_lengths[index].length_mm:
+            raise HTTPException(403, "Changing existing stock length requires cost:read")
+        # Even financial editors must explicitly provide a replacement price.
+        if not financial or "unit_cost" not in body.stock_lengths[index].model_fields_set:
+            stock["unit_cost"] = (previous or {}).get("unit_cost", "0")
+    if financial and current and not set(old_ids) <= seen and any(
+            s.id is None and "unit_cost" not in s.model_fields_set for s in body.stock_lengths):
+        raise HTTPException(422, "Replacement rows require original identities or explicit prices")
     if not financial and not set(old_ids) <= seen:
         # Deleting/replacing a row would delete its confidential price, even if guessed as zero.
         raise HTTPException(403, "Removing existing stock rows requires cost:read")
@@ -80,29 +99,65 @@ async def list_materials(p: Principal = Depends(require("material:read")), q: st
             "total": await repo.count(flt)}
 
 
+async def _response(doc, p):
+    status = await history.try_drain(db, p.org_id, doc["id"])
+    return {**presentation.material(doc, p), "history_status": status}
+
+
 @router.post("", status_code=201)
 async def create_material(body: MaterialIn, p: Principal = Depends(require("material:write"))):
     repo = Repo("materials", p)
+    repo.c = repo.c.with_options(write_concern=history.DURABLE)
     values = _ser(body, p)
-    if await repo.count({"code": body.code}):
-        raise HTTPException(status_code=409, detail="Material code already exists")
     ts = now_iso()
-    doc = await repo.insert({"id": new_id(), **values, "version": 1, "created_at": ts, "updated_at": ts})
-    await audit(p, "material.create", "material", doc["id"])
-    return presentation.material(doc, p)
+    doc = {"id": new_id(), "org_id": p.org_id, **values, "version": 1, "created_at": ts, "updated_at": ts}
+    entry = history.event(p, None, doc, new_id(), history.fingerprint(body))
+    history.check_capacity(doc, entry)
+    try:
+        await repo.insert({**doc, "history_protocol": 1, "history_outbox": [entry]})
+    except DuplicateKeyError:
+        raise HTTPException(409, "Material code already exists") from None
+    except PyMongoError:
+        raise HTTPException(503, "Material write outcome unavailable; reload before retrying creation") from None
+    return await _response(doc, p)
 
 
 @router.put("/{mid}")
-async def update_material(mid: str, body: MaterialIn, p: Principal = Depends(require("material:write"))):
+async def update_material(mid: str, body: MaterialIn, p: Principal = Depends(require("material:write")),
+                          idempotency_key: Optional[str] = Header(None, max_length=100)):
     repo = Repo("materials", p)
-    cur = await repo.get(mid)
-    values = _ser(body, p, cur)
-    if body.code != cur["code"] and await repo.count({"code": body.code}):
-        raise HTTPException(status_code=409, detail="Material code already exists")
-    res = await repo.update({"id": mid, "version": cur["version"]},
-                            {"$set": {**values, "updated_at": now_iso()}, "$inc": {"version": 1}})
-    if not res.matched_count:
-        raise HTTPException(409, "Material was modified by someone else; reload to continue")
-    await db.material_history.insert_one({**cur, "history_id": new_id(), "archived_at": now_iso()})
-    await audit(p, "material.update", "material", mid)
-    return presentation.material(await repo.get(mid), p)
+    repo.c = repo.c.with_options(write_concern=history.DURABLE)
+    try:
+        cur = await repo.get(mid)
+        # A forbidden explicit price remains forbidden on retries too.
+        if not p.can("cost:read") and any("unit_cost" in s.model_fields_set for s in body.stock_lengths):
+            raise HTTPException(403, "Changing prices requires cost:read")
+        hid = history.identity(p, mid, idempotency_key) if idempotency_key else new_id()
+        request_hash = history.fingerprint(body)
+        if idempotency_key:
+            previous = await history.replay(db, cur, hid, request_hash)
+            if previous:
+                return await _response(previous, p)
+        values = _ser(body, p, cur)
+        if body.version is None:
+            raise HTTPException(428, "Material version required; reload to continue")
+        if body.version != cur["version"]:
+            raise HTTPException(409, "Material was modified by someone else; reload to continue")
+        after = {**history.snapshot(cur), **values, "version": cur["version"] + 1, "updated_at": now_iso()}
+        entry = history.event(p, cur, after, hid, request_hash)
+        history.check_capacity({**cur, **values}, entry)
+        res = await repo.update({"id": mid, "version": body.version},
+                                {"$set": {**values, "updated_at": after["updated_at"], "history_protocol": 1},
+                                 "$inc": {"version": 1}, "$push": {"history_outbox": entry}})
+        if not res.matched_count:
+            # Another request with the same key may have committed after our read.
+            if idempotency_key:
+                previous = await history.replay(db, await repo.get(mid), hid, request_hash)
+                if previous:
+                    return await _response(previous, p)
+            raise HTTPException(409, "Material was modified by someone else; reload to continue")
+    except DuplicateKeyError:
+        raise HTTPException(409, "Material code already exists") from None
+    except PyMongoError:
+        raise HTTPException(503, "Material write outcome unavailable; retry with the same idempotency key") from None
+    return await _response(after, p)

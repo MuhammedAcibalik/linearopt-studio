@@ -10,7 +10,6 @@ from fastapi import Depends, HTTPException, Request
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
-from pymongo import ReturnDocument
 
 from clerk_auth import require_user
 import access
@@ -102,14 +101,12 @@ async def accept_invitations(user: dict):
     if not verified or email != user["email"]:
         return
     for inv in pending:
-        claimed = await db.invitations.find_one_and_update(
-            {"id": inv["id"], "email": email, "status": "pending"},
-            {"$set": {"status": "accepted", "accepted_at": now_iso()}}, return_document=ReturnDocument.AFTER)
-        if claimed:
-            try:
-                await access.accept(claimed, {**user, "email_verified": verified})
-            except HTTPException:
-                await db.invitations.update_one({"id": inv["id"]}, {"$set": {"status": "revoked"}})
+        try:
+            await access.accept(inv, {**user, "email_verified": verified})
+        except HTTPException as exc:
+            if exc.status_code not in (403, 402):
+                raise
+        await access.mirror_invitation(inv)
 
 
 async def current_user(auth: dict = Depends(require_user)) -> dict:
@@ -131,8 +128,9 @@ async def current_user(auth: dict = Depends(require_user)) -> dict:
                 "id": new_id(), "org_id": org["id"], "user_id": uid, "email": email,
                 "role": "owner", "created_at": now_iso()}])
             await db.organizations.insert_one(dict(org))
-            await accept_invitations(u)
             await audit_raw(uid, org["id"], "user.first_sign_in", "user", uid)
+    # Also repairs an interrupted first-sign-in or invitation display mirror.
+    await accept_invitations(u)
     return u
 
 
