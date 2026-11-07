@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Download, Printer, ZoomIn, ZoomOut } from "lucide-react";
 import { api, download, errMsg } from "../lib/api";
+import { useWorkspace } from "../lib/workspace";
 import { useI18n } from "../lib/i18n";
 import { PageHeader, Panel, Kpi } from "../components/Common";
 import { StatusBadge } from "../components/StatusBadge";
@@ -26,7 +27,7 @@ const Live = ({ job }) => {
 };
 
 const Proof = ({ r }) => {
-  const { t, num, objLabel, pct } = useI18n();
+  const { t, num, objLabel, pct, lang } = useI18n();
   return (
     <Panel title={t("objective_vector")} testId="objective-vector-panel">
       <table className="w-full text-sm">
@@ -34,7 +35,7 @@ const Proof = ({ r }) => {
         <tbody>{(r.objective_vector || []).map((o, i) => (
           <tr key={o.key} className="border-t border-[#F1F5F9]" data-testid={`objective-row-${o.key}`}>
             <td className="py-1.5 text-xs text-[#64748B]">{i + 1}</td><td className="py-1.5">{objLabel(o.key)}</td>
-            <td className="py-1.5 text-right font-medium">{["stock_count", "distinct_patterns"].includes(o.key) ? num(o.value) : num(o.value / 100, 2)}</td>
+            <td className="py-1.5 text-right font-medium">{o.restricted ? (lang === "tr" ? "Kısıtlı" : "Restricted") : ["stock_count", "distinct_patterns"].includes(o.key) ? num(o.value) : num(o.value / 100, 2)}</td>
             <td className={`py-1.5 text-right text-xs font-medium ${o.proven ? "text-[#059669]" : "text-[#D97706]"}`}>{o.proven ? t("proven") : t("not_proven")}</td>
           </tr>))}</tbody>
       </table>
@@ -112,6 +113,7 @@ const Verification = ({ v }) => {
 };
 
 export default function JobDetail() {
+  const { can } = useWorkspace();
   const { id } = useParams();
   const { t, num, mm, pct, money } = useI18n();
   const [job, setJob] = useState(null);
@@ -140,7 +142,7 @@ export default function JobDetail() {
       <PageHeader title={job.name} crumbs={<><Link to="/app/jobs" className="hover:text-[#2563EB]">{t("nav_jobs")}</Link> / {id.slice(0, 8)}</>}
         subtitle={<span className="inline-flex flex-wrap items-center gap-2"><StatusBadge status={job.result_status || job.state} testId="job-status-badge" /><span className="text-xs">{job.mode} · {r.best_solver ? `${t("best_solver")}: ${r.best_solver}` : job.state}</span><span className="tnum text-xs text-[#94A3B8]">hash {(job.problem_hash || "").slice(0, 12)}</span></span>}
         actions={<div className="no-print flex gap-2">
-          {!TERMINAL.includes(job.state) && <button className={btn2} onClick={cancel} data-testid="cancel-job-btn">{t("cancel")}</button>}
+          {can("job:cancel") && !TERMINAL.includes(job.state) && <button className={btn2} onClick={cancel} data-testid="cancel-job-btn">{t("cancel")}</button>}
           {r.plan?.patterns?.length > 0 && <>
             <button className={btn2} onClick={() => download(`/jobs/${id}/cutting-list.csv`, `linearopt-${id.slice(0, 8)}.csv`).catch((e) => toast.error(errMsg(e)))} data-testid="export-csv-btn"><Download size={14} />{t("export_csv")}</button>
             <button className={btn2} onClick={() => window.print()} data-testid="print-btn"><Printer size={14} />{t("print")}</button></>}
@@ -154,7 +156,7 @@ export default function JobDetail() {
           <Kpi label={t("utilization")} value={pct(k.utilization)} testId="kpi-utilization" />
           <Kpi label={t("scrap")} value={mm(k.scrap_length)} hint={pct(k.scrap_pct)} testId="kpi-scrap" />
           <Kpi label={t("remnant")} value={mm(k.reusable_remnant)} testId="kpi-remnant" />
-          <Kpi label={t("cost")} value={k.material_cost == null ? "—" : money(k.material_cost, k.currency)} hint={`${t("duration")}: ${r.timings?.total_s ?? "—"} s`} testId="kpi-cost" />
+          {can("cost:read") && <Kpi label={t("cost")} value={k.material_cost == null ? "—" : money(k.material_cost, k.currency)} hint={`${t("duration")}: ${r.timings?.total_s ?? "—"} s`} testId="kpi-cost" />}
         </div>
       )}
       <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">

@@ -2,8 +2,11 @@
 are set: /api/clerk/config for the frontend, the /api/__clerk production relay
 (zero DNS per app), and the require_user dependency for protected routes."""
 
+import base64
+import binascii
 import os
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 import jwt
 import requests
@@ -37,6 +40,19 @@ def _publishable_key() -> str:
 
 def _secret_key() -> str:
     return os.environ.get("CLERK_SECRET_KEY", "")
+
+
+def _expected_issuer() -> str:
+    """Bind accepted identities to the configured Clerk instance, not a caller claim."""
+    try:
+        encoded = _publishable_key().split("_", 2)[2]
+        host = base64.b64decode(encoded + "=" * (-len(encoded) % 4), validate=True).decode().rstrip("$")
+        parsed = urlsplit("https://" + host)
+        if not host or parsed.hostname != host or parsed.path or parsed.query or parsed.fragment or parsed.port:
+            raise ValueError("Invalid instance hostname")
+        return "https://" + host
+    except (IndexError, ValueError, UnicodeError, binascii.Error):
+        raise jwt.InvalidIssuerError("Clerk instance configuration is invalid")
 
 
 def _is_production() -> bool:
@@ -113,7 +129,18 @@ def verify_session_token(token: str) -> dict:
     """Return the verified claims of a Clerk session token, or raise 401."""
     try:
         key = _jwks_client(_secret_key()).get_signing_key_from_jwt(token).key
-        return jwt.decode(token, key=key, algorithms=["RS256"], leeway=5)
+        audience = [a.strip() for a in os.environ.get("CLERK_JWT_AUDIENCE", "").split(",") if a.strip()]
+        claims = jwt.decode(token, key=key, algorithms=["RS256"], leeway=5,
+                            issuer=_expected_issuer(), audience=audience or None,
+                            options={"require": ["sub", "exp", "iss"]})
+        if not isinstance(claims.get("sub"), str) or not claims["sub"]:
+            raise jwt.InvalidTokenError("Missing user identity")
+        # Browser-issued sessions carry azp. Backend-issued Clerk sessions may omit it.
+        configured_parties = os.environ.get("CLERK_AUTHORIZED_PARTIES", os.environ.get("CORS_ORIGINS", ""))
+        parties = {p.strip() for p in configured_parties.split(",") if p.strip()}
+        if "azp" in claims and (not isinstance(claims["azp"], str) or claims["azp"] not in parties):
+            raise jwt.InvalidTokenError("Unauthorized session party")
+        return claims
     except jwt.PyJWTError:
         raise HTTPException(status_code=401, detail="Invalid or expired session")
 
@@ -124,6 +151,8 @@ def require_user(request: Request) -> dict:
     if not _secret_key():
         raise HTTPException(status_code=503, detail="Clerk is not configured")
     auth = request.headers.get("authorization", "")
+    if auth and not auth.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Invalid authorization scheme")
     token = auth[7:] if auth.lower().startswith("bearer ") else request.cookies.get("__session", "")
     if not token:
         raise HTTPException(status_code=401, detail="Not signed in")

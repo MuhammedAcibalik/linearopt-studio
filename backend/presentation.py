@@ -1,0 +1,162 @@
+"""Public API projections. Stored solver documents are never response schemas.
+
+New fields are private until explicitly classified here. Opaque solver text,
+unlabelled vectors and price-dependent fingerprints require cost:read, even
+when a particular run happens to have a nonfinancial primary objective.
+"""
+from copy import deepcopy
+from uuid import NAMESPACE_URL, uuid5
+
+PHYSICAL_OBJECTIVES = frozenset({"stock_count", "total_stock_length", "scrap_length",
+                                 "distinct_patterns", "reusable_remnant"})
+OBJECTIVES = PHYSICAL_OBJECTIVES | {"material_cost"}
+KPI_FIELDS = "stock_count pieces total_stock_length parts_length scrap_length reusable_remnant utilization scrap_pct distinct_patterns units"
+METRIC_FIELDS = "n parts_len leftover remnant leftover_scrap kerf trim scrap L"
+CHECKS = frozenset({"segment contiguity", "material balance", "trim & kerf policy", "part lengths",
+                   "material compatibility", "exact demand", "stock availability", "leftover classification",
+                   "registered constraints", "objective recomputation"})
+EVENT_MESSAGES = {"PRESOLVE": "Preparing optimization", "INCUMBENT": "Verified feasible plan",
+                  "RUNNING": "Solver running", "ATTEMPT": "Solver attempt finished",
+                  "VERIFYING": "Verifying plan", "RECOVERED": "Job recovered"}
+
+
+def pick(doc, fields):
+    doc = doc or {}
+    return {k: deepcopy(doc[k]) for k in fields.split() if k in doc}
+
+
+def organization(doc):
+    return pick(doc, "id name kind plan created_by created_at")
+
+
+def membership(doc):
+    return pick(doc, "id org_id user_id email role created_at name")
+
+
+def invitation(doc):
+    return pick(doc, "id org_id email role status invited_by created_at")
+
+
+def stock_id(material, row, index):
+    """Legacy identifiers depend only on public identity/position, never on prices."""
+    return row.get("id") or str(uuid5(NAMESPACE_URL, f"linearopt:material:{material['id']}:stock:{index}"))
+
+
+def material(doc, p):
+    out = pick(doc, "id org_id code description family base_unit supplier status version created_at updated_at")
+    fields = "length_mm quantity" + (" unit_cost" if p.can("cost:read") else "")
+    out["stock_lengths"] = [{**pick(s, fields), "id": stock_id(doc, s, i)}
+                            for i, s in enumerate(doc.get("stock_lengths", []))]
+    return out
+
+
+def problem(doc, financial):
+    out = pick(doc, "currency" if financial else "")
+    out["stocks"] = [pick(s, "code material length_mm quantity" + (" unit_cost" if financial else ""))
+                     for s in doc.get("stocks", [])]
+    out["parts"] = [pick(s, "code material length_mm quantity") for s in doc.get("parts", [])]
+    out["rules"] = pick(doc.get("rules"), "kerf_mm head_trim_mm tail_trim_mm min_remnant_mm")
+    out["constraints"] = [pick(c, "type value") for c in doc.get("constraints", [])]
+    out["objectives"] = [o for o in doc.get("objectives", []) if o in OBJECTIVES]
+    return out
+
+
+def kpis(doc, financial):
+    return pick(doc, KPI_FIELDS + (" material_cost currency cost_units" if financial else ""))
+
+
+def plan(doc, financial):
+    out = pick(doc, "units")
+    out["patterns"] = []
+    for pattern in doc.get("patterns", []):
+        pat = pick(pattern, "id stock material stock_length repetitions counts")
+        pat["segments"] = [pick(s, "kind start length part") for s in pattern.get("segments", [])]
+        pat["metrics"] = pick(pattern.get("metrics"), METRIC_FIELDS + (" cost" if financial else ""))
+        out["patterns"].append(pat)
+    return out
+
+
+def result(doc, financial):
+    out = pick(doc, "hub schema_version cut_policy mode status best_solver fallback_activated")
+    allowed = OBJECTIVES if financial else PHYSICAL_OBJECTIVES
+    out["objectives"] = [o for o in doc.get("objectives", []) if o in OBJECTIVES]
+    if "kpis" in doc:
+        out["kpis"] = kpis(doc["kpis"], financial)
+    if doc.get("plan") is not None:
+        out["plan"] = plan(doc["plan"], financial)
+    if doc.get("verification") is not None:
+        v = doc["verification"]
+        out["verification"] = pick(v, "verifier valid")
+        out["verification"]["checks"] = [c for c in v.get("checks", []) if c in CHECKS]
+        out["verification"]["objective_values"] = {k: deepcopy(value) for k, value in
+                                                    v.get("objective_values", {}).items() if k in allowed}
+        if financial:
+            out["verification"].update(pick(v, "errors"))
+    if "objective_vector" in doc:
+        out["objective_vector"] = []
+        for objective in doc["objective_vector"]:
+            if objective.get("key") not in OBJECTIVES:
+                continue
+            entry = pick(objective, "key proven")
+            if objective["key"] in allowed:
+                entry.update(pick(objective, "value"))
+            else:
+                entry["restricted"] = True
+            # Keep the original lexicographic positions; hiding a higher-priority
+            # financial goal must not imply unconditional physical optimality.
+            out["objective_vector"].append(entry)
+    if (doc.get("bounds") or {}).get("objective") in allowed:
+        out["bounds"] = pick(doc["bounds"], "objective lower upper gap")
+    if "certified_bounds" in doc:
+        out["certified_bounds"] = {k: deepcopy(v) for k, v in doc["certified_bounds"].items() if k in allowed}
+    if "timings" in doc:
+        out["timings"] = pick(doc["timings"], "total_s presolve_s first_feasible_s")
+    if "attempts" in doc:
+        safe = "solver name version duration_s outcome verified nodes peak_rss_mb cpu_s memory_cap_mb first_feasible_s injected"
+        protected = "levels_proven lower_bound basis reason model lp_bound objective error verification_errors"
+        out["attempts"] = [pick(a, safe + (" " + protected if financial else "")) for a in doc["attempts"]]
+    if financial:
+        out.update(pick(doc, "problem_hash solution_hash proof_basis limitations diagnostics"))
+        if "strategy" in doc:
+            strategy = doc["strategy"]
+            out["strategy"] = pick(strategy, "selected rationale")
+            out["strategy"]["incompatible"] = [pick(a, "solver reason") for a in strategy.get("incompatible", [])]
+            out["strategy"]["unavailable"] = [pick(a, "solver reason") for a in strategy.get("unavailable", [])]
+    elif doc.get("diagnostics"):
+        out["diagnostics"] = ["Optimization details require financial permission"]
+    return out
+
+
+def job(doc, p):
+    financial = p.can("cost:read")
+    out = pick(doc, "id org_id name project_id created_by mode solvers time_limit_s state attempt cancel_requested "
+                    "created_at updated_at queued_at started_at completed_at result_status stage")
+    if financial:
+        out.update(pick(doc, "problem_hash"))
+    if "input" in doc:
+        out["input"] = problem(doc["input"], financial)
+    if doc.get("result") is not None:
+        out["result"] = result(doc["result"], financial)
+    if "events" in doc:
+        out["events"] = []
+        for event in doc["events"]:
+            e = pick(event, "at stage solver" + (" message objective" if financial else ""))
+            if not financial:
+                e["message"] = EVENT_MESSAGES.get(e.get("stage"), "Job progress updated")
+            out["events"].append(e)
+    return out
+
+
+def job_summary(doc, p):
+    r = doc.get("result") or {}
+    out = pick(doc, "id name state result_status mode created_at")
+    out.update(best_solver=r.get("best_solver"), duration_s=(r.get("timings") or {}).get("total_s"))
+    out["kpis"] = kpis(r["kpis"], p.can("cost:read")) if r.get("kpis") else None
+    return out
+
+
+def project(doc, p, jobs=None):
+    out = pick(doc, "id org_id name description category tags notes status version owner_id created_at updated_at")
+    if jobs is not None:
+        out["jobs"] = [job_summary(j, p) for j in jobs]
+    return out

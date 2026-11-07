@@ -26,7 +26,8 @@ MAX_BODY = 2 * 1024 * 1024
 
 INDEXES = {
     "users": [IndexModel([("user_id", ASCENDING)], name="user_id", unique=True), IndexModel([("email", ASCENDING)], name="email")],
-    "organizations": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
+    "organizations": [IndexModel([("id", ASCENDING)], name="id", unique=True),
+                      IndexModel([("members.user_id", ASCENDING)], name="members_user")],
     "memberships": [IndexModel([("org_id", ASCENDING), ("user_id", ASCENDING)], name="org_user", unique=True),
                     IndexModel([("user_id", ASCENDING)], name="user")],
     "invitations": [IndexModel([("email", ASCENDING), ("status", ASCENDING)], name="email_status"),
@@ -51,8 +52,9 @@ async def ensure_indexes():
         for m in models:
             try:
                 await db[coll].create_indexes([m])
-            except Exception as exc:
-                log.error("ensure_indexes(%s.%s): %s", coll, m.document["name"], exc)
+            except Exception:
+                log.error("Required index unavailable: %s.%s", coll, m.document["name"])
+                raise RuntimeError("Required database indexes are unavailable") from None
 
 
 app = FastAPI(title="LinearOpt Studio API", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -69,6 +71,10 @@ async def security_mw(request: Request, call_next):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if request.url.path.startswith("/api/"):
+        resp.headers["Cache-Control"] = "private, no-store"
+        vary = {s.strip() for s in resp.headers.get("Vary", "").split(",") if s.strip()}
+        resp.headers["Vary"] = ", ".join(sorted(vary | {"Authorization", "Cookie", "X-Org-Id"}))
     if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/docs"):
         resp.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
     return resp
@@ -116,13 +122,16 @@ app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.envi
 
 @app.on_event("startup")
 async def startup():
-    app.state.index_task = asyncio.create_task(ensure_indexes())
+    # Tenant identities and authorization CAS require database uniqueness before serving traffic.
+    await ensure_indexes()
     app.state.worker_task = asyncio.create_task(worker_loop())
 
 
 @app.on_event("shutdown")
 async def shutdown():
-    for t in (app.state.index_task, app.state.worker_task):
+    for t in (getattr(app.state, "worker_task", None),):
+        if t is None:
+            continue
         t.cancel()
         with suppress(asyncio.CancelledError):
             await t

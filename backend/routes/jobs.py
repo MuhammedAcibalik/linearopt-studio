@@ -13,6 +13,7 @@ from pymongo.errors import DuplicateKeyError
 from core import Principal, Repo, audit, db, new_id, now_iso, require
 from optimization import hub
 from optimization.canonical import InvalidInput, ProblemIn, UnsupportedConstraint, canonicalize
+import presentation
 
 router = APIRouter(prefix="/api")
 _rate = defaultdict(deque)
@@ -46,10 +47,13 @@ async def solvers(p: Principal = Depends(require("job:read"))):
 @router.post("/jobs", status_code=201)
 async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
                      idempotency_key: Optional[str] = Header(default=None, max_length=100)):
+    if not p.can("cost:read") and ("material_cost" in body.problem.objectives or
+                                   any("unit_cost" in stock.model_fields_set for stock in body.problem.stocks)):
+        raise HTTPException(403, "Financial optimization input requires cost:read")
     if idempotency_key:
         prev = await db.jobs.find_one({"org_id": p.org_id, "idempotency_key": idempotency_key}, {"_id": 0, "id": 1})
         if prev:
-            return _public(await Repo("jobs", p).get(prev["id"]))
+            return presentation.job(await Repo("jobs", p).get(prev["id"]), p)
     _rate_limit(p.user_id)
     if body.inject_failures and os.environ.get("ALLOW_FAILURE_INJECTION") != "true":
         raise HTTPException(status_code=403, detail="Failure injection is disabled in this environment")
@@ -78,32 +82,30 @@ async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
         await Repo("jobs", p).insert(job)
     except DuplicateKeyError:
         prev = await db.jobs.find_one({"org_id": p.org_id, "idempotency_key": idempotency_key}, {"_id": 0, "id": 1})
-        return _public(await Repo("jobs", p).get(prev["id"]))
+        if not prev:
+            raise HTTPException(409, "Job submission conflict; retry")
+        return presentation.job(await Repo("jobs", p).get(prev["id"]), p)
     await audit(p, "job.submit", "job", job["id"], detail={"mode": body.mode})
-    return _public(job)
-
-
-def _public(j: dict) -> dict:
-    return {k: v for k, v in j.items() if k not in ("canonical", "idempotency_key", "lease_until", "worker_id")}
+    return presentation.job(job, p)
 
 
 @router.get("/jobs")
 async def list_jobs(p: Principal = Depends(require("job:read")), project_id: Optional[str] = None,
                     page: int = Query(1, ge=1), size: int = Query(25, ge=1, le=100)):
     flt = {"project_id": project_id} if project_id else {}
+    if project_id:
+        await Repo("projects", p).get(project_id)
     repo = Repo("jobs", p)
     items = await repo.c.find(repo._q(flt), {"_id": 0, "canonical": 0, "input": 0, "events": 0, "result.plan": 0,
                                               "result.verification": 0}).sort("created_at", -1) \
         .skip((page - 1) * size).limit(size).to_list(size)
-    return {"items": items, "total": await repo.count(flt)}
+    return {"items": [presentation.job(j, p) for j in items], "total": await repo.count(flt)}
 
 
 @router.get("/jobs/{jid}")
 async def get_job(jid: str, p: Principal = Depends(require("job:read"))):
     j = await Repo("jobs", p).get(jid)
-    if not p.can("cost:read") and j.get("result", {}).get("kpis"):
-        j["result"]["kpis"].pop("material_cost", None)
-    return _public(j)
+    return presentation.job(j, p)
 
 
 @router.post("/jobs/{jid}/cancel")
@@ -115,12 +117,12 @@ async def cancel_job(jid: str, p: Principal = Depends(require("job:cancel"))):
     await repo.update({"id": jid, "state": "QUEUED"},
                       {"$set": {"state": "CANCELLED", "result_status": "CANCELLED", "completed_at": now_iso()}})
     await audit(p, "job.cancel", "job", jid)
-    return _public(await repo.get(jid))
+    return presentation.job(await repo.get(jid), p)
 
 
 @router.get("/jobs/{jid}/cutting-list.csv")
 async def export_csv(jid: str, p: Principal = Depends(require("job:read"))):
-    j = await Repo("jobs", p).get(jid)
+    j = presentation.job(await Repo("jobs", p).get(jid), p)
     plan = (j.get("result") or {}).get("plan")
     if not plan:
         raise HTTPException(status_code=409, detail="Job has no verified plan")
@@ -132,8 +134,15 @@ async def export_csv(jid: str, p: Principal = Depends(require("job:read"))):
         m = pat["metrics"]
         for code, n in pat["counts"].items():
             seg = next(s for s in pat["segments"] if s.get("part") == code)
-            w.writerow([pat["id"], pat["stock"], pat["stock_length"] / 100, pat["repetitions"], code, n,
+            w.writerow([_csv_text(pat["id"]), _csv_text(pat["stock"]), pat["stock_length"] / 100,
+                        pat["repetitions"], _csv_text(code), n,
                         seg["length"] / 100, m["remnant"] / 100, m["scrap"] / 100])
     await audit(p, "job.export_csv", "job", jid)
     return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
                              headers={"Content-Disposition": f'attachment; filename="linearopt-{jid[:8]}.csv"'})
+
+
+def _csv_text(value):
+    """Identifiers are untrusted spreadsheet cells, not formulas."""
+    value = str(value)
+    return "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\r", "\n")) else value

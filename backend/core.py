@@ -10,8 +10,10 @@ from fastapi import Depends, HTTPException, Request
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
+from pymongo import ReturnDocument
 
 from clerk_auth import require_user
+import access
 
 client = AsyncIOMotorClient(os.environ["MONGO_URL"])
 db = client[os.environ["DB_NAME"]]
@@ -81,21 +83,33 @@ def _clerk_user(uid: str):
 async def create_org(name: str, kind: str, user: dict) -> dict:
     org = {"id": new_id(), "name": name, "kind": kind, "plan": "personal" if kind == "personal" else "professional",
            "created_by": user["user_id"], "created_at": now_iso()}
+    owner = {"id": new_id(), "org_id": org["id"], "user_id": user["user_id"],
+             "email": user["email"], "role": "owner", "created_at": now_iso()}
+    org.update(members=[owner], authorization_revision=0)
     await db.organizations.insert_one(dict(org))
-    await db.memberships.insert_one({"id": new_id(), "org_id": org["id"], "user_id": user["user_id"],
-                                     "email": user["email"], "role": "owner", "created_at": now_iso()})
     return org
 
 
 async def accept_invitations(user: dict):
-    if not user.get("email_verified"):
+    pending = await db.invitations.find({"email": user["email"], "status": "pending"}, {"_id": 0}).to_list(None)
+    if not pending:
         return
-    async for inv in db.invitations.find({"email": user["email"], "status": "pending"}, {"_id": 0}):
-        await db.memberships.update_one(
-            {"org_id": inv["org_id"], "user_id": user["user_id"]},
-            {"$setOnInsert": {"id": new_id(), "org_id": inv["org_id"], "user_id": user["user_id"],
-                              "email": user["email"], "role": inv["role"], "created_at": now_iso()}}, upsert=True)
-        await db.invitations.update_one({"id": inv["id"]}, {"$set": {"status": "accepted", "accepted_at": now_iso()}})
+    # Cached profile data cannot prove that this identity still owns the invited address.
+    try:
+        email, verified, _ = await run_in_threadpool(_clerk_user, user["user_id"])
+    except requests.RequestException:
+        raise HTTPException(503, "Identity provider temporarily unavailable; retry")
+    if not verified or email != user["email"]:
+        return
+    for inv in pending:
+        claimed = await db.invitations.find_one_and_update(
+            {"id": inv["id"], "email": email, "status": "pending"},
+            {"$set": {"status": "accepted", "accepted_at": now_iso()}}, return_document=ReturnDocument.AFTER)
+        if claimed:
+            try:
+                await access.accept(claimed, {**user, "email_verified": verified})
+            except HTTPException:
+                await db.invitations.update_one({"id": inv["id"]}, {"$set": {"status": "revoked"}})
 
 
 async def current_user(auth: dict = Depends(require_user)) -> dict:
@@ -113,9 +127,10 @@ async def current_user(auth: dict = Depends(require_user)) -> dict:
         if res.upserted_id is not None:
             org = {"id": u["personal_org_id"], "name": f"{name or email} · Kişisel", "kind": "personal",
                    "plan": "personal", "created_by": uid, "created_at": now_iso()}
+            org.update(authorization_revision=0, members=[{
+                "id": new_id(), "org_id": org["id"], "user_id": uid, "email": email,
+                "role": "owner", "created_at": now_iso()}])
             await db.organizations.insert_one(dict(org))
-            await db.memberships.insert_one({"id": new_id(), "org_id": org["id"], "user_id": uid, "email": email,
-                                             "role": "owner", "created_at": now_iso()})
             await accept_invitations(u)
             await audit_raw(uid, org["id"], "user.first_sign_in", "user", uid)
     return u
@@ -123,12 +138,12 @@ async def current_user(auth: dict = Depends(require_user)) -> dict:
 
 async def get_principal(request: Request, u: dict = Depends(current_user)) -> Principal:
     org_id = request.headers.get("x-org-id") or u["personal_org_id"]
-    m = await db.memberships.find_one({"org_id": org_id, "user_id": u["user_id"]}, {"_id": 0})
-    org = await db.organizations.find_one({"id": org_id}, {"_id": 0}) if m else None
-    if not m or not org:
+    org = await access.organization(org_id, required_user=u["user_id"])
+    m = access.member(org, user_id=u["user_id"])
+    if not m or m.get("role") not in ROLES:
         raise HTTPException(status_code=404, detail="Workspace not found")
     return Principal(user_id=u["user_id"], email=u["email"], name=u.get("name"), platform_role=u.get("platform_role"),
-                     org_id=org_id, org_role=m["role"] if m["role"] in ROLES else "viewer", plan=org.get("plan", "personal"))
+                     org_id=org_id, org_role=m["role"], plan=org.get("plan", "personal"))
 
 
 def require(perm: str):

@@ -13,6 +13,7 @@ const BLANK = { code: "", description: "", family: "aluminum_profile", supplier:
 export default function Materials() {
   const { t, num } = useI18n();
   const { can } = useWorkspace();
+  const financial = can("cost:read");
   const [items, setItems] = useState(null);
   const [families, setFamilies] = useState([]);
   const [q, setQ] = useState("");
@@ -23,7 +24,12 @@ export default function Materials() {
   useEffect(() => { api.get("/materials/families").then((r) => setFamilies(r.data.families)); }, []);
 
   const saveM = async () => {
-    const body = { ...edit, stock_lengths: edit.stock_lengths.map((s) => ({ length_mm: String(s.length_mm).replace(",", "."), quantity: s.quantity === "" || s.quantity == null ? null : parseInt(s.quantity, 10), unit_cost: String(s.unit_cost || 0).replace(",", ".") })) };
+    const body = { code: edit.code, description: edit.description, family: edit.family,
+      base_unit: edit.base_unit || "mm", supplier: edit.supplier, status: edit.status,
+      stock_lengths: edit.stock_lengths.map((s) => ({ length_mm: String(s.length_mm).replace(",", "."),
+        ...(s.id ? {id: s.id} : {}),
+        quantity: s.quantity === "" || s.quantity == null ? null : parseInt(s.quantity, 10),
+        ...(financial ? { unit_cost: String(s.unit_cost || 0).replace(",", ".") } : {}) })) };
     try {
       if (edit.id) await api.put(`/materials/${edit.id}`, body); else await api.post("/materials", body);
       setEdit(null); load();
@@ -60,11 +66,11 @@ export default function Materials() {
             </div>
             <div className="text-xs font-medium text-[#475569]">{t("stock_lengths")}</div>
             {edit.stock_lengths.map((s, i) => (
-              <div key={i} className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2">
+              <div key={i} className={`grid ${financial ? "grid-cols-[1fr_1fr_1fr_auto]" : "grid-cols-[1fr_1fr_auto]"} gap-2`}>
                 <input className={inp} placeholder={t("length")} value={s.length_mm} onChange={(e) => setSL(i, "length_mm", e.target.value)} data-testid={`sl-${i}-length`} />
                 <input className={inp} placeholder={t("unlimited")} value={s.quantity} onChange={(e) => setSL(i, "quantity", e.target.value)} data-testid={`sl-${i}-qty`} />
-                <input className={inp} placeholder={t("unit_cost")} value={s.unit_cost} onChange={(e) => setSL(i, "unit_cost", e.target.value)} data-testid={`sl-${i}-cost`} />
-                <button onClick={() => setEdit({ ...edit, stock_lengths: edit.stock_lengths.filter((_, j) => j !== i) })} className="p-1 text-[#94A3B8] hover:text-[#DC2626]" aria-label="remove"><Trash2 size={14} /></button>
+                {financial && <input className={inp} placeholder={t("unit_cost")} value={s.unit_cost} onChange={(e) => setSL(i, "unit_cost", e.target.value)} data-testid={`sl-${i}-cost`} />}
+                {(!s.id || financial) && <button onClick={() => setEdit({ ...edit, stock_lengths: edit.stock_lengths.filter((_, j) => j !== i) })} className="p-1 text-[#94A3B8] hover:text-[#DC2626]" aria-label="remove"><Trash2 size={14} /></button>}
               </div>
             ))}
             <button onClick={() => setEdit({ ...edit, stock_lengths: [...edit.stock_lengths, { length_mm: "", quantity: "", unit_cost: "0" }] })} className="text-xs font-medium text-[#2563EB]" data-testid="sl-add">+ {t("add_row")}</button>

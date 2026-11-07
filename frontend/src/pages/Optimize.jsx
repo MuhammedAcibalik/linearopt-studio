@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { api, errMsg } from "../lib/api";
+import { useWorkspace } from "../lib/workspace";
 import { useI18n, OBJECTIVE_LABELS } from "../lib/i18n";
 import { PageHeader, Panel, Field } from "../components/Common";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
@@ -61,7 +62,8 @@ const PasteDialog = ({ open, onClose, onApply }) => {
 
 const ObjectivesEditor = ({ value, onChange }) => {
   const { lang, objLabel } = useI18n();
-  const rest = Object.keys(OBJECTIVE_LABELS.en).filter((o) => !value.includes(o));
+  const { can } = useWorkspace();
+  const rest = Object.keys(OBJECTIVE_LABELS.en).filter((o) => !value.includes(o) && (o !== "material_cost" || can("cost:read")));
   const move = (i, d) => { const v = [...value]; [v[i], v[i + d]] = [v[i + d], v[i]]; onChange(v); };
   return (
     <div className="space-y-1.5" data-testid="objectives-editor">
@@ -93,6 +95,8 @@ const DEFAULT_PARTS = [
 
 export default function Optimize() {
   const { t, lang } = useI18n();
+  const { can } = useWorkspace();
+  const financial = can("cost:read");
   const nav = useNavigate();
   const [sp] = useSearchParams();
   const [stocks, setStocks] = useState(DEFAULT_STOCKS);
@@ -122,7 +126,7 @@ export default function Optimize() {
     const m = materials.find((x) => x.id === id);
     if (!m) return;
     if (!m.stock_lengths.length) return toast.error(lang === "tr" ? "Bu malzemede stok boyu yok" : "Material has no stock lengths");
-    setStocks(m.stock_lengths.map((s) => ({ code: `${m.code}-${s.length_mm}`, material: m.code, length_mm: String(s.length_mm), quantity: s.quantity ?? "", unit_cost: String(s.unit_cost) })));
+    setStocks(m.stock_lengths.map((s) => ({ code: `${m.code}-${s.length_mm}`, material: m.code, length_mm: String(s.length_mm), quantity: s.quantity ?? "", ...(financial ? {unit_cost: String(s.unit_cost)} : {}) })));
     setParts(parts.map((p) => ({ ...p, material: m.code })));
   };
 
@@ -132,7 +136,7 @@ export default function Optimize() {
       const body = {
         name, project_id: projectId || null, mode, solvers, time_limit_s: parseInt(timeLimit, 10) || 30, inject_failures: inject,
         problem: {
-          stocks: stocks.map((s) => ({ code: s.code, material: s.material || "DEFAULT", length_mm: num(s.length_mm), quantity: num(s.quantity) === "" ? null : parseInt(num(s.quantity), 10), unit_cost: num(s.unit_cost) || "0" })),
+          stocks: stocks.map((s) => ({ code: s.code, material: s.material || "DEFAULT", length_mm: num(s.length_mm), quantity: num(s.quantity) === "" ? null : parseInt(num(s.quantity), 10), ...(financial ? {unit_cost: num(s.unit_cost) || "0"} : {}) })),
           parts: parts.map((p) => ({ code: p.code, material: p.material || "DEFAULT", length_mm: num(p.length_mm), quantity: parseInt(num(p.quantity), 10) })),
           rules: Object.fromEntries(Object.entries(rules).map(([k, v]) => [k, num(v) || "0"])),
           objectives, constraints: maxPieces ? [{ type: "max_pieces_per_pattern", value: parseInt(maxPieces, 10) }] : [],
@@ -143,14 +147,14 @@ export default function Optimize() {
     } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
   };
 
-  const stockCols = [{ k: "code", label: t("code"), w: 110 }, { k: "material", label: t("material"), w: 110 }, { k: "length_mm", label: t("length"), w: 100 }, { k: "quantity", label: t("quantity"), w: 80, ph: t("unlimited") }, { k: "unit_cost", label: t("unit_cost"), w: 90 }];
+  const stockCols = [{ k: "code", label: t("code"), w: 110 }, { k: "material", label: t("material"), w: 110 }, { k: "length_mm", label: t("length"), w: 100 }, { k: "quantity", label: t("quantity"), w: 80, ph: t("unlimited") }, ...(financial ? [{ k: "unit_cost", label: t("unit_cost"), w: 90 }] : [])];
   const partCols = [{ k: "code", label: t("code"), w: 110 }, { k: "material", label: t("material"), w: 110 }, { k: "length_mm", label: t("length"), w: 100 }, { k: "quantity", label: t("quantity"), w: 80 }];
   const ruleKeys = [["kerf_mm", "kerf"], ["head_trim_mm", "head_trim"], ["tail_trim_mm", "tail_trim"], ["min_remnant_mm", "min_remnant"]];
 
   return (
     <div>
       <PageHeader title={t("nav_optimize")} subtitle={lang === "tr" ? "Stok ve parçaları girin, kuralları ayarlayın, LinearOpt Solver Hub ile çözün." : "Enter stock and parts, set rules, solve with LinearOpt Solver Hub."}
-        actions={<button onClick={run} disabled={busy} className="rounded-md bg-[#2563EB] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#1D4ED8] disabled:opacity-60" data-testid="run-optimization-btn">{busy ? t("running") : t("run")}</button>} />
+        actions={<button onClick={run} disabled={busy || !can("job:run")} className="rounded-md bg-[#2563EB] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#1D4ED8] disabled:opacity-60" data-testid="run-optimization-btn">{busy ? t("running") : t("run")}</button>} />
       <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
         <div className="space-y-5">
           <Panel title={`1 · ${t("stocks")}`} testId="stocks-panel" actions={materials.length > 0 && (
