@@ -290,7 +290,17 @@ not a per-core utilization trace or a hard whole-job memory-isolation claim.
 
 CI preserves immutable checkout/post-test source checks, read-only permissions,
 Ubuntu 22.04 + digest-pinned MongoDB 8.0.34/kernel gate, isolated databases,
-dependency pins and frontend production build. All six backend modules are
+dependency pins and frontend production build. CPython remains exactly 3.11.17,
+now supplied by the official supported Debian Bookworm Python image pinned at
+`sha256:18d373e126e39c29c6d38e71e2f19ca66636568318fc95c7849c462b7f9d3d64`.
+The explicit version check blocks a wrong interpreter. The test container runs
+as the runner UID with a 5 GiB aggregate limit and four-CPU ceiling, mounts source
+read-only, installs unchanged locked requirements into a disposable venv, and
+shares ONLY the isolated MongoDB network namespace (server port 27018). MongoDB's
+version/digest, standalone check, loopback publication and health checks remain
+mandatory. This removes the failing setup-python runtime-download dependency;
+it does not bypass backend verification or substitute an older interpreter.
+All six backend modules are
 mandatory. JUnit counts per module, actual oracle outcomes and Linux kernel are
 published as notices/summary; JUnit/oracle/resource evidence and frontend test
 JSON are retained seven days. No unsupported solver combination is hidden by
@@ -325,6 +335,10 @@ A safe pre-setup runtime notice records whether the exact pinned interpreter is
 already present. This reduces the cache-service dependency; the 504 is not
 attributed to that service without supporting runner context. The manual reader
 can also report bounded, credential/URL-redacted prerequisite log context.
+Run 42469809818 still received setup-python HTTP 504 with pip cache disabled;
+its runtime notice established that Python 3.11.17 was NOT preinstalled. The
+official immutable-image path above was therefore exercised locally with all
+six suites before pushing. No new environment network grants were requested.
 
 No database/index migration is required. New results carry Hub 0.2.0 and a
 versioned certification receipt. Historical results retain their original data
@@ -379,6 +393,10 @@ health checked before these successful runs. No application/user database was
 used for the recovery tests.
 The corrected adversarial module, including gated invalid-first and certified-
 first real-process branches, separately returned 77 PASS in 4.86 s.
+The actual CI container script then independently returned **10137 PASS, 5942
+SKIP, zero FAIL/ERROR in 119.15 s** with the same exact Python version, locked
+dependencies, read-only checkout, UID/resource limits and isolated MongoDB
+network layout. This is local container evidence, not a hosted CI success claim.
 
 | Changed file | Role |
 |---|---|
@@ -396,6 +414,7 @@ first real-process branches, separately returned 77 PASS in 4.86 s.
 | `backend/presentation.py` | Protected proof receipts and truthful legacy/detail/list/project projections |
 | `backend/scripts/verify_optimization_certificate.py` | Offline audit without private-data output |
 | `backend/scripts/benchmark_certification.py` | Reproducible synthetic execution/worker measurement driver |
+| `backend/scripts/ci_backend.sh` | Immutable exact-runtime container, read-only source and complete locked backend verification |
 | `backend/tests/independent_cutting_oracle.py` | Independent piece-partition oracle and deterministic case generation |
 | `backend/tests/mathematical_solver_process.py` | Credential-free isolated native adapter test processes |
 | `backend/tests/test_mathematical_oracle.py` | Complete objective-sequence/oracle matrix and outcome evidence |

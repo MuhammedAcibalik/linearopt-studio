@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Run the locked backend suite with the exact official CPython runtime, without
+# the setup-python runtime-download API. Source is mounted read-only; only the
+# disposable MongoDB network namespace and synthetic evidence directory are used.
+set -euo pipefail
+
+: "${GITHUB_WORKSPACE:?Repository checkout is required}"
+: "${RUNNER_TEMP:?Synthetic evidence directory is required}"
+: "${MONGODB_CONTAINER:?Isolated MongoDB container is required}"
+: "${PYTHON_IMAGE:?Immutable Python image is required}"
+[[ "$PYTHON_IMAGE" =~ @sha256:[[:xdigit:]]{64}$ ]] || { echo 'Python image must be digest pinned' >&2; exit 1; }
+
+ci_trust_args=()
+if [[ -n "${CODEX_PROXY_CERT:-}" ]]; then
+  # Public CA bundle only. Keep the managed Docker client's proxy defaults.
+  ci_trust_args=(--mount type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/run/ci-ca.pem,readonly
+    --env PIP_CERT=/run/ci-ca.pem --env SSL_CERT_FILE=/run/ci-ca.pem --env REQUESTS_CA_BUNDLE=/run/ci-ca.pem)
+fi
+
+env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH \
+  docker --host=unix:///var/run/docker.sock run --rm --init \
+  --user "$(id -u):$(id -g)" --memory 5g --cpus 4 \
+  --network "container:$MONGODB_CONTAINER" \
+  --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" --volume "$RUNNER_TEMP:$RUNNER_TEMP:rw" \
+  --workdir "$GITHUB_WORKSPACE/backend" \
+  --env RUNNER_TEMP --env PYTHONDONTWRITEBYTECODE=1 \
+  --env AUTHZ_TEST_MONGO_URL=mongodb://127.0.0.1:27018 --env MONGO_URL=mongodb://127.0.0.1:27018 \
+  --env DB_NAME=linearopt_ci_unused --env CORS_ORIGINS=http://127.0.0.1:3000 \
+  --env CLERK_SECRET_KEY= --env CLERK_PUBLISHABLE_KEY= \
+  --env OPENBLAS_NUM_THREADS=1 --env OMP_NUM_THREADS=1 --env MKL_NUM_THREADS=1 --env NUMEXPR_NUM_THREADS=1 \
+  "${ci_trust_args[@]}" "$PYTHON_IMAGE" sh -eu -c '
+    python -c "import sys; assert sys.version_info[:3] == (3, 11, 17), sys.version; print(sys.version)"
+    python -m venv /tmp/linearopt-ci-python
+    /tmp/linearopt-ci-python/bin/python -m pip install --disable-pip-version-check --no-cache-dir -r requirements.txt
+    WORKER_EVIDENCE_PATH="$RUNNER_TEMP/worker-measurements.json" \
+    MATH_ORACLE_EVIDENCE_PATH="$RUNNER_TEMP/math-oracle.json" \
+    /tmp/linearopt-ci-python/bin/python -m pytest tests/test_authorization.py tests/test_data_integrity.py \
+      tests/test_optimization.py tests/test_worker_reliability.py tests/test_mathematical_oracle.py \
+      tests/test_proof_adversarial.py -q --tb=short -o cache_dir=/tmp/linearopt-pytest-cache \
+      --junitxml="$RUNNER_TEMP/backend-results.xml"
+  '
