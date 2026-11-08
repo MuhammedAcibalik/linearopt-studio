@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main, dev/phase-1-1-hardening]
   workflow_dispatch:
+    inputs:
+      evidence_run_id:
+        description: Optional prior verification run whose failed synthetic tests should be summarized
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -125,6 +130,7 @@ jobs:
           python - <<'PYTHON'
           import json
           import os
+          import re
           from pathlib import Path
           from xml.etree import ElementTree
           path = Path(os.environ["RUNNER_TEMP"]) / "backend-results.xml"
@@ -144,6 +150,16 @@ jobs:
               passed = sum(not any(c.find(k) is not None for k in ("error", "failure", "skipped")) for c in subset)
               skipped = sum(c.find("skipped") is not None for c in subset)
               print(f"::notice title=Suite {module}::passed={passed} skipped={skipped} total={len(subset)}")
+          for case in cases:
+              failure = case.find("failure")
+              if failure is None:
+                  failure = case.find("error")
+              if failure is not None:
+                  detail = json.dumps({"suite": case.get("classname"), "test": case.get("name"),
+                                       "message": failure.get("message", "")[:1000]})
+                  detail = re.sub(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", "[redacted session]", detail)
+                  detail = re.sub(r"(?:sk|pk)_(?:test|live)_[A-Za-z0-9_-]+", "[redacted key]", detail)
+                  print("::notice title=Failed synthetic test::" + detail.replace("%", "%25"))
           oracle = json.loads((Path(os.environ["RUNNER_TEMP"]) / "math-oracle.json").read_text())
           if oracle["instances"] < 3072 or oracle["objective_sequences"] != 1956 or oracle["feasible_instances"] < 1000:
               raise SystemExit("Independent oracle coverage is incomplete")
@@ -241,3 +257,55 @@ jobs:
           retention-days: 7
       - name: Verify built source is unchanged
         run: git diff --exit-code HEAD && test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+
+  prior-evidence:
+    # Diagnostic only; backend/frontend verification remains mandatory and unchanged.
+    if: github.event_name == 'workflow_dispatch' && inputs.evidence_run_id != ''
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      EVIDENCE_RUN_ID: ${{ inputs.evidence_run_id }}
+    steps:
+      - name: Read prior synthetic JUnit without external log downloads
+        shell: bash
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          if not os.environ["EVIDENCE_RUN_ID"].isdigit():
+              raise SystemExit("Evidence run ID must be numeric")
+          PYTHON
+          if ! gh run download "$EVIDENCE_RUN_ID" --name synthetic-backend-results --dir "$RUNNER_TEMP/prior-evidence" > "$RUNNER_TEMP/prior-download.out" 2> "$RUNNER_TEMP/prior-download.err"; then
+            echo '::error::Prior verification artifact could not be read; inspect its availability and repository-scoped read permission.'
+            exit 1
+          fi
+          python3 - <<'PYTHON'
+          import json
+          import os
+          from pathlib import Path
+          import re
+          from xml.etree import ElementTree
+          path = Path(os.environ["RUNNER_TEMP"]) / "prior-evidence" / "backend-results.xml"
+          if path.stat().st_size > 16 * 1024 * 1024:
+              raise SystemExit("Prior synthetic JUnit exceeds the diagnostic size bound")
+          count = 0
+          for case in ElementTree.parse(path).getroot().iter("testcase"):
+              failure = case.find("failure")
+              if failure is None:
+                  failure = case.find("error")
+              if failure is None:
+                  continue
+              count += 1
+              detail = {"run": os.environ["EVIDENCE_RUN_ID"], "suite": case.get("classname"),
+                        "test": case.get("name"), "failure": (failure.text or failure.get("message", ""))[-6000:]}
+              text = json.dumps(detail)
+              for value in (os.environ.get("GH_TOKEN"), os.environ.get("CLERK_SECRET_KEY"), os.environ.get("CLERK_PUBLISHABLE_KEY")):
+                  if value:
+                      text = text.replace(value, "[redacted]")
+              text = re.sub(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", "[redacted session]", text)
+              print("::notice title=Prior verification failure::" + text.replace("%", "%25"))
+          print(f"::notice title=Prior JUnit failure count::{count}")
+          PYTHON
