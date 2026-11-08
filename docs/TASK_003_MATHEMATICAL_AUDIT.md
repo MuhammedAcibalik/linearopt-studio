@@ -318,6 +318,13 @@ on b38f561 failed before backend tests: the pinned setup-python action received
 HTTP 504. No backend test count is inferred for that run; the mandatory missing
 JUnit check also failed as designed. Python/action pins and verification gates
 were preserved for subsequent verification.
+The same setup-stage HTTP 504 also occurred in run 42469070782 before tests.
+Optional pip caching was removed from critical runtime setup, without changing
+Python 3.11.17, dependency/action pins, test commands or verification gates.
+A safe pre-setup runtime notice records whether the exact pinned interpreter is
+already present. This reduces the cache-service dependency; the 504 is not
+attributed to that service without supporting runner context. The manual reader
+can also report bounded, credential/URL-redacted prerequisite log context.
 
 No database/index migration is required. New results carry Hub 0.2.0 and a
 versioned certification receipt. Historical results retain their original data
