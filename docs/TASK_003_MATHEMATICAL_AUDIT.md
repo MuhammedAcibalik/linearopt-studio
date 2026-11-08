@@ -347,6 +347,14 @@ controlled local request for six CPUs on a five-CPU daemon reproduced Docker
 exit 125. The current launcher emits its actual limits, and bootstrap stdout/
 stderr is retained with bounded redacted annotation context; missing JUnit still
 fails verification. No test is inferred to have passed after a bootstrap error.
+Run 42471920610 executed all suites but reported one worker-concurrency failure
+with the launcher's CPU notice at one. GNU nproc was honoring the job's
+OMP_NUM_THREADS=1 instead of measuring hardware affinity independently. The
+probe now clears OpenMP hints only for nproc, still caps by Docker-daemon CPU
+count, and retains OMP_NUM_THREADS=1 in every solver process. A local controlled
+probe reproduced nproc=1 with that variable and nproc=5 without it. Resource
+scheduling and the two-worker test remain unchanged; no oversubscription or
+nonblocking test waiver was introduced.
 
 No database/index migration is required. New results carry Hub 0.2.0 and a
 versioned certification receipt. Historical results retain their original data

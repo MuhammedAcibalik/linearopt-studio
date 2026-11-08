@@ -12,7 +12,9 @@ set -euo pipefail
 ci_docker=(env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH
   docker --host=unix:///var/run/docker.sock)
 ci_cpu_limit=4
-for ci_capacity in "$(nproc)" "$("${ci_docker[@]}" info --format '{{.NCPU}}')"; do
+# GNU nproc honors OpenMP thread hints. Probe hardware affinity independently
+# from OMP_NUM_THREADS=1, which must continue to limit native solver threads.
+for ci_capacity in "$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc)" "$("${ci_docker[@]}" info --format '{{.NCPU}}')"; do
   [[ "$ci_capacity" =~ ^[1-9][0-9]*$ ]] || { echo 'Cannot verify runner CPU capacity' >&2; exit 1; }
   if (( ci_capacity < ci_cpu_limit )); then ci_cpu_limit=$ci_capacity; fi
 done
