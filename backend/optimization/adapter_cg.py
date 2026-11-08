@@ -36,49 +36,75 @@ def _price(cp, y, s_idx):
     return z / DUAL_SCALE, a
 
 
-def _cg(cp, kind, deadline, stats):
+def _cg(cp, kind, deadline, stats, seed_columns=()):
+    """Incremental restricted LP: append columns and retain the simplex basis.
+
+    Availability is deliberately relaxed here (safe for dual proposals). Exact
+    availability and demand are enforced in primal recovery and by the verifier.
+    LP convergence is never an integer proof, including on a timeout.
+    """
     import highspy
+    import numpy as np
     parts, stocks = cp["parts"], cp["stocks"]
     costs = bar_costs(cp, kind)
-    cols = set()
+    pool = set(seed_columns)
     for s_idx, s in enumerate(stocks):
         for i, p in enumerate(parts):
             if p["material"] == s["material"] and p["w"] <= s["C"] and s["avail"] != 0:
-                a = [0] * len(parts)
-                a[i] = min(p["d"], s["C"] // p["w"])
-                cols.add((s_idx, tuple(a)))
-    cols = sorted(cols)
-    if not cols:
+                for amount in {1, min(p["d"], s["C"] // p["w"])}:
+                    a = [0] * len(parts)
+                    a[i] = amount
+                    pool.add((s_idx, tuple(a)))
+    cols = sorted(pool)
+    if not cols or any(not any(c[i] for _, c in cols) for i in range(len(parts))):
         return None, None, None, cols
-    if any(not any(c[i] for _, c in cols) for i in range(len(parts))):
-        return None, None, None, cols
+    h = highspy.Highs()
+    h.setOptionValue("output_flag", False)
+    h.setOptionValue("threads", 1)
+    empty_i, empty_v = np.array([], dtype=np.int32), np.array([], dtype=np.float64)
+    for p in parts:
+        h.addRow(p["d"], highspy.kHighsInf, 0, empty_i, empty_v)
+
+    def append(column):
+        si, counts = column
+        indices = [i for i, c in enumerate(counts) if c]
+        h.addCol(costs[si], 0, highspy.kHighsInf, len(indices),
+                 np.array(indices, dtype=np.int32), np.array([counts[i] for i in indices], dtype=np.float64))
+    for col in cols:
+        append(col)
+    seen = set(cols)
     y, x, obj = None, None, None
-    for it in range(MAX_ITER):
-        if time.monotonic() > deadline:
+    for _ in range(MAX_ITER):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.001:
             break
-        h = highspy.Highs()
-        h.setOptionValue("output_flag", False)
-        h.setOptionValue("threads", 1)
-        xs = [h.addVariable(lb=0) for _ in cols]
-        for i, p in enumerate(parts):
-            h.addConstr(sum(c[i] * xs[j] for j, (_, c) in enumerate(cols) if c[i]) >= p["d"])
-        h.minimize(sum(costs[s] * xs[j] for j, (s, _) in enumerate(cols)))
+        h.setOptionValue("time_limit", float(remaining))
+        h.run()
         sol = h.getSolution()
         if h.getModelStatus() != highspy.HighsModelStatus.kOptimal or not sol.value_valid or not sol.dual_valid:
             break
-        y, x, obj = list(sol.row_dual), [h.val(v) for v in xs], h.getInfo().objective_function_value
+        y, x, obj = list(sol.row_dual), list(sol.col_value), h.getInfo().objective_function_value
         stats["lp_solves"] += 1
         added = 0
         for s_idx, s in enumerate(stocks):
+            if time.monotonic() >= deadline:
+                break
             if s["avail"] == 0 or costs[s_idx] <= 0:
                 continue
             val, col = _price(cp, y, s_idx)
-            if col and val > costs[s_idx] * (1 + 1e-9) and (s_idx, col) not in cols:
-                cols.append((s_idx, col))
+            if col and val > costs[s_idx] * (1 + 1e-9) and (s_idx, col) not in seen:
+                column = (s_idx, col)
+                seen.add(column)
+                cols.append(column)
+                append(column)
                 added += 1
         if not added:
             break
     stats["columns"] = len(cols)
+    # A deadline may occur after adding columns but before another LP solve.
+    # Zero-padding is a feasible old restricted-master primal, not a new optimum.
+    if x is not None:
+        x += [0.0] * (len(cols) - len(x))
     return y, x, obj, cols
 
 
@@ -138,7 +164,9 @@ def _restricted_ip(cp, kind, cols, time_limit):
     costs = bar_costs(cp, kind)
     h = highspy.Highs()
     h.setOptionValue("output_flag", False)
-    h.setOptionValue("time_limit", float(max(0.2, time_limit)))
+    if time_limit <= 0.01 or not cols:
+        return None
+    h.setOptionValue("time_limit", float(time_limit))
     h.setOptionValue("threads", 1)
     xs = [h.addVariable(lb=0, type=highspy.HighsVarType.kInteger) for _ in cols]
     for i, p in enumerate(parts):
@@ -162,17 +190,23 @@ def solve(cp, time_limit, incumbent=None):
     if not kinds:
         return {"status": "incompatible", "reason": "no objective with a column-generation bound"}
     stats = {"lp_solves": 0}
-    duals, lp, plan = {}, {}, None
+    duals, lp, plan = {}, {}, incumbent
+    pool = [(s, a) for s, a, _ in (incumbent or [])]
     for n, kind in enumerate(kinds):
-        deadline = t0 + time_limit * (n + 1) / (2 * len(kinds))
-        y, x, obj, cols = _cg(cp, kind, deadline, stats)
+        deadline = t0 + time_limit * .95 * (n + .65) / len(kinds)
+        y, x, obj, cols = _cg(cp, kind, deadline, stats, pool)
         if y is None:
             break
         duals[kind], lp[kind] = y, obj
+        pool = cols
         if n == 0:
-            cands = [c for c in (_round(cp, cols, x), _restricted_ip(cp, kind, cols, time_limit * 0.45)) if c]
+            # Full canonical lexicographic comparison, including lower levels.
+            from .canonical import objective_key
+            from .physical import objective_values
+            cands = [c for c in (plan, _round(cp, cols, x),
+                _restricted_ip(cp, kind, cols, t0 + time_limit * .95 * (n + 1) / len(kinds) - time.monotonic())) if c]
             if cands:
-                plan = min(cands, key=lambda c: sum(bar_costs(cp, kind)[s] * r for s, _, r in c))
+                plan = min(cands, key=lambda c: objective_key(cp["objectives"], objective_values(cp, c)))
     return {"status": "feasible" if plan else "unknown", "plan": plan, "levels_proven": 0, "duals": duals,
             "lp_bound": lp, "first_feasible_s": time.monotonic() - t0 if plan else None,
             "duration_s": round(time.monotonic() - t0, 4), "model": {"rows": len(cp["parts"]), **stats}}

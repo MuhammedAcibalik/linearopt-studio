@@ -7,16 +7,91 @@ The duals may come from an untrusted LP (HiGHS); validity depends only on this e
 If the knapsack search hits its node limit, z_s is replaced by its fractional upper bound (still valid).
 """
 from fractions import Fraction
-from math import ceil, floor, isfinite
+from math import ceil, floor, isfinite, gcd
+from array import array
+from collections import deque
+from functools import reduce
 
 DUAL_SCALE = 10**6
 NODE_LIMIT = 200_000
+DP_WORK = 500_000
 
 
-def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT):
+def _dynamic_knapsack(profits, weights, bounds, cap, items):
+    """Exact bounded-knapsack DP on the weight gcd lattice, O(types * capacity).
+
+    Each residue class uses a monotone deque over the previous item layer.
+    Separate choice layers make traceback immune to overwritten DP cells. Work
+    and storage gates apply BEFORE allocation; big capacities use bounded B&B.
+    """
+    unit = reduce(gcd, (weights[i] for i in items))
+    capacity = cap // unit
+    first = items[0]
+    if all(profits[i] * weights[first] == profits[first] * weights[i] for i in items):
+        groups = sum(min(bounds[i], cap // weights[i]).bit_length() for i in items)
+        if capacity > 200000 or capacity * groups > 32_000_000:
+            return None
+        # Weight-proportional profits reduce to bounded subset sum. Bitset
+        # shifts enumerate reachable weights exactly; binary groups preserve
+        # every quantity 0..bound and traceback uses immutable prior layers.
+        bits, layers = 1, []
+        mask = (1 << (capacity + 1)) - 1
+        for i in items:
+            left, group = min(bounds[i], cap // weights[i]), 1
+            while left:
+                q = min(group, left)
+                w = q * (weights[i] // unit)
+                layers.append((i, q, w, bits))
+                bits = (bits | (bits << w)) & mask
+                left -= q
+                group *= 2
+        target = bits.bit_length() - 1
+        value = target * unit * profits[first] // weights[first]
+        vector = [0] * len(profits)
+        for i, q, w, previous in reversed(layers):
+            if not ((previous >> target) & 1):
+                vector[i] += q
+                target -= w
+        return value, True, tuple(vector)
+    if capacity > 20000 or capacity * len(items) > DP_WORK:
+        return None
+    dp = [0] * (capacity + 1)  # at-most capacity; unused space is allowed
+    layers = []
+    for i in items:
+        w, p = weights[i] // unit, profits[i]
+        b = min(bounds[i], capacity // w)
+        nxt = [0] * (capacity + 1)
+        choices = array("I", [0]) * (capacity + 1)
+        for residue in range(min(w, capacity + 1)):
+            window = deque()
+            for q, c in enumerate(range(residue, capacity + 1, w)):
+                value = dp[c] - q * p
+                while window and window[-1][1] <= value:
+                    window.pop()
+                window.append((q, value))
+                while window[0][0] < q - b:
+                    window.popleft()
+                old_q, base = window[0]
+                nxt[c] = base + q * p
+                choices[c] = q - old_q
+        layers.append((i, w, choices))
+        dp = nxt
+    vector, c = [0] * len(profits), capacity
+    for i, w, choices in reversed(layers):
+        vector[i] = choices[c]
+        c -= vector[i] * w
+    return dp[capacity], True, tuple(vector)
+
+
+def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT, dynamic=True):
     """Exact (or safely over-estimated) max of bounded integer knapsack. Returns (value_ub, exact)."""
     items = sorted([i for i in range(len(profits)) if profits[i] > 0 and bounds[i] > 0 and weights[i] <= cap],
                    key=lambda i: Fraction(profits[i], weights[i]), reverse=True)
+    use_dp = dynamic and bool(items) and node_limit >= 4096 and cap // reduce(gcd, (weights[i] for i in items)) <= min(20000, DP_WORK // len(items))
+    if dynamic and items and node_limit >= 4096 and all(profits[i] * weights[items[0]] == profits[items[0]] * weights[i] for i in items):
+        result = _dynamic_knapsack(profits, weights, bounds, cap, items)
+        if result is not None:
+            return result
 
     def frac_ub(k, c):
         v = Fraction(0)
@@ -33,7 +108,9 @@ def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT):
     while stack:
         k, c, val, chosen, quantity = stack.pop()
         nodes += 1
-        if nodes > node_limit:
+        if nodes > (min(512, node_limit) if use_dp else node_limit):
+            if use_dp:
+                return _dynamic_knapsack(profits, weights, bounds, cap, items)
             return max(best, floor(frac_ub(0, cap))), False, _vec(items, best_vec, len(profits))
         if val > best:
             best, best_vec = val, chosen
@@ -60,7 +137,7 @@ def bar_costs(cp, kind):
     return [1 if kind == "stock_count" else s["L"] if kind == "total_stock_length" else s["cost"] for s in cp["stocks"]]
 
 
-def certify(cp, kind, profits, node_limit=NODE_LIMIT):
+def certify(cp, kind, profits, node_limit=NODE_LIMIT, dynamic=True):
     """Valid integer lower bound on objective `kind` (stock_count | total_stock_length | material_cost) or None."""
     parts, stocks = cp["parts"], cp["stocks"]
     if kind not in ("stock_count", "total_stock_length", "material_cost") or not isinstance(profits, (list, tuple)) or \
@@ -75,7 +152,7 @@ def certify(cp, kind, profits, node_limit=NODE_LIMIT):
         if s["avail"] == 0:
             continue
         pr = [profits[i] if parts[i]["material"] == s["material"] else 0 for i in range(len(parts))]
-        z, _, _ = knapsack_upper(pr, [p["w"] for p in parts], [p["d"] for p in parts], s["C"], node_limit=node_limit)
+        z, _, _ = knapsack_upper(pr, [p["w"] for p in parts], [p["d"] for p in parts], s["C"], node_limit=node_limit, dynamic=dynamic)
         if z == 0:
             continue
         if costs[s_idx] <= 0:

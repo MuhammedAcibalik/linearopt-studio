@@ -8,13 +8,14 @@ Larger problems can use exact relaxation/Farley certificates; solver statuses
 alone are never certificates. All work/storage is bounded and may fail unproven.
 """
 from fractions import Fraction
+from collections import OrderedDict
 from hashlib import sha256
 from itertools import product
 import json
 from math import ceil
 import time
 
-VERSION = "lo-certifier/1.0"
+VERSION = "lo-certifier/1.1"
 OBJECTIVES = ("stock_count", "material_cost", "total_stock_length", "scrap_length", "distinct_patterns", "reusable_remnant")
 MAX_PARTS = 6
 MAX_PIECES = 12
@@ -22,6 +23,8 @@ MAX_PATTERNS = 512
 MAX_STATES = 5000
 MAX_CERT_BYTES = 1024 * 1024
 PRICING_NODES = 4096
+_checked_farley = OrderedDict()
+CHECKED_BOUND_CACHE = 32
 
 
 class Uncertified(Exception):
@@ -82,6 +85,45 @@ def necessary_infeasibility(cp):
 
 
 def relaxation_bounds(cp):
+    """Independently derived unconditional lower bounds in normalized minimization units."""
+    out = {o: 0 for o in OBJECTIVES}
+    maxp = cp["constraints"].get("max_pieces_per_pattern")
+    for material in {p["material"] for p in cp["parts"]}:
+        parts = [p for p in cp["parts"] if p["material"] == material]
+        stocks = [s for s in cp["stocks"] if s["material"] == material and s["avail"] != 0]
+        if not stocks:
+            raise Uncertified("no_stock_for_relaxation")
+        weight = sum(p["w"] * p["d"] for p in parts)
+        number = sum(p["d"] for p in parts)
+        capacity = max(s["C"] for s in stocks)
+        bars = max(ceil(Fraction(weight, capacity)), ceil(Fraction(number, maxp)) if maxp else 0)
+        for k in range(1, 9):
+            bars = max(bars, ceil(Fraction(sum(p["d"] for p in parts if p["w"] * (k + 1) > capacity), k)))
+        out["stock_count"] += bars
+        for objective, field in (("material_cost", "cost"), ("total_stock_length", "L")):
+            # Continuous purchase relaxation, now respecting finite availability.
+            # Each fractional bar supplies C padded units at its exact price.
+            remaining, value = weight, Fraction(0)
+            for s in sorted(stocks, key=lambda s: Fraction(s[field], s["C"])):
+                take = remaining if s["avail"] is None else min(remaining, s["C"] * s["avail"])
+                value += Fraction(take * s[field], s["C"])
+                remaining -= take
+                if not remaining:
+                    break
+            if remaining:
+                raise Uncertified("no_capacity_for_relaxation")
+            out[objective] += ceil(value)
+        out["distinct_patterns"] += 1
+        # Every nonempty bar consumes at least one demanded piece. Ignoring cuts
+        # and availability gives an upper bound on possible reusable material.
+        out["reusable_remnant"] -= number * max(s["L"] for s in stocks) - sum(p["l"] * p["d"] for p in parts)
+    if cp["rules"]["rmin"] == 0:
+        out["scrap_length"] = max(0, out["total_stock_length"] - sum(p["l"] * p["d"] for p in cp["parts"]))
+        out["reusable_remnant"] = 0
+    return {o: out[o] for o in cp["objectives"]}
+
+
+def _legacy_relaxation_bounds(cp):
     """Independently derived unconditional lower bounds in normalized minimization units."""
     out = {o: 0 for o in OBJECTIVES}
     maxp = cp["constraints"].get("max_pieces_per_pattern")
@@ -201,14 +243,30 @@ def check_certificate(cp, certificate, deadline=None):
         if kind == "necessary/v1":
             _require(certificate == necessary_infeasibility(cp) and certificate is not None)
             return None
-        if kind == "relaxation/v1":
+        if kind in ("relaxation/v1", "relaxation/v2"):
             _require(isinstance(certificate["bounds"], dict) and all(integer(v) for v in certificate["bounds"].values()))
-            _require(certificate["bounds"] == relaxation_bounds(cp))
+            _require(certificate["bounds"] == (_legacy_relaxation_bounds(cp) if kind == "relaxation/v1" else relaxation_bounds(cp)))
             return certificate["bounds"]
-        if kind == "farley/v1":
+        if kind in ("farley/v1", "farley/v2"):
             from . import bounds
-            value = bounds.certify(cp, certificate["objective"], certificate["profits"], node_limit=PRICING_NODES)
+            profits, objective = certificate["profits"], certificate["objective"]
+            _require(objective in ("stock_count", "material_cost", "total_stock_length"))
+            _require(isinstance(profits, (list, tuple)) and len(profits) == len(cp["parts"]))
+            _require(all(integer(p) and p >= 0 and p.bit_length() <= 1024 for p in profits))
+            # Cache only a previously INDEPENDENTLY checked exact computation,
+            # never a solver proposal or mutable certificate. Snapshot validation
+            # above binds every demand/rule/availability/price to this hash. V1/V2
+            # are separate keys, and strict ints prevent bool/float key aliases.
+            cache_key = (cp["hash"], kind, objective, tuple(profits))
+            if cache_key in _checked_farley:
+                value = _checked_farley[cache_key]
+                _checked_farley.move_to_end(cache_key)
+            else:
+                value = bounds.certify(cp, objective, profits, node_limit=PRICING_NODES, dynamic=kind != "farley/v1")
             _require(value is not None and integer(certificate["value"]) and value == certificate["value"])
+            _checked_farley[cache_key] = value
+            if len(_checked_farley) > CHECKED_BOUND_CACHE:
+                _checked_farley.popitem(last=False)
             return value
         _require(kind == "bellman/v1" and certificate["objectives"] == cp["objectives"])
         _require(len(cp["parts"]) <= MAX_PARTS and sum(p["d"] for p in cp["parts"]) <= MAX_PIECES)
@@ -258,7 +316,7 @@ def initial_proof(cp):
     if necessary:
         check_certificate(cp, necessary)
         return {"version": VERSION, "guarantee": "independent_infeasibility", "certificates": [necessary], "levels_proven": 0}
-    certificate = {"format": "relaxation/v1", "canonical_hash": cp["hash"], "bounds": relaxation_bounds(cp)}
+    certificate = {"format": "relaxation/v2", "canonical_hash": cp["hash"], "bounds": relaxation_bounds(cp)}
     check_certificate(cp, certificate)
     return {"version": VERSION, "guarantee": "unproven", "certificates": [certificate], "levels_proven": 0}
 
@@ -275,10 +333,10 @@ def evaluate_certificates(cp, certificates, key=None):
             impossible = True
         elif kind == "bellman/v1":
             vectors.append(tuple(value))
-        elif kind == "relaxation/v1":
+        elif kind in ("relaxation/v1", "relaxation/v2"):
             for o, v in value.items():
                 lower[o] = max(lower.get(o, v), v)
-        elif kind == "farley/v1":
+        elif kind in ("farley/v1", "farley/v2"):
             o = certificate["objective"]
             lower[o] = max(lower.get(o, value), value)
             if o == "total_stock_length" and cp["rules"]["rmin"] == 0:
@@ -310,11 +368,14 @@ def certify(cp, key=None, duals=None, enumerate_small=True):
     if proof["guarantee"] != "independent_infeasibility":
         from . import bounds
         # Profit vectors are untrusted. The claimed LP objective is never used.
-        proposals = {"stock_count": [p["w"] for p in cp["parts"]], "total_stock_length": [p["w"] for p in cp["parts"]]}
+        needed = set(cp["objectives"]) & {"stock_count", "material_cost", "total_stock_length"}
+        if "scrap_length" in cp["objectives"] and cp["rules"]["rmin"] == 0:
+            needed.add("total_stock_length")
+        proposals = {o: [p["w"] for p in cp["parts"]] for o in sorted(needed)}
         for o, profits in proposals.items():
             value = bounds.certify(cp, o, profits, node_limit=PRICING_NODES)
             if value is not None:
-                certificates.append({"format": "farley/v1", "canonical_hash": cp["hash"], "objective": o, "profits": profits, "value": value})
+                certificates.append({"format": "farley/v2", "canonical_hash": cp["hash"], "objective": o, "profits": profits, "value": value})
         for ys in list((duals or {}).values())[:4]:
             if not isinstance(ys, dict):
                 rejected.append("invalid_dual_mapping")
@@ -325,7 +386,7 @@ def certify(cp, key=None, duals=None, enumerate_small=True):
                     value = bounds.certify(cp, o, profits, node_limit=PRICING_NODES)
                     if value is None:
                         raise ValueError()
-                    certificates.append({"format": "farley/v1", "canonical_hash": cp["hash"], "objective": o, "profits": profits, "value": value})
+                    certificates.append({"format": "farley/v2", "canonical_hash": cp["hash"], "objective": o, "profits": profits, "value": value})
                 except (ValueError, TypeError, OverflowError):
                     rejected.append("invalid_or_vacuous_dual")
         if enumerate_small:

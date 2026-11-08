@@ -7,6 +7,11 @@ on:
     branches: [main, dev/phase-1-1-hardening]
   workflow_dispatch:
     inputs:
+      performance:
+        description: Run the separate three-repeat synthetic performance lane after mandatory correctness gates
+        required: false
+        default: false
+        type: boolean
       evidence_run_id:
         description: Optional prior verification run whose runner/test failures should be summarized
         required: false
@@ -32,6 +37,7 @@ jobs:
       run:
         shell: bash
     env:
+      RUN_PERF_BENCHMARK: ${{ inputs.performance && '1' || '0' }}
       MONGO_IMAGE: mongo@sha256:b9924c330a8bbc5800fe9c69f04a84e221eca7b28fd049a0354147d9908fa142
       PYTHON_IMAGE: python@sha256:18d373e126e39c29c6d38e71e2f19ca66636568318fc95c7849c462b7f9d3d64
       MONGODB_CONTAINER: linearopt-ci-mongodb
@@ -143,7 +149,7 @@ jobs:
               print("::notice title=Backend bootstrap failure context::" + json.dumps(detail).replace("%", "%25"))
               raise SystemExit("Backend JUnit evidence missing; inspect the failed prerequisite/test step")
           cases = list(ElementTree.parse(path).getroot().iter("testcase"))
-          required = ("test_authorization", "test_data_integrity", "test_optimization", "test_worker_reliability", "test_mathematical_oracle", "test_proof_adversarial")
+          required = ("test_authorization", "test_data_integrity", "test_optimization", "test_worker_reliability", "test_mathematical_oracle", "test_proof_adversarial", "test_performance_algorithms")
           if not cases or not all(any(module in c.get("classname", "") for c in cases) for module in required):
               raise SystemExit("Required backend suites are missing from JUnit evidence")
           counts = {"passed": 0, "skipped": 0, "failed": 0, "errors": 0}
@@ -202,6 +208,7 @@ jobs:
             ${{ runner.temp }}/backend-execution.log
             ${{ runner.temp }}/worker-measurements.json
             ${{ runner.temp }}/math-oracle.json
+            ${{ runner.temp }}/industrial-performance.json
             ${{ runner.temp }}/backend-environment.txt
             ${{ runner.temp }}/backend-mongodb-validation.txt
             ${{ runner.temp }}/backend-mongodb-state.json

@@ -9,11 +9,12 @@ import time
 from collections import Counter
 from fractions import Fraction
 from math import ceil
+from functools import lru_cache
 
 from . import physical
 from .canonical import objective_key
 
-ENGINE_VERSION = "lo-exact/0.1.0"
+ENGINE_VERSION = "lo-exact/0.2.0"
 SUPPORTED_OBJECTIVES = {"stock_count", "material_cost", "total_stock_length", "scrap_length", "distinct_patterns"}
 SUPPORTED_CONSTRAINTS = {"max_pieces_per_pattern"}
 ADDITIVE = {"stock_count", "material_cost", "total_stock_length", "scrap_length"}
@@ -112,7 +113,7 @@ def _lower_bounds(cp, R, objectives):
     return out
 
 
-def _patterns_with(cp, first, R, avail):
+def _patterns_with(cp, first, R, avail, deadline=None):
     """Lazily yields every feasible bar pattern containing `first` (greedy-fullest first), bounded by demand."""
     parts, stocks = cp["parts"], cp["stocks"]
     maxp = _maxp(cp)
@@ -126,6 +127,8 @@ def _patterns_with(cp, first, R, avail):
         counts = [0] * len(parts)
 
         def rec(j, cap, n):
+            if deadline is not None and time.monotonic() >= deadline:
+                raise _Timeout()
             if j == len(comp):
                 yield s_idx, tuple(counts)
                 return
@@ -172,15 +175,49 @@ def solve(cp, time_limit, incumbent=None):
     memo = {}
     limited = [i for i, s in enumerate(stocks) if s["avail"] is not None]
 
+    # Immutable material structure and rational ratios are compiled once. The
+    # cache is local and bounded; residual demand and availability stay exact.
+    materials = []
+    for material in sorted({p["material"] for p in parts}):
+        ids = tuple(i for i, p in enumerate(parts) if p["material"] == material)
+        ss = tuple(j for j, s in enumerate(stocks) if s["material"] == material and s["avail"] != 0)
+        cap = max((stocks[j]["C"] for j in ss), default=1)
+        ratios = {o: min((Fraction(stocks[j]["cost" if o == "material_cost" else "L"], stocks[j]["C"]) for j in ss), default=Fraction(0))
+                  for o in additive if o in ("material_cost", "total_stock_length")}
+        # If w_i > C/(k+1), a bar contains at most k such pieces. Taking the
+        # maximum of these cardinality bounds and the volume bound is safe.
+        groups = [(k, tuple(i for i in ids if parts[i]["w"] * (k + 1) > cap)) for k in range(1, 9)]
+        materials.append((ids, ss, cap, ratios, groups))
+
+    @lru_cache(maxsize=8192)
+    def remaining_bound(R):
+        result = {o: 0 for o in additive}
+        for ids, _, cap, ratios, groups in materials:
+            weight = sum(parts[i]["w"] * R[i] for i in ids)
+            if "stock_count" in result:
+                n = (weight + cap - 1) // cap
+                for k, group in groups:
+                    n = max(n, (sum(R[i] for i in group) + k - 1) // k)
+                maxp = cp["constraints"].get("max_pieces_per_pattern")
+                if maxp:
+                    n = max(n, (sum(R[i] for i in ids) + maxp - 1) // maxp)
+                result["stock_count"] += n
+            for o, ratio in ratios.items():
+                result[o] += (weight * ratio.numerator + ratio.denominator - 1) // ratio.denominator
+        return tuple(result[o] for o in additive)
+
+    @lru_cache(maxsize=4096)
+    def coefficients(s_idx, counts):
+        values = physical.additive_coeffs(cp, s_idx, counts)
+        return tuple(values[o] for o in additive)
+
     def bound_key(acc, R, distinct):
-        lb = _lower_bounds(cp, R, additive)
-        if lb is None:
-            return None
+        lb = dict(zip(additive, remaining_bound(tuple(R))))
         return tuple(distinct if o == "distinct_patterns" else acc[o] + lb[o] for o in objectives)
 
     def dfs(R, avail, acc, used):
         stats["nodes"] += 1
-        if stats["nodes"] % 512 == 0 and time.monotonic() > deadline:
+        if stats["nodes"] % 64 == 0 and time.monotonic() > deadline:
             raise _Timeout()
         if not any(R):
             vals = dict(acc)
@@ -190,6 +227,11 @@ def solve(cp, time_limit, incumbent=None):
                 best["plan"] = [(s, c, r) for (s, c), r in used.items()]
                 best["key"] = key
             return
+        # Remaining finite stock capacity is a necessary condition, never a
+        # packing sufficiency claim. Infinite stock leaves the test vacuous.
+        for ids, ss, _, _, _ in materials:
+            if all(avail[j] is not None for j in ss) and sum(parts[i]["w"] * R[i] for i in ids) > sum(stocks[j]["C"] * avail[j] for j in ss):
+                return
         bk = bound_key(acc, R, len(used))
         if bk is None or (best["key"] is not None and bk >= best["key"]):
             return
@@ -202,8 +244,8 @@ def solve(cp, time_limit, incumbent=None):
             if len(memo) < MEMO_LIMIT:
                 memo[state] = accv
         first = max((i for i in range(len(parts)) if R[i] > 0), key=lambda i: parts[i]["l"])
-        for s_idx, counts in _patterns_with(cp, first, list(R), list(avail)):
-            coef = physical.additive_coeffs(cp, s_idx, counts)
+        for s_idx, counts in _patterns_with(cp, first, list(R), list(avail), deadline):
+            coef = dict(zip(additive, coefficients(s_idx, counts)))
             for i, c in enumerate(counts):
                 R[i] -= c
             if avail[s_idx] is not None:

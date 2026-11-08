@@ -32,9 +32,9 @@ def solve(cp, time_limit, incumbent=None):
     if top >= 2**52:
         return {"status": "incompatible", "reason": "total objective magnitude exceeds safe double-precision range"}
     try:
-        pats = enumerate_patterns(cp, PATTERN_LIMIT)
+        pats = enumerate_patterns(cp, PATTERN_LIMIT, t0 + max(0, time_limit) * .25)
     except PatternLimit:
-        return {"status": "incompatible", "reason": f"more than {PATTERN_LIMIT} feasible patterns"}
+        return {"status": "incompatible", "reason": f"complete pattern set unavailable within {PATTERN_LIMIT} patterns / enumeration budget"}
     parts, stocks = cp["parts"], cp["stocks"]
     h = highspy.Highs()
     h.setOptionValue("output_flag", False)

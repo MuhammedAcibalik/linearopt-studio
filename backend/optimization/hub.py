@@ -8,13 +8,13 @@ import queue
 import resource
 import time
 
-from . import certification, exact_engine, physical, verifier
+from . import certification, exact_engine, physical, verifier, primal
 from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
 
-HUB_VERSION = "lo-solver-hub/0.2.0"
+HUB_VERSION = "lo-solver-hub/0.3.0"
 SOLVER_MEMORY_MB = {"exact": 768, "highs": 1024, "ortools": 1536, "cg": 1024}  # virtual-memory caps per solver process
-MAX_PARALLEL_SOLVERS = 3
+MAX_PARALLEL_SOLVERS = 4
 SOLVERS = {
     "exact": {"name": "LinearOpt Exact Engine", "module": "optimization.exact_engine",
               "objectives": exact_engine.SUPPORTED_OBJECTIVES, "constraints": {"max_pieces_per_pattern"}},
@@ -115,6 +115,7 @@ def inspect_evidence(cp, solver, payload):
     att.update({"outcome": status, "solver_reported_status": status,
         **{k: payload.get(k) for k in ("version", "lower_bound", "basis", "reason", "model", "nodes", "peak_rss_mb", "cpu_s", "lp_bound", "first_feasible_s")},
         "memory_cap_mb": SOLVER_MEMORY_MB[solver]})
+    att["solver_runtime_s"] = payload.get("duration_s")
     claimed = payload.get("levels_proven", 0)
     att["solver_reported_levels"] = claimed if type(claimed) is int and 0 <= claimed <= len(cp["objectives"]) else None
     att["levels_proven"] = 0  # independently certified levels belong to the Hub, never the adapter
@@ -138,7 +139,7 @@ def _complete(cp, res, started, status, best=None, proof=None):
     if proof:
         res["certification"] = proof
         for record in proof.get("level_records", []):
-            record["proven_by_s"] = res["timings"]["total_s"]
+            record["proven_by_s"] = res["timings"].get("prefix_proven_by_s", {}).get(str(proof["level_records"].index(record)), res["timings"]["total_s"])
         res["proof_basis"] = proof.get("method") or proof.get("guarantee")
     else:
         res["proof_basis"] = None
@@ -154,11 +155,13 @@ def _complete(cp, res, started, status, best=None, proof=None):
             if lower is not None:
                 res["bounds"] = {"objective": cp["objectives"][0], "upper": upper, "lower": lower,
                     "normalization": "minimization_key", "gap": 0.0 if upper == lower else round((upper - lower) / abs(upper), 6) if upper else None}
+    verify_started = time.monotonic()
     certification.verify_result(cp, res)
+    res["timings"]["final_verification_s"] = round(time.monotonic() - verify_started, 4)
     res["timings"]["total_s"] = round(time.monotonic() - started, 4)
     if proof:
         for record in proof.get("level_records", []):
-            record["proven_by_s"] = res["timings"]["total_s"]
+            record["proven_by_s"] = res["timings"].get("prefix_proven_by_s", {}).get(str(proof["level_records"].index(record)), res["timings"]["total_s"])
     return res
 
 
@@ -171,7 +174,9 @@ def finalize(cp, candidates, res=None, duals=None, started=None):
         n = candidate.get("reported_levels", 0)
         if n and best and candidate["key"][:n] != best["key"][:n]:
             res["diagnostics"].append(candidate["solver"] + ": solver proof claim contradicted by a verified candidate")
+    proof_started = time.monotonic()
     proof = certification.certify(cp, best["key"] if best else None, duals)
+    res.setdefault("timings", {})["certification_s"] = round(time.monotonic() - proof_started, 4)
     if not best:
         failed = bool(res["attempts"]) and all(a["outcome"] in ("crashed", "error", "timeout") for a in res["attempts"])
         return _complete(cp, res, started, "PROVEN_INFEASIBLE" if proof["infeasible"] else "FAILED" if failed else "UNKNOWN", proof=proof)
@@ -210,11 +215,13 @@ def select(cp, mode, requested):
     if mode == "adaptive":
         pieces = sum(p["d"] for p in cp["parts"])
         try:
-            n_pat = len(enumerate_patterns(cp, 20000))
+            n_pat = len(enumerate_patterns(cp, 20000, deadline=time.monotonic() + .05))
         except PatternLimit:
             n_pat = None
         chosen = ["exact", "cg"] + (["highs"] if n_pat is not None else []) + (["ortools"] if pieces <= 600 else [])
         chosen = [c for c in chosen if c in compat]
+        if not chosen and "highs" in compat:
+            chosen = ["highs"]
         rationale += f"; patterns={n_pat if n_pat is not None else '>20000'}, pieces={pieces} -> {chosen}"
     else:
         chosen = [c for c in compat if not requested or c in requested]
@@ -240,6 +247,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
            "fallback_activated": False, "timings": {}}
 
     initial = certification.initial_proof(cp)
+    res["timings"]["first_independent_bound_s"] = round(time.monotonic() - t0, 4)
     if initial["guarantee"] == "independent_infeasibility":
         return _complete(cp, res, t0, "PROVEN_INFEASIBLE", proof=initial)
     if not cp["parts"]:
@@ -262,31 +270,50 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             candidates.append({"solver": "constructive", "plan": inc, "published": pub, "report": rep, "key": key,
                                "levels": 0})
             res["timings"]["first_feasible_s"] = round(time.monotonic() - t0, 4)
+            res["timings"]["best_incumbent_s"] = res["timings"]["first_feasible_s"]
             on_event({"stage": "INCUMBENT", "message": "Verified constructive incumbent", "objective": list(key)})
         else:
             inc = None
+    improved = primal.improve(cp, inc, min(t0 + time_limit * .1, time.monotonic() + 1.0))
+    if improved is not None and improved != inc:
+        pub, rep, key = _evaluate(cp, improved)
+        if key is not None and (not candidates or key < min(c["key"] for c in candidates)):
+            inc = improved
+            candidates.append({"solver": "constructive", "plan": inc, "published": pub, "report": rep, "key": key})
+            res["timings"]["best_incumbent_s"] = round(time.monotonic() - t0, 4)
+            on_event({"stage": "INCUMBENT", "message": "Verified deterministic local improvement", "objective": list(key)})
+    res["timings"]["heuristics_s"] = round(time.monotonic() - t0 - res["timings"]["presolve_s"], 4)
+    select_started = time.monotonic()
     chosen, incompatible, rationale = select(cp, mode, requested or [])
+    res["timings"]["selection_s"] = round(time.monotonic() - select_started, 4)
     res["strategy"] = {"selected": chosen, "incompatible": incompatible, "rationale": rationale,
                        "unavailable": [{"solver": k, "reason": r} for k, r in UNAVAILABLE.items()]}
     budget = min(time_limit, 10) if mode == "fast" else time_limit
     budget = max(0.5, budget - (time.monotonic() - t0))
     ctx = mp.get_context("spawn")
     q = ctx.Queue(maxsize=max(1, len(chosen)))
+    from worker_resources import capacity
+    parallel = min(MAX_PARALLEL_SOLVERS, max(1, capacity().cpu_units // 1000))
+    res["strategy"]["parallel_limit"] = parallel
     procs, started = {}, {}
-    for key in chosen:
+    waiting = list(chosen)
+    # All waves share one deadline, rather than granting each a fresh job budget.
+    solver_deadline = time.monotonic() + budget
+    hard_deadline = solver_deadline + 8
+
+    def launch(key):
         inj = inject.get(key) if inject.get(key) in INJECTIONS else None
-        p = ctx.Process(target=_child, args=(key, cp, budget, inc, inj, q, None, os.getpid()), daemon=True)
+        p = ctx.Process(target=_child, args=(key, cp, max(.01, solver_deadline - time.monotonic()), inc, inj, q, None, os.getpid()), daemon=True)
         p.start()
         procs[key], started[key] = p, time.monotonic()
         on_event({"stage": "RUNNING", "solver": key, "message": f"{SOLVERS[key]['name']} started"})
-    pending = set(procs)
-    hard_deadline = time.monotonic() + budget + 8
+    pending = set(chosen)
     cancelled = False
     full_proof = False
     duals = {}
 
     def record(key, outcome, payload):
-        nonlocal full_proof
+        nonlocal full_proof, inc
         if outcome != "ok":
             att = {"solver": key, "name": SOLVERS[key]["name"], "outcome": outcome, "error": payload}
         else:
@@ -295,49 +322,71 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                 duals[key] = ys
             if candidate:
                 candidates.append(candidate)
+                if inc is None or candidate["key"] < objective_key(objs, physical.objective_values(cp, inc)):
+                    inc = candidate["plan"]  # independently verified; only later waves inherit it
+                    res["timings"]["best_incumbent_s"] = round(time.monotonic() - t0, 4)
                 if "first_feasible_s" not in res["timings"]:
                     res["timings"]["first_feasible_s"] = round(time.monotonic() - t0, 4)
                 # Cheap checked relaxations can stop the race. A raw proof flag,
                 # solver lower bound or unverifiable OPTIMAL can never do so.
                 checked = certification.evaluate_certificates(cp, initial["certificates"], candidate["key"])
+                for i in range(checked["levels_proven"]):
+                    res["timings"].setdefault("prefix_proven_by_s", {}).setdefault(str(i), round(time.monotonic() - t0, 4))
                 full_proof = checked["levels_proven"] == len(objs)
-        att.update(duration_s=round(time.monotonic() - started[key], 3), injected=inject.get(key))
+        att.update(duration_s=round(time.monotonic() - started.get(key, time.monotonic()), 3), injected=inject.get(key))
         res["attempts"].append(att)
         on_event({"stage": "ATTEMPT", "solver": key, "message": f"{att['name']}: {att['outcome']}"})
 
-    while pending:
-        if is_cancelled():
-            cancelled = True
-            break
-        try:
-            key, outcome, payload = q.get(timeout=0.25)
-            if key in pending:
-                pending.discard(key)
-                record(key, outcome, payload)
-        except queue.Empty:
-            pass
-        for key in list(pending):
-            p = procs[key]
-            if not p.is_alive() and p.exitcode not in (0, None):
-                pending.discard(key)
-                record(key, "crashed", f"process exited with code {p.exitcode}")
-        if full_proof and pending:
-            for key in list(pending):
-                pending.discard(key)
-                record(key, "stopped", "terminated: another solver established a verified full proof")
-        if time.monotonic() > hard_deadline:
-            for key in list(pending):
-                pending.discard(key)
-                record(key, "timeout", "exceeded hard deadline; process terminated")
-    for p in procs.values():
-        if p.is_alive():
-            p.terminate()
-            p.join(1)
+    wait_started = time.monotonic()
+    try:
+        while pending:
+            # Reap completed processes before using their slot. A queued solver never
+            # overlaps a still-live predecessor, including queue feeder shutdown.
+            for key in procs.keys() - pending:
+                procs[key].join(timeout=0)
+            while waiting and sum(p.is_alive() for p in procs.values()) < parallel:
+                key = waiting.pop(0)
+                if time.monotonic() >= solver_deadline:
+                    pending.discard(key)
+                    record(key, "timeout", "shared solver budget exhausted before launch")
+                else:
+                    launch(key)
+            if is_cancelled():
+                cancelled = True
+                break
+            try:
+                key, outcome, payload = q.get(timeout=0.25)
+                if key in pending:
+                    pending.discard(key)
+                    record(key, outcome, payload)
+            except queue.Empty:
+                pass
+            for key in list(pending & procs.keys()):
+                p = procs[key]
+                if not p.is_alive() and p.exitcode not in (0, None):
+                    pending.discard(key)
+                    record(key, "crashed", f"process exited with code {p.exitcode}")
+            if full_proof and pending:
+                for key in list(pending):
+                    pending.discard(key)
+                    record(key, "stopped", "terminated: another solver established a verified full proof")
+            if time.monotonic() > hard_deadline:
+                for key in list(pending):
+                    pending.discard(key)
+                    record(key, "timeout", "exceeded hard deadline; process terminated")
+    finally:
+        res["timings"]["solver_wait_s"] = round(time.monotonic() - wait_started, 4)
+        cleanup_started = time.monotonic()
+        for p in procs.values():
             if p.is_alive():
-                p.kill()
-        p.join(timeout=1)
-    q.close()
-    q.cancel_join_thread()
+                p.terminate()
+                p.join(1)
+                if p.is_alive():
+                    p.kill()
+            p.join(timeout=1)
+        q.close()
+        q.cancel_join_thread()
+        res["timings"]["solver_cleanup_s"] = round(time.monotonic() - cleanup_started, 4)
     if cancelled:
         res["diagnostics"].append("Cancelled by user")
         return _complete(cp, res, t0, "CANCELLED")

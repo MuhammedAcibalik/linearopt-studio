@@ -85,7 +85,7 @@ def proof_receipt(doc):
     the offline checker validates the actual certificate against its snapshot.
     """
     c = doc.get("certification") or {}
-    if not isinstance(c, dict) or c.get("version") != "lo-certifier/1.0" or not isinstance(c.get("certificates"), list) or not c["certificates"]:
+    if not isinstance(c, dict) or c.get("version") not in ("lo-certifier/1.0", "lo-certifier/1.1") or not isinstance(c.get("certificates"), list) or not c["certificates"]:
         return False
     n, levels, guarantee = len(doc.get("objectives", [])), c.get("levels_proven"), c.get("guarantee")
     if type(levels) is not int or not 0 <= levels <= n:

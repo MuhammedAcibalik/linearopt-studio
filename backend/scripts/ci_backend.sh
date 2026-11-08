@@ -32,7 +32,7 @@ fi
   --network "container:$MONGODB_CONTAINER" \
   --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" --volume "$RUNNER_TEMP:$RUNNER_TEMP:rw" \
   --workdir "$GITHUB_WORKSPACE/backend" \
-  --env RUNNER_TEMP --env PYTHONDONTWRITEBYTECODE=1 \
+  --env RUNNER_TEMP --env RUN_PERF_BENCHMARK --env PYTHONDONTWRITEBYTECODE=1 \
   --env AUTHZ_TEST_MONGO_URL=mongodb://127.0.0.1:27018 --env MONGO_URL=mongodb://127.0.0.1:27018 \
   --env DB_NAME=linearopt_ci_unused --env CORS_ORIGINS=http://127.0.0.1:3000 \
   --env CLERK_SECRET_KEY= --env CLERK_PUBLISHABLE_KEY= \
@@ -45,6 +45,11 @@ fi
     MATH_ORACLE_EVIDENCE_PATH="$RUNNER_TEMP/math-oracle.json" \
     /tmp/linearopt-ci-python/bin/python -m pytest tests/test_authorization.py tests/test_data_integrity.py \
       tests/test_optimization.py tests/test_worker_reliability.py tests/test_mathematical_oracle.py \
-      tests/test_proof_adversarial.py -q --tb=short -o cache_dir=/tmp/linearopt-pytest-cache \
+      tests/test_proof_adversarial.py tests/test_performance_algorithms.py -q --tb=short -o cache_dir=/tmp/linearopt-pytest-cache \
       --junitxml="$RUNNER_TEMP/backend-results.xml"
+    if [ "${RUN_PERF_BENCHMARK:-0}" = 1 ]; then
+      /tmp/linearopt-ci-python/bin/python scripts/benchmark_industrial.py \
+        --output "$RUNNER_TEMP/industrial-performance.json" --label hosted-committed-code \
+        --repeat 3 --limited-portfolio
+    fi
   '

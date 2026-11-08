@@ -91,7 +91,7 @@ def solve(cp, time_limit, incumbent=None):
     if incumbent:
         hint(incumbent)
     solver = cp_model.CpSolver()
-    solver.parameters.num_workers = 2
+    solver.parameters.num_workers = 1
     solver.parameters.relative_gap_limit = 0.0
     solver.parameters.absolute_gap_limit = 0.5  # objectives are integral: OPTIMAL then implies a zero integer gap
     plan, levels, lbs, first_feasible = None, 0, [], None
