@@ -123,6 +123,12 @@ def portfolio():
     yield case("near_infeasible", 10, 10, stocks=[{"code": "S", "length_mm": 6000, "quantity": 15}])
     yield case("adversarial_pairs", 20, 5, stocks=[{"code": "S", "length_mm": 1000}], rules={},
         parts=[{"code": f"P{i:03}", "length_mm": 499 + (i % 2) * 2, "quantity": 5} for i in range(20)])
+    # Classic decreasing-fit trap: 51+27 strands 22, whereas 51+26+23
+    # and 27+27+23+23 exactly fill 100. Replicate labels/demands, not a solver
+    # exception; this supplies an industrial multiplicity/symmetry challenge.
+    yield case("adversarial_decreasing_fit", 12, 20, stocks=[{"code": "S", "length_mm": 100}], rules={},
+        parts=[{"code": f"P{j}-{i}", "length_mm": length, "quantity": quantity}
+               for j in range(3) for i, (length, quantity) in enumerate(((51, 20), (27, 20), (26, 20), (23, 40)))])
 
 
 def summary(records):
@@ -167,7 +173,7 @@ def main():
         "portfolio": "exact,cg,highs compatible only", "limited_portfolio": LIMITED_PORTFOLIO,
         "measurement_notes": {
             "memory": "RSS sampled by supervisor; may miss brief peaks or double-count shared pages. Cgroup includes co-resident services/cache.",
-            "cpu": "Sum of returned native child rusage, excluding killed children. Worker CPU is measured separately.",
+            "cpu": "Sum of returned native child rusage, excluding errored/crashed/killed children without rusage. Worker/driver CPU is measured separately.",
             "best_time": "Hub observation after independent primal verification, not internal solver discovery. Baseline lacks this timestamp: bounded by first_feasible_s and total_s.",
             "bound_time": "Initial independent bound timestamp in candidate. Baseline bound existed by presolve_s; exact timestamp not instrumented.",
             "proof_time": "Each level_records proven_by_s is a verified-by time; null means not independently proven.",

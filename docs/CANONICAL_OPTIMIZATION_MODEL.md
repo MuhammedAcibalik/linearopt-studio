@@ -43,3 +43,8 @@ only for an independently checked complete lexicographic prefix; otherwise a
 verified plan is FEASIBLE_NOT_PROVEN. All max objectives use negated values in
 internal lexicographic keys/bounds; published objective values retain their
 physical sign. See `TASK_003_MATHEMATICAL_AUDIT.md` for proof formats and limits.
+
+TASK 004 adds versioned v2 relaxation/Farley certificates and bounded caching of
+independently checked computations; v1 artifacts remain replayable. Physical
+units, demand, material compatibility, kerf/trims, remnant classification and
+the six lexicographic objectives are unchanged. See `TASK_004_EXACT_PERFORMANCE.md`.

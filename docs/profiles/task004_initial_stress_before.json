@@ -1,0 +1,2039 @@
+{
+  "format": "lo-industrial-benchmark/1",
+  "label": "5d2269b7",
+  "source_backend": "/tmp/linearopt-task004-baseline/backend",
+  "kernel": "6.18.57",
+  "python": "3.11.17",
+  "cpu_units": 4000,
+  "memory_limit_bytes": 34359738368,
+  "affinity": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "native_threads": {
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "NUMEXPR_NUM_THREADS": "1"
+  },
+  "topology": "durable Worker -> supervised execution -> spawned solver portfolio",
+  "results": [
+    {
+      "name": "stress_1635_stock_count",
+      "canonical_hash": "60b85d3b678ca48c10747d51677ed27e5a42adbd85fe4fc37f70f3602f754622",
+      "canonical": {
+        "schema": "lo-canonical/1.0",
+        "policy": "lo-cut/1.0",
+        "scale": 100,
+        "currency": "TRY",
+        "rules": {
+          "k": 300,
+          "h": 0,
+          "t": 0,
+          "rmin": 0
+        },
+        "stocks": [
+          {
+            "code": "S2",
+            "material": "DEFAULT",
+            "L": 650000,
+            "W": 650000,
+            "C": 650300,
+            "avail": null,
+            "cost": 0
+          },
+          {
+            "code": "S",
+            "material": "DEFAULT",
+            "L": 600000,
+            "W": 600000,
+            "C": 600300,
+            "avail": null,
+            "cost": 0
+          }
+        ],
+        "parts": [
+          {
+            "code": "P29",
+            "material": "DEFAULT",
+            "l": 137300,
+            "w": 137600,
+            "d": 69
+          },
+          {
+            "code": "P28",
+            "material": "DEFAULT",
+            "l": 133600,
+            "w": 133900,
+            "d": 68
+          },
+          {
+            "code": "P27",
+            "material": "DEFAULT",
+            "l": 129900,
+            "w": 130200,
+            "d": 67
+          },
+          {
+            "code": "P26",
+            "material": "DEFAULT",
+            "l": 126200,
+            "w": 126500,
+            "d": 66
+          },
+          {
+            "code": "P25",
+            "material": "DEFAULT",
+            "l": 122500,
+            "w": 122800,
+            "d": 65
+          },
+          {
+            "code": "P24",
+            "material": "DEFAULT",
+            "l": 118800,
+            "w": 119100,
+            "d": 64
+          },
+          {
+            "code": "P23",
+            "material": "DEFAULT",
+            "l": 115100,
+            "w": 115400,
+            "d": 63
+          },
+          {
+            "code": "P22",
+            "material": "DEFAULT",
+            "l": 111400,
+            "w": 111700,
+            "d": 62
+          },
+          {
+            "code": "P21",
+            "material": "DEFAULT",
+            "l": 107700,
+            "w": 108000,
+            "d": 61
+          },
+          {
+            "code": "P20",
+            "material": "DEFAULT",
+            "l": 104000,
+            "w": 104300,
+            "d": 60
+          },
+          {
+            "code": "P19",
+            "material": "DEFAULT",
+            "l": 100300,
+            "w": 100600,
+            "d": 59
+          },
+          {
+            "code": "P18",
+            "material": "DEFAULT",
+            "l": 96600,
+            "w": 96900,
+            "d": 58
+          },
+          {
+            "code": "P17",
+            "material": "DEFAULT",
+            "l": 92900,
+            "w": 93200,
+            "d": 57
+          },
+          {
+            "code": "P16",
+            "material": "DEFAULT",
+            "l": 89200,
+            "w": 89500,
+            "d": 56
+          },
+          {
+            "code": "P15",
+            "material": "DEFAULT",
+            "l": 85500,
+            "w": 85800,
+            "d": 55
+          },
+          {
+            "code": "P14",
+            "material": "DEFAULT",
+            "l": 81800,
+            "w": 82100,
+            "d": 54
+          },
+          {
+            "code": "P13",
+            "material": "DEFAULT",
+            "l": 78100,
+            "w": 78400,
+            "d": 53
+          },
+          {
+            "code": "P12",
+            "material": "DEFAULT",
+            "l": 74400,
+            "w": 74700,
+            "d": 52
+          },
+          {
+            "code": "P11",
+            "material": "DEFAULT",
+            "l": 70700,
+            "w": 71000,
+            "d": 51
+          },
+          {
+            "code": "P10",
+            "material": "DEFAULT",
+            "l": 67000,
+            "w": 67300,
+            "d": 50
+          },
+          {
+            "code": "P9",
+            "material": "DEFAULT",
+            "l": 63300,
+            "w": 63600,
+            "d": 49
+          },
+          {
+            "code": "P8",
+            "material": "DEFAULT",
+            "l": 59600,
+            "w": 59900,
+            "d": 48
+          },
+          {
+            "code": "P7",
+            "material": "DEFAULT",
+            "l": 55900,
+            "w": 56200,
+            "d": 47
+          },
+          {
+            "code": "P6",
+            "material": "DEFAULT",
+            "l": 52200,
+            "w": 52500,
+            "d": 46
+          },
+          {
+            "code": "P5",
+            "material": "DEFAULT",
+            "l": 48500,
+            "w": 48800,
+            "d": 45
+          },
+          {
+            "code": "P4",
+            "material": "DEFAULT",
+            "l": 44800,
+            "w": 45100,
+            "d": 44
+          },
+          {
+            "code": "P3",
+            "material": "DEFAULT",
+            "l": 41100,
+            "w": 41400,
+            "d": 43
+          },
+          {
+            "code": "P2",
+            "material": "DEFAULT",
+            "l": 37400,
+            "w": 37700,
+            "d": 42
+          },
+          {
+            "code": "P1",
+            "material": "DEFAULT",
+            "l": 33700,
+            "w": 34000,
+            "d": 41
+          },
+          {
+            "code": "P0",
+            "material": "DEFAULT",
+            "l": 30000,
+            "w": 30300,
+            "d": 40
+          }
+        ],
+        "objectives": [
+          "stock_count"
+        ],
+        "constraints": {},
+        "hash": "60b85d3b678ca48c10747d51677ed27e5a42adbd85fe4fc37f70f3602f754622"
+      },
+      "mode": "portfolio",
+      "solver_budget_s": 10,
+      "job_state": "COMPLETED",
+      "attempt": 1,
+      "failure_code": null,
+      "status": "FEASIBLE_NOT_PROVEN",
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 226,
+          "proven": false
+        }
+      ],
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 226,
+        "lower": 224,
+        "normalization": "minimization_key",
+        "gap": 0.00885
+      },
+      "timings": {
+        "presolve_s": 0.0005,
+        "first_feasible_s": 0.0053,
+        "total_s": 11.565
+      },
+      "level_records": [],
+      "guarantee": "unproven",
+      "worker_metrics": {
+        "cleanup_s": 0.0012788510002792464,
+        "orphans_remaining": 0,
+        "duration_s": 12.262619608999557,
+        "hub_peak_rss_bytes": 49545216,
+        "solver_children_peak_rss_bytes": 474341376,
+        "execution_peak_rss_bytes": 522444800,
+        "worker_rss_bytes": 58601472,
+        "cgroup_memory_peak_bytes": 6352257024
+      },
+      "wall_s": 12.392418899999939,
+      "worker_cpu_s": 0.6945743029999999,
+      "attempts": [
+        {
+          "solver": "highs",
+          "outcome": "incompatible",
+          "cpu_s": 0.697,
+          "peak_rss_mb": 63.8,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": null
+        },
+        {
+          "solver": "cg",
+          "outcome": "feasible",
+          "cpu_s": 7.925,
+          "peak_rss_mb": 70.0,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true
+        },
+        {
+          "solver": "exact",
+          "outcome": "feasible",
+          "cpu_s": 10.399,
+          "peak_rss_mb": 48.2,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true
+        },
+        {
+          "solver": "ortools",
+          "outcome": "feasible",
+          "cpu_s": 19.277,
+          "peak_rss_mb": 326.6,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true
+        }
+      ],
+      "repetition": 0,
+      "dimensions": {
+        "types": 30,
+        "pieces": 1635,
+        "stocks": 2,
+        "materials": 1
+      }
+    },
+    {
+      "name": "stress_1635_stock_count_scrap_length",
+      "canonical_hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb",
+      "canonical": {
+        "schema": "lo-canonical/1.0",
+        "policy": "lo-cut/1.0",
+        "scale": 100,
+        "currency": "TRY",
+        "rules": {
+          "k": 300,
+          "h": 0,
+          "t": 0,
+          "rmin": 0
+        },
+        "stocks": [
+          {
+            "code": "S2",
+            "material": "DEFAULT",
+            "L": 650000,
+            "W": 650000,
+            "C": 650300,
+            "avail": null,
+            "cost": 0
+          },
+          {
+            "code": "S",
+            "material": "DEFAULT",
+            "L": 600000,
+            "W": 600000,
+            "C": 600300,
+            "avail": null,
+            "cost": 0
+          }
+        ],
+        "parts": [
+          {
+            "code": "P29",
+            "material": "DEFAULT",
+            "l": 137300,
+            "w": 137600,
+            "d": 69
+          },
+          {
+            "code": "P28",
+            "material": "DEFAULT",
+            "l": 133600,
+            "w": 133900,
+            "d": 68
+          },
+          {
+            "code": "P27",
+            "material": "DEFAULT",
+            "l": 129900,
+            "w": 130200,
+            "d": 67
+          },
+          {
+            "code": "P26",
+            "material": "DEFAULT",
+            "l": 126200,
+            "w": 126500,
+            "d": 66
+          },
+          {
+            "code": "P25",
+            "material": "DEFAULT",
+            "l": 122500,
+            "w": 122800,
+            "d": 65
+          },
+          {
+            "code": "P24",
+            "material": "DEFAULT",
+            "l": 118800,
+            "w": 119100,
+            "d": 64
+          },
+          {
+            "code": "P23",
+            "material": "DEFAULT",
+            "l": 115100,
+            "w": 115400,
+            "d": 63
+          },
+          {
+            "code": "P22",
+            "material": "DEFAULT",
+            "l": 111400,
+            "w": 111700,
+            "d": 62
+          },
+          {
+            "code": "P21",
+            "material": "DEFAULT",
+            "l": 107700,
+            "w": 108000,
+            "d": 61
+          },
+          {
+            "code": "P20",
+            "material": "DEFAULT",
+            "l": 104000,
+            "w": 104300,
+            "d": 60
+          },
+          {
+            "code": "P19",
+            "material": "DEFAULT",
+            "l": 100300,
+            "w": 100600,
+            "d": 59
+          },
+          {
+            "code": "P18",
+            "material": "DEFAULT",
+            "l": 96600,
+            "w": 96900,
+            "d": 58
+          },
+          {
+            "code": "P17",
+            "material": "DEFAULT",
+            "l": 92900,
+            "w": 93200,
+            "d": 57
+          },
+          {
+            "code": "P16",
+            "material": "DEFAULT",
+            "l": 89200,
+            "w": 89500,
+            "d": 56
+          },
+          {
+            "code": "P15",
+            "material": "DEFAULT",
+            "l": 85500,
+            "w": 85800,
+            "d": 55
+          },
+          {
+            "code": "P14",
+            "material": "DEFAULT",
+            "l": 81800,
+            "w": 82100,
+            "d": 54
+          },
+          {
+            "code": "P13",
+            "material": "DEFAULT",
+            "l": 78100,
+            "w": 78400,
+            "d": 53
+          },
+          {
+            "code": "P12",
+            "material": "DEFAULT",
+            "l": 74400,
+            "w": 74700,
+            "d": 52
+          },
+          {
+            "code": "P11",
+            "material": "DEFAULT",
+            "l": 70700,
+            "w": 71000,
+            "d": 51
+          },
+          {
+            "code": "P10",
+            "material": "DEFAULT",
+            "l": 67000,
+            "w": 67300,
+            "d": 50
+          },
+          {
+            "code": "P9",
+            "material": "DEFAULT",
+            "l": 63300,
+            "w": 63600,
+            "d": 49
+          },
+          {
+            "code": "P8",
+            "material": "DEFAULT",
+            "l": 59600,
+            "w": 59900,
+            "d": 48
+          },
+          {
+            "code": "P7",
+            "material": "DEFAULT",
+            "l": 55900,
+            "w": 56200,
+            "d": 47
+          },
+          {
+            "code": "P6",
+            "material": "DEFAULT",
+            "l": 52200,
+            "w": 52500,
+            "d": 46
+          },
+          {
+            "code": "P5",
+            "material": "DEFAULT",
+            "l": 48500,
+            "w": 48800,
+            "d": 45
+          },
+          {
+            "code": "P4",
+            "material": "DEFAULT",
+            "l": 44800,
+            "w": 45100,
+            "d": 44
+          },
+          {
+            "code": "P3",
+            "material": "DEFAULT",
+            "l": 41100,
+            "w": 41400,
+            "d": 43
+          },
+          {
+            "code": "P2",
+            "material": "DEFAULT",
+            "l": 37400,
+            "w": 37700,
+            "d": 42
+          },
+          {
+            "code": "P1",
+            "material": "DEFAULT",
+            "l": 33700,
+            "w": 34000,
+            "d": 41
+          },
+          {
+            "code": "P0",
+            "material": "DEFAULT",
+            "l": 30000,
+            "w": 30300,
+            "d": 40
+          }
+        ],
+        "objectives": [
+          "stock_count",
+          "scrap_length"
+        ],
+        "constraints": {},
+        "hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb"
+      },
+      "mode": "portfolio",
+      "solver_budget_s": 10,
+      "job_state": "COMPLETED",
+      "attempt": 1,
+      "failure_code": null,
+      "status": "FEASIBLE_NOT_PROVEN",
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 227,
+          "proven": false
+        },
+        {
+          "key": "scrap_length",
+          "value": 2266500,
+          "proven": false
+        }
+      ],
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 227,
+        "lower": 224,
+        "normalization": "minimization_key",
+        "gap": 0.013216
+      },
+      "timings": {
+        "presolve_s": 0.0005,
+        "first_feasible_s": 0.006,
+        "total_s": 10.7642
+      },
+      "level_records": [],
+      "guarantee": "unproven",
+      "worker_metrics": {
+        "cleanup_s": 0.0010529600003792439,
+        "orphans_remaining": 0,
+        "duration_s": 11.464893272000154,
+        "hub_peak_rss_bytes": 49143808,
+        "solver_children_peak_rss_bytes": 186445824,
+        "execution_peak_rss_bytes": 234278912,
+        "worker_rss_bytes": 59650048,
+        "cgroup_memory_peak_bytes": 6086066176
+      },
+      "wall_s": 11.589085534999867,
+      "worker_cpu_s": 0.5962100050000001,
+      "attempts": [
+        {
+          "solver": "highs",
+          "outcome": "incompatible",
+          "cpu_s": 0.427,
+          "peak_rss_mb": 63.9,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": null
+        },
+        {
+          "solver": "cg",
+          "outcome": "error",
+          "cpu_s": null,
+          "peak_rss_mb": null,
+          "levels_proven": null,
+          "solver_reported_levels": null,
+          "verified": null
+        },
+        {
+          "solver": "exact",
+          "outcome": "feasible",
+          "cpu_s": 10.325,
+          "peak_rss_mb": 48.8,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true
+        }
+      ],
+      "repetition": 0,
+      "dimensions": {
+        "types": 30,
+        "pieces": 1635,
+        "stocks": 2,
+        "materials": 1
+      }
+    },
+    {
+      "name": "stress_1635_stock_count",
+      "canonical_hash": "60b85d3b678ca48c10747d51677ed27e5a42adbd85fe4fc37f70f3602f754622",
+      "canonical": {
+        "schema": "lo-canonical/1.0",
+        "policy": "lo-cut/1.0",
+        "scale": 100,
+        "currency": "TRY",
+        "rules": {
+          "k": 300,
+          "h": 0,
+          "t": 0,
+          "rmin": 0
+        },
+        "stocks": [
+          {
+            "code": "S2",
+            "material": "DEFAULT",
+            "L": 650000,
+            "W": 650000,
+            "C": 650300,
+            "avail": null,
+            "cost": 0
+          },
+          {
+            "code": "S",
+            "material": "DEFAULT",
+            "L": 600000,
+            "W": 600000,
+            "C": 600300,
+            "avail": null,
+            "cost": 0
+          }
+        ],
+        "parts": [
+          {
+            "code": "P29",
+            "material": "DEFAULT",
+            "l": 137300,
+            "w": 137600,
+            "d": 69
+          },
+          {
+            "code": "P28",
+            "material": "DEFAULT",
+            "l": 133600,
+            "w": 133900,
+            "d": 68
+          },
+          {
+            "code": "P27",
+            "material": "DEFAULT",
+            "l": 129900,
+            "w": 130200,
+            "d": 67
+          },
+          {
+            "code": "P26",
+            "material": "DEFAULT",
+            "l": 126200,
+            "w": 126500,
+            "d": 66
+          },
+          {
+            "code": "P25",
+            "material": "DEFAULT",
+            "l": 122500,
+            "w": 122800,
+            "d": 65
+          },
+          {
+            "code": "P24",
+            "material": "DEFAULT",
+            "l": 118800,
+            "w": 119100,
+            "d": 64
+          },
+          {
+            "code": "P23",
+            "material": "DEFAULT",
+            "l": 115100,
+            "w": 115400,
+            "d": 63
+          },
+          {
+            "code": "P22",
+            "material": "DEFAULT",
+            "l": 111400,
+            "w": 111700,
+            "d": 62
+          },
+          {
+            "code": "P21",
+            "material": "DEFAULT",
+            "l": 107700,
+            "w": 108000,
+            "d": 61
+          },
+          {
+            "code": "P20",
+            "material": "DEFAULT",
+            "l": 104000,
+            "w": 104300,
+            "d": 60
+          },
+          {
+            "code": "P19",
+            "material": "DEFAULT",
+            "l": 100300,
+            "w": 100600,
+            "d": 59
+          },
+          {
+            "code": "P18",
+            "material": "DEFAULT",
+            "l": 96600,
+            "w": 96900,
+            "d": 58
+          },
+          {
+            "code": "P17",
+            "material": "DEFAULT",
+            "l": 92900,
+            "w": 93200,
+            "d": 57
+          },
+          {
+            "code": "P16",
+            "material": "DEFAULT",
+            "l": 89200,
+            "w": 89500,
+            "d": 56
+          },
+          {
+            "code": "P15",
+            "material": "DEFAULT",
+            "l": 85500,
+            "w": 85800,
+            "d": 55
+          },
+          {
+            "code": "P14",
+            "material": "DEFAULT",
+            "l": 81800,
+            "w": 82100,
+            "d": 54
+          },
+          {
+            "code": "P13",
+            "material": "DEFAULT",
+            "l": 78100,
+            "w": 78400,
+            "d": 53
+          },
+          {
+            "code": "P12",
+            "material": "DEFAULT",
+            "l": 74400,
+            "w": 74700,
+            "d": 52
+          },
+          {
+            "code": "P11",
+            "material": "DEFAULT",
+            "l": 70700,
+            "w": 71000,
+            "d": 51
+          },
+          {
+            "code": "P10",
+            "material": "DEFAULT",
+            "l": 67000,
+            "w": 67300,
+            "d": 50
+          },
+          {
+            "code": "P9",
+            "material": "DEFAULT",
+            "l": 63300,
+            "w": 63600,
+            "d": 49
+          },
+          {
+            "code": "P8",
+            "material": "DEFAULT",
+            "l": 59600,
+            "w": 59900,
+            "d": 48
+          },
+          {
+            "code": "P7",
+            "material": "DEFAULT",
+            "l": 55900,
+            "w": 56200,
+            "d": 47
+          },
+          {
+            "code": "P6",
+            "material": "DEFAULT",
+            "l": 52200,
+            "w": 52500,
+            "d": 46
+          },
+          {
+            "code": "P5",
+            "material": "DEFAULT",
+            "l": 48500,
+            "w": 48800,
+            "d": 45
+          },
+          {
+            "code": "P4",
+            "material": "DEFAULT",
+            "l": 44800,
+            "w": 45100,
+            "d": 44
+          },
+          {
+            "code": "P3",
+            "material": "DEFAULT",
+            "l": 41100,
+            "w": 41400,
+            "d": 43
+          },
+          {
+            "code": "P2",
+            "material": "DEFAULT",
+            "l": 37400,
+            "w": 37700,
+            "d": 42
+          },
+          {
+            "code": "P1",
+            "material": "DEFAULT",
+            "l": 33700,
+            "w": 34000,
+            "d": 41
+          },
+          {
+            "code": "P0",
+            "material": "DEFAULT",
+            "l": 30000,
+            "w": 30300,
+            "d": 40
+          }
+        ],
+        "objectives": [
+          "stock_count"
+        ],
+        "constraints": {},
+        "hash": "60b85d3b678ca48c10747d51677ed27e5a42adbd85fe4fc37f70f3602f754622"
+      },
+      "mode": "portfolio",
+      "solver_budget_s": 10,
+      "job_state": "COMPLETED",
+      "attempt": 1,
+      "failure_code": null,
+      "status": "FEASIBLE_NOT_PROVEN",
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 226,
+          "proven": false
+        }
+      ],
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 226,
+        "lower": 224,
+        "normalization": "minimization_key",
+        "gap": 0.00885
+      },
+      "timings": {
+        "presolve_s": 0.0005,
+        "first_feasible_s": 0.0056,
+        "total_s": 11.3266
+      },
+      "level_records": [],
+      "guarantee": "unproven",
+      "worker_metrics": {
+        "cleanup_s": 0.0008868290005921153,
+        "orphans_remaining": 0,
+        "duration_s": 11.985428993999449,
+        "hub_peak_rss_bytes": 49008640,
+        "solver_children_peak_rss_bytes": 476905472,
+        "execution_peak_rss_bytes": 524996608,
+        "worker_rss_bytes": 65744896,
+        "cgroup_memory_peak_bytes": 6365044736
+      },
+      "wall_s": 12.101587467999707,
+      "worker_cpu_s": 0.6827997209999994,
+      "attempts": [
+        {
+          "solver": "highs",
+          "outcome": "incompatible",
+          "cpu_s": 0.482,
+          "peak_rss_mb": 63.9,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": null
+        },
+        {
+          "solver": "cg",
+          "outcome": "feasible",
+          "cpu_s": 8.115,
+          "peak_rss_mb": 69.5,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true
+        },
+        {
+          "solver": "exact",
+          "outcome": "feasible",
+          "cpu_s": 9.959,
+          "peak_rss_mb": 47.9,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true
+        },
+        {
+          "solver": "ortools",
+          "outcome": "feasible",
+          "cpu_s": 18.268,
+          "peak_rss_mb": 328.6,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true
+        }
+      ],
+      "repetition": 1,
+      "dimensions": {
+        "types": 30,
+        "pieces": 1635,
+        "stocks": 2,
+        "materials": 1
+      }
+    },
+    {
+      "name": "stress_1635_stock_count_scrap_length",
+      "canonical_hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb",
+      "canonical": {
+        "schema": "lo-canonical/1.0",
+        "policy": "lo-cut/1.0",
+        "scale": 100,
+        "currency": "TRY",
+        "rules": {
+          "k": 300,
+          "h": 0,
+          "t": 0,
+          "rmin": 0
+        },
+        "stocks": [
+          {
+            "code": "S2",
+            "material": "DEFAULT",
+            "L": 650000,
+            "W": 650000,
+            "C": 650300,
+            "avail": null,
+            "cost": 0
+          },
+          {
+            "code": "S",
+            "material": "DEFAULT",
+            "L": 600000,
+            "W": 600000,
+            "C": 600300,
+            "avail": null,
+            "cost": 0
+          }
+        ],
+        "parts": [
+          {
+            "code": "P29",
+            "material": "DEFAULT",
+            "l": 137300,
+            "w": 137600,
+            "d": 69
+          },
+          {
+            "code": "P28",
+            "material": "DEFAULT",
+            "l": 133600,
+            "w": 133900,
+            "d": 68
+          },
+          {
+            "code": "P27",
+            "material": "DEFAULT",
+            "l": 129900,
+            "w": 130200,
+            "d": 67
+          },
+          {
+            "code": "P26",
+            "material": "DEFAULT",
+            "l": 126200,
+            "w": 126500,
+            "d": 66
+          },
+          {
+            "code": "P25",
+            "material": "DEFAULT",
+            "l": 122500,
+            "w": 122800,
+            "d": 65
+          },
+          {
+            "code": "P24",
+            "material": "DEFAULT",
+            "l": 118800,
+            "w": 119100,
+            "d": 64
+          },
+          {
+            "code": "P23",
+            "material": "DEFAULT",
+            "l": 115100,
+            "w": 115400,
+            "d": 63
+          },
+          {
+            "code": "P22",
+            "material": "DEFAULT",
+            "l": 111400,
+            "w": 111700,
+            "d": 62
+          },
+          {
+            "code": "P21",
+            "material": "DEFAULT",
+            "l": 107700,
+            "w": 108000,
+            "d": 61
+          },
+          {
+            "code": "P20",
+            "material": "DEFAULT",
+            "l": 104000,
+            "w": 104300,
+            "d": 60
+          },
+          {
+            "code": "P19",
+            "material": "DEFAULT",
+            "l": 100300,
+            "w": 100600,
+            "d": 59
+          },
+          {
+            "code": "P18",
+            "material": "DEFAULT",
+            "l": 96600,
+            "w": 96900,
+            "d": 58
+          },
+          {
+            "code": "P17",
+            "material": "DEFAULT",
+            "l": 92900,
+            "w": 93200,
+            "d": 57
+          },
+          {
+            "code": "P16",
+            "material": "DEFAULT",
+            "l": 89200,
+            "w": 89500,
+            "d": 56
+          },
+          {
+            "code": "P15",
+            "material": "DEFAULT",
+            "l": 85500,
+            "w": 85800,
+            "d": 55
+          },
+          {
+            "code": "P14",
+            "material": "DEFAULT",
+            "l": 81800,
+            "w": 82100,
+            "d": 54
+          },
+          {
+            "code": "P13",
+            "material": "DEFAULT",
+            "l": 78100,
+            "w": 78400,
+            "d": 53
+          },
+          {
+            "code": "P12",
+            "material": "DEFAULT",
+            "l": 74400,
+            "w": 74700,
+            "d": 52
+          },
+          {
+            "code": "P11",
+            "material": "DEFAULT",
+            "l": 70700,
+            "w": 71000,
+            "d": 51
+          },
+          {
+            "code": "P10",
+            "material": "DEFAULT",
+            "l": 67000,
+            "w": 67300,
+            "d": 50
+          },
+          {
+            "code": "P9",
+            "material": "DEFAULT",
+            "l": 63300,
+            "w": 63600,
+            "d": 49
+          },
+          {
+            "code": "P8",
+            "material": "DEFAULT",
+            "l": 59600,
+            "w": 59900,
+            "d": 48
+          },
+          {
+            "code": "P7",
+            "material": "DEFAULT",
+            "l": 55900,
+            "w": 56200,
+            "d": 47
+          },
+          {
+            "code": "P6",
+            "material": "DEFAULT",
+            "l": 52200,
+            "w": 52500,
+            "d": 46
+          },
+          {
+            "code": "P5",
+            "material": "DEFAULT",
+            "l": 48500,
+            "w": 48800,
+            "d": 45
+          },
+          {
+            "code": "P4",
+            "material": "DEFAULT",
+            "l": 44800,
+            "w": 45100,
+            "d": 44
+          },
+          {
+            "code": "P3",
+            "material": "DEFAULT",
+            "l": 41100,
+            "w": 41400,
+            "d": 43
+          },
+          {
+            "code": "P2",
+            "material": "DEFAULT",
+            "l": 37400,
+            "w": 37700,
+            "d": 42
+          },
+          {
+            "code": "P1",
+            "material": "DEFAULT",
+            "l": 33700,
+            "w": 34000,
+            "d": 41
+          },
+          {
+            "code": "P0",
+            "material": "DEFAULT",
+            "l": 30000,
+            "w": 30300,
+            "d": 40
+          }
+        ],
+        "objectives": [
+          "stock_count",
+          "scrap_length"
+        ],
+        "constraints": {},
+        "hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb"
+      },
+      "mode": "portfolio",
+      "solver_budget_s": 10,
+      "job_state": "COMPLETED",
+      "attempt": 1,
+      "failure_code": null,
+      "status": "FEASIBLE_NOT_PROVEN",
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 227,
+          "proven": false
+        },
+        {
+          "key": "scrap_length",
+          "value": 2266500,
+          "proven": false
+        }
+      ],
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 227,
+        "lower": 224,
+        "normalization": "minimization_key",
+        "gap": 0.013216
+      },
+      "timings": {
+        "presolve_s": 0.0005,
+        "first_feasible_s": 0.005,
+        "total_s": 10.8203
+      },
+      "level_records": [],
+      "guarantee": "unproven",
+      "worker_metrics": {
+        "cleanup_s": 0.000901502000488108,
+        "orphans_remaining": 0,
+        "duration_s": 11.475953799999843,
+        "hub_peak_rss_bytes": 49143808,
+        "solver_children_peak_rss_bytes": 190742528,
+        "execution_peak_rss_bytes": 238575616,
+        "worker_rss_bytes": 65744896,
+        "cgroup_memory_peak_bytes": 6099025920
+      },
+      "wall_s": 11.64468656400004,
+      "worker_cpu_s": 0.6491633100000005,
+      "attempts": [
+        {
+          "solver": "highs",
+          "outcome": "incompatible",
+          "cpu_s": 0.547,
+          "peak_rss_mb": 63.9,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": null
+        },
+        {
+          "solver": "cg",
+          "outcome": "error",
+          "cpu_s": null,
+          "peak_rss_mb": null,
+          "levels_proven": null,
+          "solver_reported_levels": null,
+          "verified": null
+        },
+        {
+          "solver": "exact",
+          "outcome": "feasible",
+          "cpu_s": 10.397,
+          "peak_rss_mb": 48.7,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true
+        }
+      ],
+      "repetition": 1,
+      "dimensions": {
+        "types": 30,
+        "pieces": 1635,
+        "stocks": 2,
+        "materials": 1
+      }
+    },
+    {
+      "name": "stress_1635_stock_count",
+      "canonical_hash": "60b85d3b678ca48c10747d51677ed27e5a42adbd85fe4fc37f70f3602f754622",
+      "canonical": {
+        "schema": "lo-canonical/1.0",
+        "policy": "lo-cut/1.0",
+        "scale": 100,
+        "currency": "TRY",
+        "rules": {
+          "k": 300,
+          "h": 0,
+          "t": 0,
+          "rmin": 0
+        },
+        "stocks": [
+          {
+            "code": "S2",
+            "material": "DEFAULT",
+            "L": 650000,
+            "W": 650000,
+            "C": 650300,
+            "avail": null,
+            "cost": 0
+          },
+          {
+            "code": "S",
+            "material": "DEFAULT",
+            "L": 600000,
+            "W": 600000,
+            "C": 600300,
+            "avail": null,
+            "cost": 0
+          }
+        ],
+        "parts": [
+          {
+            "code": "P29",
+            "material": "DEFAULT",
+            "l": 137300,
+            "w": 137600,
+            "d": 69
+          },
+          {
+            "code": "P28",
+            "material": "DEFAULT",
+            "l": 133600,
+            "w": 133900,
+            "d": 68
+          },
+          {
+            "code": "P27",
+            "material": "DEFAULT",
+            "l": 129900,
+            "w": 130200,
+            "d": 67
+          },
+          {
+            "code": "P26",
+            "material": "DEFAULT",
+            "l": 126200,
+            "w": 126500,
+            "d": 66
+          },
+          {
+            "code": "P25",
+            "material": "DEFAULT",
+            "l": 122500,
+            "w": 122800,
+            "d": 65
+          },
+          {
+            "code": "P24",
+            "material": "DEFAULT",
+            "l": 118800,
+            "w": 119100,
+            "d": 64
+          },
+          {
+            "code": "P23",
+            "material": "DEFAULT",
+            "l": 115100,
+            "w": 115400,
+            "d": 63
+          },
+          {
+            "code": "P22",
+            "material": "DEFAULT",
+            "l": 111400,
+            "w": 111700,
+            "d": 62
+          },
+          {
+            "code": "P21",
+            "material": "DEFAULT",
+            "l": 107700,
+            "w": 108000,
+            "d": 61
+          },
+          {
+            "code": "P20",
+            "material": "DEFAULT",
+            "l": 104000,
+            "w": 104300,
+            "d": 60
+          },
+          {
+            "code": "P19",
+            "material": "DEFAULT",
+            "l": 100300,
+            "w": 100600,
+            "d": 59
+          },
+          {
+            "code": "P18",
+            "material": "DEFAULT",
+            "l": 96600,
+            "w": 96900,
+            "d": 58
+          },
+          {
+            "code": "P17",
+            "material": "DEFAULT",
+            "l": 92900,
+            "w": 93200,
+            "d": 57
+          },
+          {
+            "code": "P16",
+            "material": "DEFAULT",
+            "l": 89200,
+            "w": 89500,
+            "d": 56
+          },
+          {
+            "code": "P15",
+            "material": "DEFAULT",
+            "l": 85500,
+            "w": 85800,
+            "d": 55
+          },
+          {
+            "code": "P14",
+            "material": "DEFAULT",
+            "l": 81800,
+            "w": 82100,
+            "d": 54
+          },
+          {
+            "code": "P13",
+            "material": "DEFAULT",
+            "l": 78100,
+            "w": 78400,
+            "d": 53
+          },
+          {
+            "code": "P12",
+            "material": "DEFAULT",
+            "l": 74400,
+            "w": 74700,
+            "d": 52
+          },
+          {
+            "code": "P11",
+            "material": "DEFAULT",
+            "l": 70700,
+            "w": 71000,
+            "d": 51
+          },
+          {
+            "code": "P10",
+            "material": "DEFAULT",
+            "l": 67000,
+            "w": 67300,
+            "d": 50
+          },
+          {
+            "code": "P9",
+            "material": "DEFAULT",
+            "l": 63300,
+            "w": 63600,
+            "d": 49
+          },
+          {
+            "code": "P8",
+            "material": "DEFAULT",
+            "l": 59600,
+            "w": 59900,
+            "d": 48
+          },
+          {
+            "code": "P7",
+            "material": "DEFAULT",
+            "l": 55900,
+            "w": 56200,
+            "d": 47
+          },
+          {
+            "code": "P6",
+            "material": "DEFAULT",
+            "l": 52200,
+            "w": 52500,
+            "d": 46
+          },
+          {
+            "code": "P5",
+            "material": "DEFAULT",
+            "l": 48500,
+            "w": 48800,
+            "d": 45
+          },
+          {
+            "code": "P4",
+            "material": "DEFAULT",
+            "l": 44800,
+            "w": 45100,
+            "d": 44
+          },
+          {
+            "code": "P3",
+            "material": "DEFAULT",
+            "l": 41100,
+            "w": 41400,
+            "d": 43
+          },
+          {
+            "code": "P2",
+            "material": "DEFAULT",
+            "l": 37400,
+            "w": 37700,
+            "d": 42
+          },
+          {
+            "code": "P1",
+            "material": "DEFAULT",
+            "l": 33700,
+            "w": 34000,
+            "d": 41
+          },
+          {
+            "code": "P0",
+            "material": "DEFAULT",
+            "l": 30000,
+            "w": 30300,
+            "d": 40
+          }
+        ],
+        "objectives": [
+          "stock_count"
+        ],
+        "constraints": {},
+        "hash": "60b85d3b678ca48c10747d51677ed27e5a42adbd85fe4fc37f70f3602f754622"
+      },
+      "mode": "portfolio",
+      "solver_budget_s": 10,
+      "job_state": "COMPLETED",
+      "attempt": 1,
+      "failure_code": null,
+      "status": "FEASIBLE_NOT_PROVEN",
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 226,
+          "proven": false
+        }
+      ],
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 226,
+        "lower": 224,
+        "normalization": "minimization_key",
+        "gap": 0.00885
+      },
+      "timings": {
+        "presolve_s": 0.0004,
+        "first_feasible_s": 0.0057,
+        "total_s": 11.2956
+      },
+      "level_records": [],
+      "guarantee": "unproven",
+      "worker_metrics": {
+        "cleanup_s": 0.0012167380000391859,
+        "orphans_remaining": 0,
+        "duration_s": 12.039402512999914,
+        "hub_peak_rss_bytes": 49262592,
+        "solver_children_peak_rss_bytes": 475979776,
+        "execution_peak_rss_bytes": 524062720,
+        "worker_rss_bytes": 68497408,
+        "cgroup_memory_peak_bytes": 6370906112
+      },
+      "wall_s": 12.174281296000117,
+      "worker_cpu_s": 0.6441188110000002,
+      "attempts": [
+        {
+          "solver": "highs",
+          "outcome": "incompatible",
+          "cpu_s": 0.451,
+          "peak_rss_mb": 64.1,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": null
+        },
+        {
+          "solver": "cg",
+          "outcome": "feasible",
+          "cpu_s": 7.883,
+          "peak_rss_mb": 69.9,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true
+        },
+        {
+          "solver": "exact",
+          "outcome": "feasible",
+          "cpu_s": 10.18,
+          "peak_rss_mb": 48.2,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true
+        },
+        {
+          "solver": "ortools",
+          "outcome": "feasible",
+          "cpu_s": 19.075,
+          "peak_rss_mb": 326.2,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true
+        }
+      ],
+      "repetition": 2,
+      "dimensions": {
+        "types": 30,
+        "pieces": 1635,
+        "stocks": 2,
+        "materials": 1
+      }
+    },
+    {
+      "name": "stress_1635_stock_count_scrap_length",
+      "canonical_hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb",
+      "canonical": {
+        "schema": "lo-canonical/1.0",
+        "policy": "lo-cut/1.0",
+        "scale": 100,
+        "currency": "TRY",
+        "rules": {
+          "k": 300,
+          "h": 0,
+          "t": 0,
+          "rmin": 0
+        },
+        "stocks": [
+          {
+            "code": "S2",
+            "material": "DEFAULT",
+            "L": 650000,
+            "W": 650000,
+            "C": 650300,
+            "avail": null,
+            "cost": 0
+          },
+          {
+            "code": "S",
+            "material": "DEFAULT",
+            "L": 600000,
+            "W": 600000,
+            "C": 600300,
+            "avail": null,
+            "cost": 0
+          }
+        ],
+        "parts": [
+          {
+            "code": "P29",
+            "material": "DEFAULT",
+            "l": 137300,
+            "w": 137600,
+            "d": 69
+          },
+          {
+            "code": "P28",
+            "material": "DEFAULT",
+            "l": 133600,
+            "w": 133900,
+            "d": 68
+          },
+          {
+            "code": "P27",
+            "material": "DEFAULT",
+            "l": 129900,
+            "w": 130200,
+            "d": 67
+          },
+          {
+            "code": "P26",
+            "material": "DEFAULT",
+            "l": 126200,
+            "w": 126500,
+            "d": 66
+          },
+          {
+            "code": "P25",
+            "material": "DEFAULT",
+            "l": 122500,
+            "w": 122800,
+            "d": 65
+          },
+          {
+            "code": "P24",
+            "material": "DEFAULT",
+            "l": 118800,
+            "w": 119100,
+            "d": 64
+          },
+          {
+            "code": "P23",
+            "material": "DEFAULT",
+            "l": 115100,
+            "w": 115400,
+            "d": 63
+          },
+          {
+            "code": "P22",
+            "material": "DEFAULT",
+            "l": 111400,
+            "w": 111700,
+            "d": 62
+          },
+          {
+            "code": "P21",
+            "material": "DEFAULT",
+            "l": 107700,
+            "w": 108000,
+            "d": 61
+          },
+          {
+            "code": "P20",
+            "material": "DEFAULT",
+            "l": 104000,
+            "w": 104300,
+            "d": 60
+          },
+          {
+            "code": "P19",
+            "material": "DEFAULT",
+            "l": 100300,
+            "w": 100600,
+            "d": 59
+          },
+          {
+            "code": "P18",
+            "material": "DEFAULT",
+            "l": 96600,
+            "w": 96900,
+            "d": 58
+          },
+          {
+            "code": "P17",
+            "material": "DEFAULT",
+            "l": 92900,
+            "w": 93200,
+            "d": 57
+          },
+          {
+            "code": "P16",
+            "material": "DEFAULT",
+            "l": 89200,
+            "w": 89500,
+            "d": 56
+          },
+          {
+            "code": "P15",
+            "material": "DEFAULT",
+            "l": 85500,
+            "w": 85800,
+            "d": 55
+          },
+          {
+            "code": "P14",
+            "material": "DEFAULT",
+            "l": 81800,
+            "w": 82100,
+            "d": 54
+          },
+          {
+            "code": "P13",
+            "material": "DEFAULT",
+            "l": 78100,
+            "w": 78400,
+            "d": 53
+          },
+          {
+            "code": "P12",
+            "material": "DEFAULT",
+            "l": 74400,
+            "w": 74700,
+            "d": 52
+          },
+          {
+            "code": "P11",
+            "material": "DEFAULT",
+            "l": 70700,
+            "w": 71000,
+            "d": 51
+          },
+          {
+            "code": "P10",
+            "material": "DEFAULT",
+            "l": 67000,
+            "w": 67300,
+            "d": 50
+          },
+          {
+            "code": "P9",
+            "material": "DEFAULT",
+            "l": 63300,
+            "w": 63600,
+            "d": 49
+          },
+          {
+            "code": "P8",
+            "material": "DEFAULT",
+            "l": 59600,
+            "w": 59900,
+            "d": 48
+          },
+          {
+            "code": "P7",
+            "material": "DEFAULT",
+            "l": 55900,
+            "w": 56200,
+            "d": 47
+          },
+          {
+            "code": "P6",
+            "material": "DEFAULT",
+            "l": 52200,
+            "w": 52500,
+            "d": 46
+          },
+          {
+            "code": "P5",
+            "material": "DEFAULT",
+            "l": 48500,
+            "w": 48800,
+            "d": 45
+          },
+          {
+            "code": "P4",
+            "material": "DEFAULT",
+            "l": 44800,
+            "w": 45100,
+            "d": 44
+          },
+          {
+            "code": "P3",
+            "material": "DEFAULT",
+            "l": 41100,
+            "w": 41400,
+            "d": 43
+          },
+          {
+            "code": "P2",
+            "material": "DEFAULT",
+            "l": 37400,
+            "w": 37700,
+            "d": 42
+          },
+          {
+            "code": "P1",
+            "material": "DEFAULT",
+            "l": 33700,
+            "w": 34000,
+            "d": 41
+          },
+          {
+            "code": "P0",
+            "material": "DEFAULT",
+            "l": 30000,
+            "w": 30300,
+            "d": 40
+          }
+        ],
+        "objectives": [
+          "stock_count",
+          "scrap_length"
+        ],
+        "constraints": {},
+        "hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb"
+      },
+      "mode": "portfolio",
+      "solver_budget_s": 10,
+      "job_state": "COMPLETED",
+      "attempt": 1,
+      "failure_code": null,
+      "status": "FEASIBLE_NOT_PROVEN",
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 227,
+          "proven": false
+        },
+        {
+          "key": "scrap_length",
+          "value": 2266500,
+          "proven": false
+        }
+      ],
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 227,
+        "lower": 224,
+        "normalization": "minimization_key",
+        "gap": 0.013216
+      },
+      "timings": {
+        "presolve_s": 0.0006,
+        "first_feasible_s": 0.0058,
+        "total_s": 10.9037
+      },
+      "level_records": [],
+      "guarantee": "unproven",
+      "worker_metrics": {
+        "cleanup_s": 0.000881189999745402,
+        "orphans_remaining": 0,
+        "duration_s": 11.556179006999628,
+        "hub_peak_rss_bytes": 49020928,
+        "solver_children_peak_rss_bytes": 186486784,
+        "execution_peak_rss_bytes": 234328064,
+        "worker_rss_bytes": 68628480,
+        "cgroup_memory_peak_bytes": 6101475328
+      },
+      "wall_s": 11.66844244099957,
+      "worker_cpu_s": 0.7657888340000003,
+      "attempts": [
+        {
+          "solver": "highs",
+          "outcome": "incompatible",
+          "cpu_s": 0.483,
+          "peak_rss_mb": 63.9,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": null
+        },
+        {
+          "solver": "cg",
+          "outcome": "error",
+          "cpu_s": null,
+          "peak_rss_mb": null,
+          "levels_proven": null,
+          "solver_reported_levels": null,
+          "verified": null
+        },
+        {
+          "solver": "exact",
+          "outcome": "feasible",
+          "cpu_s": 10.366,
+          "peak_rss_mb": 48.5,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true
+        }
+      ],
+      "repetition": 2,
+      "dimensions": {
+        "types": 30,
+        "pieces": 1635,
+        "stocks": 2,
+        "materials": 1
+      }
+    }
+  ],
+  "selection_note": "Unmodified stress observations selected from the initial all-compatible-portfolio baseline run, independently of the fixed-three-process paired comparison."
+}

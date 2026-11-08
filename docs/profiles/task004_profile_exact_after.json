@@ -1,0 +1,262 @@
+{
+  "solver": "exact",
+  "case": "stress_1635_stock_count_scrap_length",
+  "hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb",
+  "budget_s": 3,
+  "status": "feasible",
+  "error": null,
+  "verified": true,
+  "values": {
+    "stock_count": 227,
+    "material_cost": 0,
+    "total_stock_length": 147400000,
+    "scrap_length": 2316500,
+    "reusable_remnant": 0,
+    "distinct_patterns": 54
+  },
+  "nodes": 134849,
+  "model": null,
+  "profile_total_s": 3.002842125999999,
+  "hotspots": [
+    {
+      "file": "exact_engine.py",
+      "line": 149,
+      "function": "solve",
+      "calls": 1,
+      "self_s": 0.000279822,
+      "cumulative_s": 3.002841645
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 218,
+      "function": "dfs",
+      "calls": 134849,
+      "self_s": 2.047723533,
+      "cumulative_s": 2.997243473
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 116,
+      "function": "_patterns_with",
+      "calls": 136028,
+      "self_s": 0.055096614,
+      "cumulative_s": 0.335567061
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 214,
+      "function": "bound_key",
+      "calls": 133909,
+      "self_s": 0.230979915,
+      "cumulative_s": 0.32956577800000003
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 129,
+      "function": "rec",
+      "calls": 421890,
+      "self_s": 0.23488691700000003,
+      "cumulative_s": 0.269916478
+    },
+    {
+      "file": "__init__.py",
+      "line": 728,
+      "function": "__delitem__",
+      "calls": 134120,
+      "self_s": 0.089551053,
+      "cumulative_s": 0.089551053
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 216,
+      "function": "<genexpr>",
+      "calls": 401727,
+      "self_s": 0.068843889,
+      "cumulative_s": 0.068843889
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.all>",
+      "calls": 133909,
+      "self_s": 0.032821457000000005,
+      "cumulative_s": 0.053936038000000006
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.any>",
+      "calls": 134906,
+      "self_s": 0.037881416,
+      "cumulative_s": 0.037881416
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 233,
+      "function": "<genexpr>",
+      "calls": 267818,
+      "self_s": 0.036643189,
+      "cumulative_s": 0.036643189
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 192,
+      "function": "remaining_bound",
+      "calls": 785,
+      "self_s": 0.008734933,
+      "cumulative_s": 0.029741974
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.len>",
+      "calls": 292402,
+      "self_s": 0.025044013,
+      "cumulative_s": 0.025044013
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.sum>",
+      "calls": 8329,
+      "self_s": 0.009964331,
+      "cumulative_s": 0.021805832
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 240,
+      "function": "<genexpr>",
+      "calls": 157245,
+      "self_s": 0.020547044,
+      "cumulative_s": 0.020547044
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<method 'get' of 'dict' objects>",
+      "calls": 54494,
+      "self_s": 0.019028180000000002,
+      "cumulative_s": 0.019028180000000002
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method time.monotonic>",
+      "calls": 152808,
+      "self_s": 0.018572150000000003,
+      "cumulative_s": 0.018572150000000003
+    },
+    {
+      "file": "__init__.py",
+      "line": 601,
+      "function": "__missing__",
+      "calls": 134229,
+      "self_s": 0.01394061,
+      "cumulative_s": 0.01394061
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.max>",
+      "calls": 7518,
+      "self_s": 0.005563118000000001,
+      "cumulative_s": 0.009955291
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 125,
+      "function": "<listcomp>",
+      "calls": 2135,
+      "self_s": 0.009151539,
+      "cumulative_s": 0.009151539
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 239,
+      "function": "<genexpr>",
+      "calls": 52415,
+      "self_s": 0.006678283,
+      "cumulative_s": 0.006678283
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.min>",
+      "calls": 20294,
+      "self_s": 0.006064357,
+      "cumulative_s": 0.006195754
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 200,
+      "function": "<genexpr>",
+      "calls": 51810,
+      "self_s": 0.005606194,
+      "cumulative_s": 0.005606194
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 209,
+      "function": "coefficients",
+      "calls": 464,
+      "self_s": 0.0008735650000000001,
+      "cumulative_s": 0.0050640680000000006
+    },
+    {
+      "file": "physical.py",
+      "line": 46,
+      "function": "additive_coeffs",
+      "calls": 576,
+      "self_s": 0.000614597,
+      "cumulative_s": 0.0046216040000000005
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 49,
+      "function": "construct",
+      "calls": 1,
+      "self_s": 0.000738694,
+      "cumulative_s": 0.00427866
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 196,
+      "function": "<genexpr>",
+      "calls": 24335,
+      "self_s": 0.004274899,
+      "cumulative_s": 0.004274899
+    },
+    {
+      "file": "physical.py",
+      "line": 9,
+      "function": "metrics",
+      "calls": 576,
+      "self_s": 0.0017583380000000001,
+      "cumulative_s": 0.004007007
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 246,
+      "function": "<genexpr>",
+      "calls": 7632,
+      "self_s": 0.003148339,
+      "cumulative_s": 0.003148339
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 32,
+      "function": "_fill",
+      "calls": 112,
+      "self_s": 0.001001217,
+      "cumulative_s": 0.001535424
+    },
+    {
+      "file": "physical.py",
+      "line": 15,
+      "function": "<genexpr>",
+      "calls": 1674,
+      "self_s": 0.0013965870000000001,
+      "cumulative_s": 0.0013965870000000001
+    }
+  ]
+}

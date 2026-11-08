@@ -1,0 +1,261 @@
+{
+  "solver": "exact",
+  "case": "stress_1635_stock_count_scrap_length",
+  "hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb",
+  "budget_s": 3,
+  "status": "feasible",
+  "verified": true,
+  "values": {
+    "stock_count": 227,
+    "material_cost": 0,
+    "total_stock_length": 147400000,
+    "scrap_length": 2316500,
+    "reusable_remnant": 0,
+    "distinct_patterns": 54
+  },
+  "nodes": 81408,
+  "model": null,
+  "profile_total_s": 3.0077651590000016,
+  "hotspots": [
+    {
+      "file": "exact_engine.py",
+      "line": 146,
+      "function": "solve",
+      "calls": 1,
+      "self_s": 0.00021804900000000003,
+      "cumulative_s": 3.0077645680000002
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 181,
+      "function": "dfs",
+      "calls": 81408,
+      "self_s": 1.1717455780000001,
+      "cumulative_s": 3.002250162
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 175,
+      "function": "bound_key",
+      "calls": 80615,
+      "self_s": 0.104376387,
+      "cumulative_s": 1.0189785070000001
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 84,
+      "function": "_lower_bounds",
+      "calls": 80616,
+      "self_s": 0.44069194500000003,
+      "cumulative_s": 0.8708001150000001
+    },
+    {
+      "file": "physical.py",
+      "line": 46,
+      "function": "additive_coeffs",
+      "calls": 81519,
+      "self_s": 0.051639548,
+      "cumulative_s": 0.502275932
+    },
+    {
+      "file": "physical.py",
+      "line": 9,
+      "function": "metrics",
+      "calls": 81519,
+      "self_s": 0.16959563700000002,
+      "cumulative_s": 0.450636384
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.sum>",
+      "calls": 163150,
+      "self_s": 0.07507327700000001,
+      "cumulative_s": 0.267095104
+    },
+    {
+      "file": "physical.py",
+      "line": 15,
+      "function": "<genexpr>",
+      "calls": 235822,
+      "self_s": 0.191444565,
+      "cumulative_s": 0.191444565
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 115,
+      "function": "_patterns_with",
+      "calls": 82365,
+      "self_s": 0.033353174,
+      "cumulative_s": 0.17803734000000002
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 128,
+      "function": "rec",
+      "calls": 256836,
+      "self_s": 0.12495241100000001,
+      "cumulative_s": 0.13725684600000002
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.max>",
+      "calls": 81630,
+      "self_s": 0.068122206,
+      "cumulative_s": 0.12660074000000002
+    },
+    {
+      "file": "fractions.py",
+      "line": 62,
+      "function": "__new__",
+      "calls": 80728,
+      "self_s": 0.09782616200000001,
+      "cumulative_s": 0.124193468
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method math.ceil>",
+      "calls": 80616,
+      "self_s": 0.028789413000000003,
+      "cumulative_s": 0.09813413700000001
+    },
+    {
+      "file": "__init__.py",
+      "line": 587,
+      "function": "__init__",
+      "calls": 80618,
+      "self_s": 0.058243389000000007,
+      "cumulative_s": 0.07100403400000001
+    },
+    {
+      "file": "fractions.py",
+      "line": 615,
+      "function": "__ceil__",
+      "calls": 80616,
+      "self_s": 0.049675562000000006,
+      "cumulative_s": 0.06934472400000001
+    },
+    {
+      "file": "__init__.py",
+      "line": 728,
+      "function": "__delitem__",
+      "calls": 80844,
+      "self_s": 0.057758247000000006,
+      "cumulative_s": 0.057758247000000006
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 96,
+      "function": "<genexpr>",
+      "calls": 241848,
+      "self_s": 0.054575244,
+      "cumulative_s": 0.054575244
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 179,
+      "function": "<genexpr>",
+      "calls": 241845,
+      "self_s": 0.043838140000000005,
+      "cumulative_s": 0.043838140000000005
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.any>",
+      "calls": 81464,
+      "self_s": 0.024718659,
+      "cumulative_s": 0.024718659
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.min>",
+      "calls": 95777,
+      "self_s": 0.018783645,
+      "cumulative_s": 0.018912848
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.len>",
+      "calls": 179171,
+      "self_s": 0.017425871000000002,
+      "cumulative_s": 0.017425871000000002
+    },
+    {
+      "file": "__init__.py",
+      "line": 601,
+      "function": "__missing__",
+      "calls": 161569,
+      "self_s": 0.015747541,
+      "cumulative_s": 0.015747541
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method math.gcd>",
+      "calls": 80728,
+      "self_s": 0.013822757000000001,
+      "cumulative_s": 0.013822757000000001
+    },
+    {
+      "file": "__init__.py",
+      "line": 660,
+      "function": "update",
+      "calls": 80618,
+      "self_s": 0.012760645000000001,
+      "cumulative_s": 0.012760645000000001
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method __new__ of type object at 0x558e24490610>",
+      "calls": 80728,
+      "self_s": 0.012544549,
+      "cumulative_s": 0.012544549
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<method 'get' of 'dict' objects>",
+      "calls": 27809,
+      "self_s": 0.011465369000000001,
+      "cumulative_s": 0.011465369000000001
+    },
+    {
+      "file": "exact_engine.py",
+      "line": 198,
+      "function": "<genexpr>",
+      "calls": 80211,
+      "self_s": 0.011261766000000001,
+      "cumulative_s": 0.011261766000000001
+    },
+    {
+      "file": "fractions.py",
+      "line": 257,
+      "function": "numerator",
+      "calls": 80728,
+      "self_s": 0.010315046000000001,
+      "cumulative_s": 0.010315046000000001
+    },
+    {
+      "file": "fractions.py",
+      "line": 261,
+      "function": "denominator",
+      "calls": 80672,
+      "self_s": 0.009374123,
+      "cumulative_s": 0.009374123
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<method 'items' of 'dict' objects>",
+      "calls": 80733,
+      "self_s": 0.009123062000000001,
+      "cumulative_s": 0.009123062000000001
+    }
+  ]
+}

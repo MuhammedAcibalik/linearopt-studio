@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import json
+import math
 from pathlib import Path
 import statistics
 
@@ -11,7 +12,7 @@ def key(record):
 
 
 def render(before, after):
-    for field in ("cpu_units", "memory_limit_bytes", "affinity", "native_threads", "topology", "limited_portfolio"):
+    for field in ("kernel", "python", "cpu_units", "memory_limit_bytes", "affinity", "native_threads", "topology", "limited_portfolio"):
         if before.get(field) != after.get(field):
             raise ValueError("Unmatched resource/topology control: " + field)
     indexed = [{(r["name"], r["repetition"]): r for r in d["results"]} for d in (before, after)]
@@ -28,9 +29,12 @@ def render(before, after):
             "|---|---|---|---|---|"]
     memory = ["| Case | Worker / Hub / children / execution peak MiB before → after | Cgroup peak MiB before → after | Native CPU median s before → after |",
               "|---|---|---|---|"]
+    timing = ["| Case | Queue/claim median s before → after | Startup first-event by s before → after | Best independently observed by s after | Initial bound by s before → after | After cert / final check / Hub cleanup median s | Proven levels by median s after |",
+              "|---|---|---|---|---|---|---|"]
     def stats(rs, field):
         values = [r["timings"][field] for r in rs if r.get("timings") and r["timings"].get(field) is not None]
-        return f"{statistics.median(values):.4f} / {max(values):.4f} / {statistics.pvariance(values):.6f}" if values else "—"
+        values.sort()
+        return f"{statistics.median(values):.4f} / {values[math.ceil(.95 * len(values))-1]:.4f} / {statistics.pvariance(values):.6f}" if values else "—"
     def median(rs, field):
         values = [r["timings"][field] for r in rs if r.get("timings") and r["timings"].get(field) is not None]
         return f"{statistics.median(values):.4f}" if values else "—"
@@ -42,24 +46,34 @@ def render(before, after):
             return str([v["value"] for v in r["objective_vector"]])
         return values(valid[0]) + (" .. " + values(valid[-1]) if key(valid[0]) != key(valid[-1]) else "")
     def mem(rs):
-        fields = ["worker_rss_bytes", "hub_peak_rss_bytes", "solver_children_peak_rss_bytes", "execution_peak_rss_bytes"]
-        return " / ".join(f"{max((r.get('worker_metrics') or {}).get(f, 0) for r in rs) / 2**20:.1f}" for f in fields)
+        fields = ["hub_peak_rss_bytes", "solver_children_peak_rss_bytes", "execution_peak_rss_bytes"]
+        worker = max(r["worker_sampled_peak_rss_bytes"] for r in rs) / 2**20
+        return f"{worker:.1f} / " + " / ".join(f"{max((r.get('worker_metrics') or {}).get(f, 0) for r in rs) / 2**20:.1f}" for f in fields)
     def cgroup(rs):
         return f"{max((r.get('worker_metrics') or {}).get('cgroup_memory_peak_bytes', 0) or 0 for r in rs) / 2**20:.1f}"
     def cpu(rs):
         return f"{statistics.median(sum(a.get('cpu_s') or 0 for a in r['attempts']) for r in rs):.3f}"
+    def boundary(rs, field):
+        values = [b[field] for r in rs for b in r.get("execution_boundaries", []) if field in b]
+        return f"{statistics.median(values):.4f}" if values else "—"
     names = list(dict.fromkeys(r["name"] for r in before["results"]))
     for name in names:
         rs = [[r for r in d["results"] if r["name"] == name] for d in (before, after)]
         bounds = sorted({str(r.get("bounds", {}).get("lower")) + "/" + str(r.get("bounds", {}).get("upper")) for r in rs[1] if r.get("bounds")})
         rows.append(f"| {name} | {vectors(rs[0])} → {vectors(rs[1])} | {stats(rs[0], 'total_s')} → {stats(rs[1], 'total_s')} | {median(rs[0], 'first_feasible_s')} → {median(rs[1], 'first_feasible_s')} | {', '.join(bounds) or '—'} |")
         memory.append(f"| {name} | {mem(rs[0])} → {mem(rs[1])} | {cgroup(rs[0])} → {cgroup(rs[1])} | {cpu(rs[0])} → {cpu(rs[1])} |")
+        levels = {}
+        for r in rs[1]:
+            for i, level in enumerate(r.get("level_records") or []):
+                levels.setdefault(i, []).append(level["proven_by_s"])
+        proven = ", ".join(f"L{i+1}≤{statistics.median(values):.4f}" for i, values in levels.items()) or "none"
+        timing.append(f"| {name} | {boundary(rs[0], 'queue_claim_s')} → {boundary(rs[1], 'queue_claim_s')} | {boundary(rs[0], 'startup_first_event_by_s')} → {boundary(rs[1], 'startup_first_event_by_s')} | {median(rs[1], 'best_incumbent_s')} | ≤{median(rs[0], 'presolve_s')} → {median(rs[1], 'first_independent_bound_s')} | {median(rs[1], 'certification_s')} / {median(rs[1], 'final_verification_s')} / {median(rs[1], 'solver_cleanup_s')} | {proven} |")
     outcomes = [{"jobs": Counter(r["job_state"] for r in d["results"]),
         "guarantees": Counter(r.get("guarantee") for r in d["results"]),
         "attempt_outcomes": Counter(a["outcome"] for r in d["results"] for a in r["attempts"]),
         "retries": sum(max(0, r["attempt"] - 1) for r in d["results"]),
         "orphans": sum((r.get("worker_metrics") or {}).get("orphans_remaining", 0) for r in d["results"])} for d in (before, after)]
-    return "\n".join(rows) + "\n\n" + "\n".join(memory) + "\n\nBefore/after outcomes:\n\n```json\n" + json.dumps(outcomes, indent=2) + "\n```\n"
+    return "\n".join(rows) + "\n\n" + "\n".join(memory) + "\n\n" + "\n".join(timing) + "\n\nTiming bounds refer to independent Hub observations; first bound is the initial relaxation, stronger final bounds are verified by total Hub time. Baseline time to best is only bounded by first-feasible .. total. No primal means no upper bound/gap. A zero primary gap does not prove remaining levels. Native CPU excludes missing rusage from errored/crashed/stopped children; RSS/cgroup figures are sampled, not isolated job limits.\n\nBefore/after outcomes:\n\n```json\n" + json.dumps(outcomes, indent=2) + "\n```\n"
 
 
 if __name__ == "__main__":

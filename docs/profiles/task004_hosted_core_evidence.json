@@ -1,0 +1,198 @@
+{
+  "format": "lo-hosted-evidence/1",
+  "algorithm_commit": "4b55e704f68add0b5a336a1c3c0ca11aa5b60f80",
+  "runs": [
+    {
+      "run_id": 42475918953,
+      "url": "https://github.com/MuhammedAcibalik/linearopt-studio/actions/runs/42475918953",
+      "status": "completed",
+      "conclusion": "success",
+      "jobs": [
+        {
+          "name": "backend",
+          "databaseId": 128717150591,
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "frontend",
+          "databaseId": 128717150794,
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "prior-evidence",
+          "databaseId": 128717151561,
+          "status": "completed",
+          "conclusion": "skipped"
+        }
+      ],
+      "notices": [
+        {
+          "title": "Verified backend kernel",
+          "message": "6.8.0-1070-azure"
+        },
+        {
+          "title": "Independent oracle coverage",
+          "message": "{\"adapter_outcomes\": {\"cg:feasible\": 422, \"cg:incompatible\": 2200, \"cg:unknown\": 450, \"exact:incompatible\": 1702, \"exact:infeasible\": 719, \"exact:optimal\": 651, \"highs:infeasible\": 1532, \"highs:optimal\": 1540, \"ortools:incompatible\": 2032, \"ortools:infeasible\": 536, \"ortools:optimal\": 504}, \"feasible_instances\": 1540, \"infeasible_instances\": 1532, \"instances\": 3072, \"isolated_adapter_resources\": {\"cg\": {\"cpu_s\": 4.1942260000000005, \"peak_rss_bytes\": 147185664}, \"exact\": {\"cpu_s\": 2.1560599999999996, \"peak_rss_bytes\": 147185664}, \"highs\": {\"cpu_s\": 16.92496, \"peak_rss_bytes\": 147185664}, \"ortools\": {\"cpu_s\": 4.349918000000001, \"peak_rss_bytes\": 147185664}}, \"objective_sequences\": 1956}"
+        },
+        {
+          "title": "Suite test_performance_algorithms",
+          "message": "passed=413 skipped=0 total=413"
+        },
+        {
+          "title": "Suite test_proof_adversarial",
+          "message": "passed=77 skipped=0 total=77"
+        },
+        {
+          "title": "Suite test_mathematical_oracle",
+          "message": "passed=9426 skipped=5934 total=15360"
+        },
+        {
+          "title": "Suite test_worker_reliability",
+          "message": "passed=109 skipped=0 total=109"
+        },
+        {
+          "title": "Suite test_optimization",
+          "message": "passed=77 skipped=8 total=85"
+        },
+        {
+          "title": "Suite test_data_integrity",
+          "message": "passed=64 skipped=0 total=64"
+        },
+        {
+          "title": "Suite test_authorization",
+          "message": "passed=384 skipped=0 total=384"
+        },
+        {
+          "title": "Backend JUnit results",
+          "message": "passed=10550 skipped=5942 failed=0 errors=0"
+        },
+        {
+          "title": "Backend container limits",
+          "message": "memory=5GiB cpus=2"
+        },
+        {
+          "title": "Pinned Python runtime",
+          "message": "3.11.17 (main, Oct 21 2026, 03:36:44) [GCC 12.2.0]"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 13615352369,
+          "name": "frontend-proof-results",
+          "size_in_bytes": 709,
+          "digest": "sha256:a3e86238dc425c0ee827f243eb852c524a6c77313271aa31b9d618ad90bce449",
+          "expired": false,
+          "expires_at": "2026-11-15T11:29:47Z"
+        },
+        {
+          "id": 13614973559,
+          "name": "synthetic-backend-results",
+          "size_in_bytes": 292825,
+          "digest": "sha256:a1ff324e0cf01b44891b980ea2462126c5345316d135ea0cc5ee0337b779dc0a",
+          "expired": false,
+          "expires_at": "2026-11-15T11:33:08Z"
+        }
+      ]
+    },
+    {
+      "run_id": 42476480465,
+      "url": "https://github.com/MuhammedAcibalik/linearopt-studio/actions/runs/42476480465",
+      "status": "completed",
+      "conclusion": "success",
+      "jobs": [
+        {
+          "name": "backend",
+          "databaseId": 128718856144,
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "frontend",
+          "databaseId": 128718856534,
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "prior-evidence",
+          "databaseId": 128718857360,
+          "status": "completed",
+          "conclusion": "skipped"
+        }
+      ],
+      "notices": [
+        {
+          "title": "Verified backend kernel",
+          "message": "6.8.0-1070-azure"
+        },
+        {
+          "title": "Independent oracle coverage",
+          "message": "{\"adapter_outcomes\": {\"cg:feasible\": 422, \"cg:incompatible\": 2200, \"cg:unknown\": 450, \"exact:incompatible\": 1702, \"exact:infeasible\": 719, \"exact:optimal\": 651, \"highs:infeasible\": 1532, \"highs:optimal\": 1540, \"ortools:incompatible\": 2032, \"ortools:infeasible\": 536, \"ortools:optimal\": 504}, \"feasible_instances\": 1540, \"infeasible_instances\": 1532, \"instances\": 3072, \"isolated_adapter_resources\": {\"cg\": {\"cpu_s\": 3.038528, \"peak_rss_bytes\": 147390464}, \"exact\": {\"cpu_s\": 1.517206, \"peak_rss_bytes\": 147390464}, \"highs\": {\"cpu_s\": 12.140602, \"peak_rss_bytes\": 147390464}, \"ortools\": {\"cpu_s\": 3.156507, \"peak_rss_bytes\": 147390464}}, \"objective_sequences\": 1956}"
+        },
+        {
+          "title": "Suite test_performance_algorithms",
+          "message": "passed=413 skipped=0 total=413"
+        },
+        {
+          "title": "Suite test_proof_adversarial",
+          "message": "passed=77 skipped=0 total=77"
+        },
+        {
+          "title": "Suite test_mathematical_oracle",
+          "message": "passed=9426 skipped=5934 total=15360"
+        },
+        {
+          "title": "Suite test_worker_reliability",
+          "message": "passed=109 skipped=0 total=109"
+        },
+        {
+          "title": "Suite test_optimization",
+          "message": "passed=77 skipped=8 total=85"
+        },
+        {
+          "title": "Suite test_data_integrity",
+          "message": "passed=64 skipped=0 total=64"
+        },
+        {
+          "title": "Suite test_authorization",
+          "message": "passed=384 skipped=0 total=384"
+        },
+        {
+          "title": "Backend JUnit results",
+          "message": "passed=10550 skipped=5942 failed=0 errors=0"
+        },
+        {
+          "title": "Industrial performance",
+          "message": "{\"runs\": 39, \"cases\": 13, \"completed\": 39, \"retries\": 0, \"orphans\": 0, \"limited_portfolio\": true}"
+        },
+        {
+          "title": "Backend container limits",
+          "message": "memory=5GiB cpus=2"
+        },
+        {
+          "title": "Pinned Python runtime",
+          "message": "3.11.17 (main, Oct 21 2026, 03:36:44) [GCC 12.2.0]"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 13616025270,
+          "name": "frontend-proof-results",
+          "size_in_bytes": 708,
+          "digest": "sha256:3c094b8b2976533d86057efb7e0588b07174afdb24a2871d2213ef6e56d191ac",
+          "expired": false,
+          "expires_at": "2026-11-15T11:37:21Z"
+        },
+        {
+          "id": 13615756933,
+          "name": "synthetic-backend-results",
+          "size_in_bytes": 431683,
+          "digest": "sha256:c66876eef1f1c195f1310aeb89c8fde524614f1b35906e9b0f22ddedf3b2fcd2",
+          "expired": false,
+          "expires_at": "2026-11-15T11:43:16Z"
+        }
+      ]
+    }
+  ]
+}

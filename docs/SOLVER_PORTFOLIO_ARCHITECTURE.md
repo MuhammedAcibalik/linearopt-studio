@@ -19,7 +19,7 @@ OR-Tools and HiGHS bundle conflicting native symbols, which is a further reason 
 ## Orchestration
 1. Canonicalize → presolve (part fits no stock / capacity relaxation ⇒ PROVEN_INFEASIBLE with diagnostic).
 2. Constructive incumbent (verified) = time to first feasible.
-3. Capability filter; modes: fast (≤10 s budget), exact, portfolio (user-selected), adaptive (deterministic rules on pattern count & piece count, rationale recorded). Exact Engine always starts in parallel (early fallback).
+3. Bounded deterministic best-fit/evacuation proposals are accepted only after independent primal verification and an exact full-vector improvement. Capability filter; modes: fast (≤10 s budget), exact, portfolio (user-selected), adaptive (bounded pattern probe & piece count, rationale recorded). Exact Engine remains a mandatory compatible fallback. At most min(4, floor(effective CPU cores)) live solver processes; later waves share the original deadline and receive the best checked incumbent. All native adapters use one solver thread.
 4. Collect results from a bounded queue; crashed processes, exceptions and timeouts are recorded. Only an independently checked bound matching the full verified prefix can stop competitors. Adapter proof flags cannot stop the race.
 5. Every solution is published to segment geometry and checked by the independent verifier; objective recomputation must match. Invalid outputs are rejected and never published.
 
@@ -37,3 +37,9 @@ crash (os._exit), exception, timeout (sleep), invalid_output (corrupted plan cla
 
 Detailed proof formats, independent oracle, adversarial counterexamples,
 numerical guards, coverage and limitations: `TASK_003_MATHEMATICAL_AUDIT.md`.
+
+TASK 004 adds incremental CG model/basis and column-pool reuse, bounded hybrid
+integer pricing, demand-bound/pattern-coefficient caches and independently checked
+v2 relaxation/Farley formats. V1 artifacts retain their original interpretation.
+See `TASK_004_EXACT_PERFORMANCE.md` for mathematical justifications, actual
+profiling, repeated paired Worker measurements and remaining proof limits.

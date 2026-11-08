@@ -1,0 +1,255 @@
+{
+  "solver": "cg",
+  "case": "stress_1635_stock_count_scrap_length",
+  "hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb",
+  "budget_s": 3,
+  "status": "error",
+  "error": "IndexError: list index out of range",
+  "verified": null,
+  "values": null,
+  "nodes": null,
+  "model": null,
+  "profile_total_s": 0.9003497569999999,
+  "hotspots": [
+    {
+      "file": "adapter_cg.py",
+      "line": 157,
+      "function": "solve",
+      "calls": 1,
+      "self_s": 0.000219451,
+      "cumulative_s": 0.9004531750000001
+    },
+    {
+      "file": "adapter_cg.py",
+      "line": 39,
+      "function": "_cg",
+      "calls": 1,
+      "self_s": 0.0026216010000000003,
+      "cumulative_s": 0.9001805340000001
+    },
+    {
+      "file": "adapter_cg.py",
+      "line": 29,
+      "function": "_price",
+      "calls": 26,
+      "self_s": 0.00025641600000000003,
+      "cumulative_s": 0.756368499
+    },
+    {
+      "file": "bounds.py",
+      "line": 16,
+      "function": "knapsack_upper",
+      "calls": 26,
+      "self_s": 0.059213690000000006,
+      "cumulative_s": 0.755223442
+    },
+    {
+      "file": "bounds.py",
+      "line": 21,
+      "function": "frac_ub",
+      "calls": 22763,
+      "self_s": 0.06934029600000001,
+      "cumulative_s": 0.554912062
+    },
+    {
+      "file": "fractions.py",
+      "line": 357,
+      "function": "forward",
+      "calls": 68289,
+      "self_s": 0.03658297,
+      "cumulative_s": 0.23464098400000002
+    },
+    {
+      "file": "fractions.py",
+      "line": 369,
+      "function": "reverse",
+      "calls": 45526,
+      "self_s": 0.025474878000000003,
+      "cumulative_s": 0.168166171
+    },
+    {
+      "file": "fractions.py",
+      "line": 62,
+      "function": "__new__",
+      "calls": 182884,
+      "self_s": 0.12190474100000001,
+      "cumulative_s": 0.14532128
+    },
+    {
+      "file": "fractions.py",
+      "line": 484,
+      "function": "_mul",
+      "calls": 45526,
+      "self_s": 0.069978078,
+      "cumulative_s": 0.124888072
+    },
+    {
+      "file": "fractions.py",
+      "line": 452,
+      "function": "_add",
+      "calls": 45526,
+      "self_s": 0.06889357800000001,
+      "cumulative_s": 0.12235764600000001
+    },
+    {
+      "file": "fractions.py",
+      "line": 699,
+      "function": "_richcmp",
+      "calls": 71111,
+      "self_s": 0.057277324000000004,
+      "cumulative_s": 0.11819832000000001
+    },
+    {
+      "file": "<frozen importlib._bootstrap>",
+      "line": 1165,
+      "function": "_find_and_load",
+      "calls": 89,
+      "self_s": 0.00043233100000000005,
+      "cumulative_s": 0.08945308
+    },
+    {
+      "file": "<frozen importlib._bootstrap>",
+      "line": 1120,
+      "function": "_find_and_load_unlocked",
+      "calls": 89,
+      "self_s": 0.001050942,
+      "cumulative_s": 0.089417727
+    },
+    {
+      "file": "<frozen importlib._bootstrap>",
+      "line": 666,
+      "function": "_load_unlocked",
+      "calls": 87,
+      "self_s": 0.00030728200000000003,
+      "cumulative_s": 0.089201851
+    },
+    {
+      "file": "<frozen importlib._bootstrap_external>",
+      "line": 934,
+      "function": "exec_module",
+      "calls": 84,
+      "self_s": 0.000165357,
+      "cumulative_s": 0.08915577100000001
+    },
+    {
+      "file": "<frozen importlib._bootstrap>",
+      "line": 233,
+      "function": "_call_with_frames_removed",
+      "calls": 219,
+      "self_s": 0.000151865,
+      "cumulative_s": 0.08905225500000001
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.exec>",
+      "calls": 84,
+      "self_s": 0.000549491,
+      "cumulative_s": 0.08904566600000001
+    },
+    {
+      "file": "__init__.py",
+      "line": 1,
+      "function": "<module>",
+      "calls": 1,
+      "self_s": 2.2213000000000002e-05,
+      "cumulative_s": 0.089041539
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.isinstance>",
+      "calls": 218531,
+      "self_s": 0.044920199,
+      "cumulative_s": 0.08859660200000001
+    },
+    {
+      "file": "fractions.py",
+      "line": 729,
+      "function": "__le__",
+      "calls": 45526,
+      "self_s": 0.01678104,
+      "cumulative_s": 0.081006804
+    },
+    {
+      "file": "highs.py",
+      "line": 1,
+      "function": "<module>",
+      "calls": 1,
+      "self_s": 6.1293e-05,
+      "cumulative_s": 0.080126999
+    },
+    {
+      "file": "__init__.py",
+      "line": 1,
+      "function": "<module>",
+      "calls": 1,
+      "self_s": 0.000300295,
+      "cumulative_s": 0.078526433
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.__import__>",
+      "calls": 390,
+      "self_s": 0.000397951,
+      "cumulative_s": 0.07464385000000001
+    },
+    {
+      "file": "<frozen importlib._bootstrap>",
+      "line": 1207,
+      "function": "_handle_fromlist",
+      "calls": 144,
+      "self_s": 0.000380591,
+      "cumulative_s": 0.073556884
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.min>",
+      "calls": 47763,
+      "self_s": 0.014345393000000001,
+      "cumulative_s": 0.07275010500000001
+    },
+    {
+      "file": "fractions.py",
+      "line": 721,
+      "function": "__lt__",
+      "calls": 25585,
+      "self_s": 0.010210293,
+      "cumulative_s": 0.064182849
+    },
+    {
+      "file": "fractions.py",
+      "line": 468,
+      "function": "_sub",
+      "calls": 22763,
+      "self_s": 0.031683931,
+      "cumulative_s": 0.056352259
+    },
+    {
+      "file": "<frozen abc>",
+      "line": 117,
+      "function": "__instancecheck__",
+      "calls": 117570,
+      "self_s": 0.025407859,
+      "cumulative_s": 0.043676403
+    },
+    {
+      "file": "__init__.py",
+      "line": 1,
+      "function": "<module>",
+      "calls": 1,
+      "self_s": 1.5957e-05,
+      "cumulative_s": 0.037351265
+    },
+    {
+      "file": "__config__.py",
+      "line": 1,
+      "function": "<module>",
+      "calls": 1,
+      "self_s": 3.1757e-05,
+      "cumulative_s": 0.036943539000000004
+    }
+  ]
+}

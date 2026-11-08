@@ -1,0 +1,266 @@
+{
+  "solver": "cg",
+  "case": "stress_1635_stock_count_scrap_length",
+  "hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb",
+  "budget_s": 3,
+  "status": "feasible",
+  "error": null,
+  "verified": true,
+  "values": {
+    "stock_count": 228,
+    "material_cost": 0,
+    "total_stock_length": 147750000,
+    "scrap_length": 2666500,
+    "reusable_remnant": 0,
+    "distinct_patterns": 43
+  },
+  "nodes": null,
+  "model": {
+    "rows": 30,
+    "lp_solves": 8,
+    "columns": 181
+  },
+  "profile_total_s": 2.433028878000005,
+  "hotspots": [
+    {
+      "file": "adapter_cg.py",
+      "line": 185,
+      "function": "solve",
+      "calls": 1,
+      "self_s": 0.000462366,
+      "cumulative_s": 2.433332719
+    },
+    {
+      "file": "adapter_cg.py",
+      "line": 39,
+      "function": "_cg",
+      "calls": 2,
+      "self_s": 0.0013279020000000002,
+      "cumulative_s": 2.054410647
+    },
+    {
+      "file": "adapter_cg.py",
+      "line": 29,
+      "function": "_price",
+      "calls": 14,
+      "self_s": 0.00026157700000000003,
+      "cumulative_s": 1.952415521
+    },
+    {
+      "file": "bounds.py",
+      "line": 86,
+      "function": "knapsack_upper",
+      "calls": 14,
+      "self_s": 0.021367215000000002,
+      "cumulative_s": 1.9515626560000001
+    },
+    {
+      "file": "bounds.py",
+      "line": 20,
+      "function": "_dynamic_knapsack",
+      "calls": 10,
+      "self_s": 1.5361802960000002,
+      "cumulative_s": 1.713541867
+    },
+    {
+      "file": "adapter_cg.py",
+      "line": 160,
+      "function": "_restricted_ip",
+      "calls": 1,
+      "self_s": 0.000141275,
+      "cumulative_s": 0.37494220300000003
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method highspy._core.run>",
+      "calls": 9,
+      "self_s": 0.365855855,
+      "cumulative_s": 0.365855855
+    },
+    {
+      "file": "highs.py",
+      "line": 305,
+      "function": "minimize",
+      "calls": 1,
+      "self_s": 1.5072e-05,
+      "cumulative_s": 0.361228417
+    },
+    {
+      "file": "highs.py",
+      "line": 124,
+      "function": "solve",
+      "calls": 1,
+      "self_s": 8.052e-06,
+      "cumulative_s": 0.361050499
+    },
+    {
+      "file": "bounds.py",
+      "line": 96,
+      "function": "frac_ub",
+      "calls": 6470,
+      "self_s": 0.020706141,
+      "cumulative_s": 0.167307476
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<method 'append' of 'collections.deque' objects>",
+      "calls": 1891200,
+      "self_s": 0.096615616,
+      "cumulative_s": 0.096615616
+    },
+    {
+      "file": "<frozen importlib._bootstrap>",
+      "line": 1165,
+      "function": "_find_and_load",
+      "calls": 89,
+      "self_s": 0.00045816600000000003,
+      "cumulative_s": 0.088832753
+    },
+    {
+      "file": "<frozen importlib._bootstrap>",
+      "line": 1120,
+      "function": "_find_and_load_unlocked",
+      "calls": 89,
+      "self_s": 0.00038695,
+      "cumulative_s": 0.08879587800000001
+    },
+    {
+      "file": "<frozen importlib._bootstrap>",
+      "line": 666,
+      "function": "_load_unlocked",
+      "calls": 87,
+      "self_s": 0.00038007400000000005,
+      "cumulative_s": 0.08857769800000001
+    },
+    {
+      "file": "<frozen importlib._bootstrap_external>",
+      "line": 934,
+      "function": "exec_module",
+      "calls": 84,
+      "self_s": 0.00022565100000000003,
+      "cumulative_s": 0.088531389
+    },
+    {
+      "file": "<frozen importlib._bootstrap>",
+      "line": 233,
+      "function": "_call_with_frames_removed",
+      "calls": 219,
+      "self_s": 0.00021021900000000001,
+      "cumulative_s": 0.088423285
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.exec>",
+      "calls": 84,
+      "self_s": 0.000752963,
+      "cumulative_s": 0.08842032000000001
+    },
+    {
+      "file": "__init__.py",
+      "line": 1,
+      "function": "<module>",
+      "calls": 1,
+      "self_s": 2.4256000000000003e-05,
+      "cumulative_s": 0.08841610400000001
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<method 'pop' of 'collections.deque' objects>",
+      "calls": 1555861,
+      "self_s": 0.080216732,
+      "cumulative_s": 0.080216732
+    },
+    {
+      "file": "highs.py",
+      "line": 1,
+      "function": "<module>",
+      "calls": 1,
+      "self_s": 5.6510000000000006e-05,
+      "cumulative_s": 0.079535616
+    },
+    {
+      "file": "__init__.py",
+      "line": 1,
+      "function": "<module>",
+      "calls": 1,
+      "self_s": 0.000394674,
+      "cumulative_s": 0.07805231600000001
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.__import__>",
+      "calls": 390,
+      "self_s": 0.00039929600000000005,
+      "cumulative_s": 0.074628516
+    },
+    {
+      "file": "<frozen importlib._bootstrap>",
+      "line": 1207,
+      "function": "_handle_fromlist",
+      "calls": 144,
+      "self_s": 0.00030439700000000003,
+      "cumulative_s": 0.073392012
+    },
+    {
+      "file": "fractions.py",
+      "line": 357,
+      "function": "forward",
+      "calls": 19410,
+      "self_s": 0.011174752000000001,
+      "cumulative_s": 0.07017576
+    },
+    {
+      "file": "fractions.py",
+      "line": 369,
+      "function": "reverse",
+      "calls": 12940,
+      "self_s": 0.008125042,
+      "cumulative_s": 0.051219072000000004
+    },
+    {
+      "file": "fractions.py",
+      "line": 62,
+      "function": "__new__",
+      "calls": 52210,
+      "self_s": 0.0398401,
+      "cumulative_s": 0.046960432
+    },
+    {
+      "file": "__init__.py",
+      "line": 1,
+      "function": "<module>",
+      "calls": 1,
+      "self_s": 1.5844e-05,
+      "cumulative_s": 0.037962347
+    },
+    {
+      "file": "fractions.py",
+      "line": 452,
+      "function": "_add",
+      "calls": 12940,
+      "self_s": 0.020218004,
+      "cumulative_s": 0.037231346000000005
+    },
+    {
+      "file": "fractions.py",
+      "line": 484,
+      "function": "_mul",
+      "calls": 12940,
+      "self_s": 0.020213665000000002,
+      "cumulative_s": 0.036651592000000004
+    },
+    {
+      "file": "fractions.py",
+      "line": 699,
+      "function": "_richcmp",
+      "calls": 20973,
+      "self_s": 0.017750722,
+      "cumulative_s": 0.036342034
+    }
+  ]
+}
