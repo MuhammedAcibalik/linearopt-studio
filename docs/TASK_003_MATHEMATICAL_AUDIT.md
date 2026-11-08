@@ -339,6 +339,14 @@ Run 42469809818 still received setup-python HTTP 504 with pip cache disabled;
 its runtime notice established that Python 3.11.17 was NOT preinstalled. The
 official immutable-image path above was therefore exercised locally with all
 six suites before pushing. No new environment network grants were requested.
+Its first hosted image check verified Python 3.11.17, but run 42471190959 then
+exited 125 while starting the test container, before JUnit existed. The launcher
+now caps requested CPUs at the minimum of four, process affinity and actual
+Docker-daemon CPU count, instead of assuming four CPUs on every runner. A
+controlled local request for six CPUs on a five-CPU daemon reproduced Docker
+exit 125. The current launcher emits its actual limits, and bootstrap stdout/
+stderr is retained with bounded redacted annotation context; missing JUnit still
+fails verification. No test is inferred to have passed after a bootstrap error.
 
 No database/index migration is required. New results carry Hub 0.2.0 and a
 versioned certification receipt. Historical results retain their original data

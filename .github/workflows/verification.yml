@@ -119,7 +119,8 @@ jobs:
           print("::notice title=Pinned Python runtime::" + sys.version)
           ' | tee -a "$RUNNER_TEMP/backend-environment.txt"
       - name: Test authorization, integrity, workers and mathematical certification
-        run: bash backend/scripts/ci_backend.sh
+        run: |
+          bash backend/scripts/ci_backend.sh 2>&1 | tee "$RUNNER_TEMP/backend-execution.log"
       - name: Publish actual JUnit counts and resource evidence
         if: always()
         run: |
@@ -131,6 +132,15 @@ jobs:
           from xml.etree import ElementTree
           path = Path(os.environ["RUNNER_TEMP"]) / "backend-results.xml"
           if not path.exists():
+              execution_log = Path(os.environ["RUNNER_TEMP"]) / "backend-execution.log"
+              detail = execution_log.read_text(errors="replace")[-8000:] if execution_log.exists() else "Execution log not produced"
+              for value in (os.environ.get("GH_TOKEN"), os.environ.get("CLERK_SECRET_KEY"), os.environ.get("CLERK_PUBLISHABLE_KEY")):
+                  if value:
+                      detail = detail.replace(value, "[redacted]")
+              detail = re.sub(r"https?://\S+", "[URL redacted]", detail)
+              detail = re.sub(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", "[redacted session]", detail)
+              detail = re.sub(r"(?:sk|pk)_(?:test|live)_[A-Za-z0-9_-]+", "[redacted key]", detail)
+              print("::notice title=Backend bootstrap failure context::" + json.dumps(detail).replace("%", "%25"))
               raise SystemExit("Backend JUnit evidence missing; inspect the failed prerequisite/test step")
           cases = list(ElementTree.parse(path).getroot().iter("testcase"))
           required = ("test_authorization", "test_data_integrity", "test_optimization", "test_worker_reliability", "test_mathematical_oracle", "test_proof_adversarial")
@@ -189,6 +199,7 @@ jobs:
           name: synthetic-backend-results
           path: |
             ${{ runner.temp }}/backend-results.xml
+            ${{ runner.temp }}/backend-execution.log
             ${{ runner.temp }}/worker-measurements.json
             ${{ runner.temp }}/math-oracle.json
             ${{ runner.temp }}/backend-environment.txt

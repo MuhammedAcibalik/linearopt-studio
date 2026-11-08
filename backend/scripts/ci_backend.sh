@@ -9,6 +9,14 @@ set -euo pipefail
 : "${MONGODB_CONTAINER:?Isolated MongoDB container is required}"
 : "${PYTHON_IMAGE:?Immutable Python image is required}"
 [[ "$PYTHON_IMAGE" =~ @sha256:[[:xdigit:]]{64}$ ]] || { echo 'Python image must be digest pinned' >&2; exit 1; }
+ci_docker=(env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH
+  docker --host=unix:///var/run/docker.sock)
+ci_cpu_limit=4
+for ci_capacity in "$(nproc)" "$("${ci_docker[@]}" info --format '{{.NCPU}}')"; do
+  [[ "$ci_capacity" =~ ^[1-9][0-9]*$ ]] || { echo 'Cannot verify runner CPU capacity' >&2; exit 1; }
+  if (( ci_capacity < ci_cpu_limit )); then ci_cpu_limit=$ci_capacity; fi
+done
+printf '::notice title=Backend container limits::memory=5GiB cpus=%s\n' "$ci_cpu_limit"
 
 ci_trust_args=()
 if [[ -n "${CODEX_PROXY_CERT:-}" ]]; then
@@ -17,9 +25,8 @@ if [[ -n "${CODEX_PROXY_CERT:-}" ]]; then
     --env PIP_CERT=/run/ci-ca.pem --env SSL_CERT_FILE=/run/ci-ca.pem --env REQUESTS_CA_BUNDLE=/run/ci-ca.pem)
 fi
 
-env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH \
-  docker --host=unix:///var/run/docker.sock run --rm --init \
-  --user "$(id -u):$(id -g)" --memory 5g --cpus 4 \
+"${ci_docker[@]}" run --rm --init \
+  --user "$(id -u):$(id -g)" --memory 5g --cpus "$ci_cpu_limit" \
   --network "container:$MONGODB_CONTAINER" \
   --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" --volume "$RUNNER_TEMP:$RUNNER_TEMP:rw" \
   --workdir "$GITHUB_WORKSPACE/backend" \
