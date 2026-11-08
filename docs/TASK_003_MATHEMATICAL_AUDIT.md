@@ -44,6 +44,13 @@ change, historical-result rewrite or change to cutting/kerf/remnant rules.
    certificate-less legacy global reports to FEASIBLE_NOT_PROVEN and legacy
    infeasibility reports to UNKNOWN. Independent flags/bounds are withheld, the
    original report is labelled separately, and the database record is unchanged.
+10. The first hosted run exposed a pre-existing test race, not a failed solver
+    proof: job COMPLETED is visible before its separate organization admission
+    release write. The test incorrectly demanded cross-document atomic
+    visibility on standalone MongoDB. It now requires release within a bounded
+    healthy recovery interval; six controlled terminal/release interleavings and
+    two lost-release-ack cases enforce actual release/recovery and terminal
+    immutability. Production fencing/admission code is unchanged.
 
 ## Canonical formulation audit
 
@@ -281,6 +288,18 @@ JSON are retained seven days. No unsupported solver combination is hidden by
 dropping its test. Final hosted completion requires both jobs green for the
 actual pushed SHA; local results alone are not hosted success.
 
+Hosted run [42402350776](https://github.com/MuhammedAcibalik/linearopt-studio/actions/runs/42402350776)
+on 248f237 actually returned backend 10127 PASS, 5942 SKIP, one FAIL; frontend
+was SUCCESS. All mathematical oracle/adversarial tests passed. The failing case
+was test_real_worker_process_runs_existing_hub_and_independent_verifier at its
+immediate organization-reservation assertion. It is preserved as a failed run,
+not relabelled successful. A read-only manual prior-evidence job recovered its
+original JUnit failure through GitHub check annotations without expanding this
+environment's network allowlist. Normal verification jobs remain mandatory;
+the optional diagnostic reader contains no tests and grants only actions:read.
+Current JUnit reporting also identifies failed synthetic cases with session/key
+redaction, rather than requiring signed blob downloads to identify a failure.
+
 No database/index migration is required. New results carry Hub 0.2.0 and a
 versioned certification receipt. Historical results retain their original data
 and proof provenance in storage. Detail/list/project projections distinguish
@@ -306,8 +325,9 @@ machine sequencing. The larger stress incumbent can vary with native scheduling.
 
 ## Executed local verification and exact change map
 
-The final six-suite command above returned **10128 passed, 5942 skipped, zero
-failed/errors in 92.87 s**, with ten existing FastAPI lifecycle deprecations.
+The final six-suite command above, including the hosted-release regression,
+returned **10136 passed, 5942 skipped, zero failed/errors in 99.40 s**, with ten
+existing FastAPI lifecycle deprecations.
 No test marked a false optimum/infeasibility as acceptable.
 
 | Suite | PASS | SKIP |
@@ -315,7 +335,7 @@ No test marked a false optimum/infeasibility as acceptable.
 | Authorization | 384 | 0 |
 | Data integrity | 64 | 0 |
 | Existing optimization | 77 | 8 |
-| Worker reliability | 101 | 0 |
+| Worker reliability | 109 | 0 |
 | Independent mathematical oracle | 9426 | 5934 |
 | Adversarial proof/certificate/history | 76 | 0 |
 
@@ -326,6 +346,11 @@ passed (0.849 s Jest), production build compiled successfully (12.83 s).
 actionlint, shell syntax checks, diff checks and changed-file credential scans
 passed. Local and hosted evidence are distinct; hosted results are attached to
 the pushed revision in Actions notices, JUnit/JSON artifacts and the final report.
+The nine focused tests (original real worker case, six controlled visibility
+windows and two release-ack failures) also passed in 3.51 s. On environment
+resume, the isolated test MongoDB had stopped; it was restarted and its 8.0.34
+health checked before these successful runs. No application/user database was
+used for the recovery tests.
 
 | Changed file | Role |
 |---|---|
@@ -348,6 +373,7 @@ the pushed revision in Actions notices, JUnit/JSON artifacts and the final repor
 | `backend/tests/test_mathematical_oracle.py` | Complete objective-sequence/oracle matrix and outcome evidence |
 | `backend/tests/test_proof_adversarial.py` | False evidence, process, numerical, projection and history regressions |
 | `backend/tests/test_authorization.py` | Legacy proof-flag expectation; financial protection retained |
+| `backend/tests/test_worker_reliability.py` | Bounded durable admission-release observation, six controlled visibility races and two lost-release-ack recovery cases |
 | `frontend/src/lib/proof.js` | Convert normalized maximization bounds to physical order |
 | `frontend/src/lib/proof.test.js` | Five bound/sign/legacy regression cases |
 | `frontend/src/pages/JobDetail.jsx` | Honest solver/primal labels and scaled physical bound presentation |

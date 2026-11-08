@@ -270,6 +270,18 @@ def wait_for(store, jid, predicate, timeout=20):
     raise AssertionError("Timed out waiting for the controlled worker state")
 
 
+def wait_for_admission_release(store, job, timeout=5):
+    """Terminal publication precedes the recoverable organization release write."""
+    import time
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        org = store.db.organizations.find_one({"id": job["org_id"]})
+        if job["id"] not in org.get("job_admissions", {}):
+            return org
+        time.sleep(0.01)
+    raise AssertionError("Terminal job admission was not released within the bounded recovery interval")
+
+
 def stop_worker(p):
     import signal
     if p.poll() is None:
@@ -299,9 +311,67 @@ def test_real_worker_process_runs_existing_hub_and_independent_verifier(store, a
         metrics = doc["execution_metrics"]
         assert metrics["orphans_remaining"] == 0
         assert metrics["hub_peak_rss_bytes"] > 0 and metrics["solver_children_peak_rss_bytes"] > 0
-        assert job["id"] not in store.db.organizations.find_one({"id": "A"})["job_admissions"]
+        wait_for_admission_release(store, job)
     finally:
         stop_worker(p)
+
+
+@pytest.mark.parametrize("iteration", range(6))
+def test_terminal_visibility_precedes_bounded_admission_release(store, api, monkeypatch, iteration):
+    """Force the exact standalone-MongoDB interleaving observed on GitHub."""
+    job = seed(store, api)
+    claim = store.claim(job, "worker")
+    entered, resume = threading.Event(), threading.Event()
+    release = store.release
+    def paused(org_id, jid):
+        entered.set()
+        if not resume.wait(5):
+            raise AssertionError("Controlled release was not resumed")
+        return release(org_id, jid)
+    monkeypatch.setattr(store, "release", paused)
+    with ThreadPoolExecutor(1) as pool:
+        pending = pool.submit(store.finish, claim, {"status": "UNKNOWN"})
+        try:
+            assert entered.wait(5)
+            terminal = store.jobs.find_one({"id": job["id"]})
+            assert terminal["state"] == "COMPLETED"
+            assert job["id"] in store.db.organizations.find_one({"id": "A"})["job_admissions"]
+            assert not pending.done()
+        finally:
+            resume.set()
+        assert pending.result(timeout=5)
+    wait_for_admission_release(store, job)
+    assert store.jobs.find_one({"id": job["id"]}) == terminal
+
+
+@pytest.mark.parametrize("committed", [False, True])
+def test_lost_admission_release_ack_recovers_without_terminal_rewrite(store, api, monkeypatch, committed):
+    from pymongo.synchronous.collection import Collection
+    job = seed(store, api, key="terminal-release-recovery")
+    claim = store.claim(job, "worker")
+    update = Collection.update_one
+    target = "job_admissions." + job["id"]
+    lost = False
+    def interrupt(collection, query, change, *args, **kwargs):
+        nonlocal lost
+        if collection.name == "organizations" and isinstance(change, dict) and target in change.get("$unset", {}) and not lost:
+            lost = True
+            if committed:
+                update(collection, query, change, *args, **kwargs)
+            raise AutoReconnect("synthetic admission release acknowledgement loss")
+        return update(collection, query, change, *args, **kwargs)
+    monkeypatch.setattr(Collection, "update_one", interrupt)
+    with pytest.raises(AutoReconnect):
+        store.finish(claim, {"status": "UNKNOWN"})
+    terminal = store.jobs.find_one({"id": job["id"]})
+    assert terminal["state"] == "COMPLETED"
+    assert (job["id"] in store.db.organizations.find_one({"id": "A"})["job_admissions"]) == (not committed)
+    store.reconcile()
+    wait_for_admission_release(store, job)
+    assert store.jobs.find_one({"id": job["id"]}) == terminal
+    assert seed(store, api, key="terminal-release-recovery")["id"] == job["id"]
+    assert store.jobs.count_documents({"org_id": "A", "id": job["id"]}) == 1
+    assert not store.db.organizations.find_one({"id": "A"})["job_admissions"]
 
 
 def test_resource_measurement_honors_cgroup_memory_cpu_and_affinity(tmp_path):
