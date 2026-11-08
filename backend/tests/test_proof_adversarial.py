@@ -1,6 +1,7 @@
 """Deliberate false proofs and malformed primal/certificate evidence must fail closed."""
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -39,19 +40,53 @@ def test_forged_solver_proof_never_certifies_a_suboptimal_plan(claim):
 
 def forged_child(solver, cp, budget, incumbent, injection, queue, mem_mb=None, parent_pid=None):
     if solver == "exact":
-        queue.put((solver, "ok", {"status": "optimal", "levels_proven": 1, "plan": [(0, (1,), 2)]}))
+        queue.put((solver, "ok", {"status": "optimal", "levels_proven": 1,
+                                  "plan": [(0, (1, 0), 3), (0, (0, 1), 1)]}))
     else:
-        time.sleep(0.3)
-        queue.put((solver, "ok", {"status": "optimal", "levels_proven": 1, "plan": [(0, (2,), 1)]}))
+        gate = Path(os.environ["LINEAROPT_TEST_PROOF_GATE"])
+        deadline = time.monotonic() + 8
+        while not gate.exists():
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Parent did not observe the controlled false proof")
+            time.sleep(0.01)
+        queue.put((solver, "ok", {"status": "optimal", "levels_proven": 1,
+                                  "plan": [(0, (1, 1), 1), (0, (1, 0), 2)]}))
 
 
-def test_invalid_proof_does_not_stop_competing_real_process(monkeypatch):
+def test_invalid_proof_does_not_stop_competing_real_process(monkeypatch, tmp_path):
+    gate = tmp_path / "false-proof-observed"
+    monkeypatch.setenv("LINEAROPT_TEST_PROOF_GATE", str(gate))
     monkeypatch.setattr(hub, "_child", forged_child)
+    cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 10}],
+        parts=[{"code": "A", "length_mm": 6, "quantity": 3}, {"code": "B", "length_mm": 1, "quantity": 1}],
+        objectives=["stock_count"]))
+    def observed(event):
+        if event.get("stage") == "ATTEMPT" and event.get("solver") == "exact":
+            gate.write_text("observed")
+    result = hub.run(cp, mode="portfolio", requested=["exact", "highs"], time_limit=2, on_event=observed)
+    attempts = {a["solver"]: a for a in result["attempts"]}
+    assert gate.exists()
+    assert attempts["exact"].get("objective") == [4], attempts
+    assert attempts["highs"]["outcome"] == "optimal"  # not stopped by the forged proof
+    assert result["status"] == "GLOBAL_OPTIMAL" and result["kpis"]["stock_count"] == 3
+
+
+def certified_first_child(solver, cp, budget, incumbent, injection, queue, mem_mb=None, parent_pid=None):
+    if solver == "highs":
+        queue.put((solver, "ok", {"status": "optimal", "levels_proven": 1, "plan": [(0, (2,), 1)]}))
+    else:
+        # Intentionally pending until the parent terminates a legitimately lost race.
+        while True:
+            time.sleep(0.02)
+
+
+def test_independently_certified_winner_may_stop_a_pending_solver(monkeypatch):
+    monkeypatch.setattr(hub, "_child", certified_first_child)
     result = hub.run(problem(), mode="portfolio", requested=["exact", "highs"], time_limit=2)
     attempts = {a["solver"]: a for a in result["attempts"]}
-    assert attempts["exact"]["objective"] == [2]
-    assert attempts["highs"]["outcome"] == "optimal"  # not stopped by the forged proof
-    assert result["status"] == "GLOBAL_OPTIMAL" and result["kpis"]["stock_count"] == 1
+    assert attempts["highs"]["outcome"] == "optimal"
+    assert attempts["exact"]["outcome"] == "stopped" and "objective" not in attempts["exact"]
+    assert result["status"] == "GLOBAL_OPTIMAL" and certification.verify_result(problem(), result)
 
 
 def test_contradictory_solver_optima_are_not_aggregated_as_proof():

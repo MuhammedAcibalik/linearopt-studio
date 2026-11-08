@@ -51,6 +51,15 @@ change, historical-result rewrite or change to cutting/kerf/remnant rules.
     healthy recovery interval; six controlled terminal/release interleavings and
     two lost-release-ack cases enforce actual release/recovery and terminal
     immutability. Production fencing/admission code is unchanged.
+11. The diagnostic hosted run exposed a second test-order assumption: a fixed
+    sleep did not guarantee that the forged solver report arrived first, and
+    the test indexed an objective absent from a stopped/pending attempt. The
+    negative proof test now gates the valid solver until the parent has actually
+    observed the forged attempt, using a packing-gap instance whose initial
+    relaxation cannot already establish a full proof. A separate real-process
+    test proves that a genuinely independently certified first result MAY stop
+    the pending solver (which then correctly has no objective). No legitimate
+    early-stop behavior or production proof policy was weakened.
 
 ## Canonical formulation audit
 
@@ -299,6 +308,16 @@ environment's network allowlist. Normal verification jobs remain mandatory;
 the optional diagnostic reader contains no tests and grants only actions:read.
 Current JUnit reporting also identifies failed synthetic cases with session/key
 redaction, rather than requiring signed blob downloads to identify a failure.
+Diagnostic run [42468040201](https://github.com/MuhammedAcibalik/linearopt-studio/actions/runs/42468040201)
+reported 10127 PASS, 5942 SKIP, one FAIL (KeyError: objective in the fixed-sleep
+adversarial process test); frontend and prior-evidence succeeded. The two explicit
+process-order branches replace that timing assumption, rather than rerunning
+until an unsupported test expectation happens to pass.
+Run [42468502355](https://github.com/MuhammedAcibalik/linearopt-studio/actions/runs/42468502355)
+on b38f561 failed before backend tests: the pinned setup-python action received
+HTTP 504. No backend test count is inferred for that run; the mandatory missing
+JUnit check also failed as designed. Python/action pins and verification gates
+were preserved for subsequent verification.
 
 No database/index migration is required. New results carry Hub 0.2.0 and a
 versioned certification receipt. Historical results retain their original data
@@ -326,7 +345,7 @@ machine sequencing. The larger stress incumbent can vary with native scheduling.
 ## Executed local verification and exact change map
 
 The final six-suite command above, including the hosted-release regression,
-returned **10136 passed, 5942 skipped, zero failed/errors in 99.40 s**, with ten
+returned **10137 passed, 5942 skipped, zero failed/errors in 100.33 s**, with ten
 existing FastAPI lifecycle deprecations.
 No test marked a false optimum/infeasibility as acceptable.
 
@@ -337,7 +356,7 @@ No test marked a false optimum/infeasibility as acceptable.
 | Existing optimization | 77 | 8 |
 | Worker reliability | 109 | 0 |
 | Independent mathematical oracle | 9426 | 5934 |
-| Adversarial proof/certificate/history | 76 | 0 |
+| Adversarial proof/certificate/history | 77 | 0 |
 
 The eight old skips are `objective outside adapter capability`; the 5934 new
 skips follow actual incompatible adapter responses. Every one of the 3072
@@ -351,6 +370,8 @@ windows and two release-ack failures) also passed in 3.51 s. On environment
 resume, the isolated test MongoDB had stopped; it was restarted and its 8.0.34
 health checked before these successful runs. No application/user database was
 used for the recovery tests.
+The corrected adversarial module, including gated invalid-first and certified-
+first real-process branches, separately returned 77 PASS in 4.86 s.
 
 | Changed file | Role |
 |---|---|
