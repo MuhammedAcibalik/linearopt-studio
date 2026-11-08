@@ -1,0 +1,95 @@
+{
+  "browser": "Chromium",
+  "sandbox": true,
+  "authentication": "real Clerk Development password + email verification",
+  "scenarios": [
+    {
+      "name": "owner password login and Development email verification",
+      "status": "PASS",
+      "duration_ms": 11980
+    },
+    {
+      "name": "organization creation in React",
+      "status": "PASS",
+      "duration_ms": 287
+    },
+    {
+      "name": "organization invitations through React",
+      "status": "PASS",
+      "duration_ms": 565
+    },
+    {
+      "name": "planner real login and verified invitation acceptance",
+      "status": "PASS",
+      "duration_ms": 9844
+    },
+    {
+      "name": "inventory_manager real login and verified invitation acceptance",
+      "status": "PASS",
+      "duration_ms": 8007
+    },
+    {
+      "name": "viewer real login and verified invitation acceptance",
+      "status": "PASS",
+      "duration_ms": 7176
+    },
+    {
+      "name": "project create edit duplicate and stale-version rejection",
+      "status": "PASS",
+      "duration_ms": 1808
+    },
+    {
+      "name": "material creation and real inventory price preservation",
+      "status": "PASS",
+      "duration_ms": 1055
+    },
+    {
+      "name": "real optimization and independently certified GLOBAL_OPTIMAL presentation",
+      "status": "PASS",
+      "duration_ms": 4465
+    },
+    {
+      "name": "actual CSV download and formula safety",
+      "status": "PASS",
+      "duration_ms": 72
+    },
+    {
+      "name": "FEASIBLE_NOT_PROVEN stays distinct from global proof",
+      "status": "PASS",
+      "duration_ms": 4099
+    },
+    {
+      "name": "invalid native result rejected while verified fallback remains feasible",
+      "status": "PASS",
+      "duration_ms": 3450
+    },
+    {
+      "name": "reload during optimization progress cancellation and history",
+      "status": "PASS",
+      "duration_ms": 4271
+    },
+    {
+      "name": "nonfinancial job JSON CSV UI and foreign-tenant denial",
+      "status": "PASS",
+      "duration_ms": 2687
+    },
+    {
+      "name": "existing authenticated session loses revoked role and clears editor",
+      "status": "PASS",
+      "duration_ms": 546
+    },
+    {
+      "name": "real JWT expiry missing and invalid sessions return 401",
+      "status": "PASS",
+      "duration_ms": 62745
+    },
+    {
+      "name": "logout removes access and protected reload redirects to login",
+      "status": "PASS",
+      "duration_ms": 2202
+    }
+  ],
+  "login_phase": "workspace_ready",
+  "journey_step": "viewer_denial",
+  "status": "PASS"
+}

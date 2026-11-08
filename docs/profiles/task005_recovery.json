@@ -1,0 +1,37 @@
+{
+  "status": "PASS",
+  "source": "quiesced synthetic Clerk Development E2E database only",
+  "backup": {
+    "status": "encrypted",
+    "collections": 14,
+    "documents": 211,
+    "bytes": 297444,
+    "duration_s": 0.1651,
+    "consistency": "dedicated-standalone-fsyncLock",
+    "algorithm": "AES-256-GCM"
+  },
+  "restore": {
+    "status": "restored",
+    "collections": 14,
+    "documents": 211,
+    "duration_s": 0.5955,
+    "authenticated_before_writes": true
+  },
+  "recovery": {
+    "status": "ready",
+    "jobs_recovered": {
+      "recovered": 0,
+      "retry_exhausted": 0,
+      "cancelled": 0
+    },
+    "material_outboxes_recovered": 0,
+    "relational_integrity": "verified",
+    "indexes": "verified",
+    "source_leases": "invalidated",
+    "resource_domain": "new_restore_generation"
+  },
+  "total_rehearsal_s": 1.5831,
+  "independently_validated_terminal_jobs": 14,
+  "membership_history_preserved": true,
+  "key_and_archive": "private external files; not repository artifacts"
+}

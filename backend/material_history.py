@@ -94,5 +94,7 @@ async def recovery_loop(db):
         try:
             await recover(db)
         except PyMongoError:
-            logging.getLogger("linearopt").warning("Material history recovery pending; durable outbox retained")
+            import telemetry
+            telemetry.increment("material_recovery_failure")
+            telemetry.safe_event("material_history_recovery_pending")
         await asyncio.sleep(5)

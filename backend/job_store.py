@@ -33,13 +33,18 @@ def lease_deadline(milliseconds):
 
 
 class JobStore:
-    def __init__(self, database, lease_ms=30000, max_attempts=2):
+    def __init__(self, database, lease_ms=30000, max_attempts=2, maintenance=False):
         self.db = database.with_options(write_concern=DURABLE, read_preference=ReadPreference.PRIMARY, read_concern=ReadConcern("majority"))
         self.jobs = self.db.jobs
         self.lease_ms = lease_ms
         self.max_attempts = max_attempts
+        self.maintenance = maintenance
 
     def initialize_org(self, org_id):
+        if not self.maintenance:
+            marker = self.db["_linearopt_recovery"].find_one({"_id": "restore"}, {"state": 1})
+            if marker and marker.get("state") != "ready":
+                raise HTTPException(503, "Restore recovery has not completed")
         org = self.db.organizations.find_one({"id": org_id}, {"_id": 0})
         if not org:
             raise HTTPException(404, "Workspace not found")
@@ -57,26 +62,42 @@ class JobStore:
                 if not confirmed or "admission_revision" not in confirmed:
                     raise
             org = self.db.organizations.find_one({"id": org_id}, {"_id": 0})
+        if org.get('admission_protocol',PROTOCOL)!=PROTOCOL:
+            raise HTTPException(503,'Workspace admission protocol requires compatible software')
         return org
 
-    def prepare(self, job, request_hash):
+    def prepare(self, job, request_hash, actor_id=None):
         seed = deepcopy(job)
         seed.update(worker_protocol=PROTOCOL, execution_generation=0, admission_id=job["id"])
         try:
             self.db.job_submissions.update_one({"org_id": job["org_id"], "id": job["id"]},
                 {"$setOnInsert": {"org_id": job["org_id"], "id": job["id"],
-                                  "request_hash": request_hash, "job": seed}}, upsert=True)
+                                  "request_hash": request_hash, "request_hash_version": 3, "job": seed}}, upsert=True)
         except DuplicateKeyError:
             pass
+        except PyMongoError:
+            if not self.db.job_submissions.find_one({"org_id": job["org_id"], "id": job["id"]}):
+                raise
         prepared = self.db.job_submissions.find_one({"org_id": job["org_id"], "id": job["id"]}, {"_id": 0})
         if not prepared:
             raise HTTPException(503, "Submission outcome unavailable; retry with the same idempotency key")
-        # Replay the immutable original, as for already materialized jobs. Comparing
-        # a price-bearing fingerprint would expose a zero-price equality oracle.
+        original = prepared["job"]
+        if actor_id is not None and original.get("financial_input") is not False:
+            from policy import PERMS
+            org = self.db.organizations.find_one({"id": job["org_id"]}) or {}
+            actor = next((m for m in org.get("members", []) if m["user_id"] == actor_id), {})
+            if "cost:read" not in PERMS.get(actor.get("role"), set()):
+                # Always deny BEFORE comparing any confidential fingerprint.
+                raise HTTPException(403, "Submission identity is not available with current permissions")
+        saved_hash = prepared["request_hash"]
+        if prepared.get("request_hash_version") != 3:
+            saved_hash = legacy_fingerprint(original)
+        if saved_hash != request_hash:
+            raise HTTPException(409, "Idempotency key already identifies a different optimization request")
         return prepared["job"]
 
     def reserve(self, seed, actor_id=None, financial=False):
-        from core import PERMS, PLANS
+        from policy import PERMS, PLANS
         org_id, jid = seed["org_id"], seed["id"]
         for _ in range(30):
             org = self.initialize_org(org_id)
@@ -134,14 +155,25 @@ class JobStore:
     def _stamp_queue(self, org_id, jid):
         self.jobs.update_one({"org_id": org_id, "id": jid, "state": "QUEUED", "worker_protocol": PROTOCOL, "execution_generation": 0,
                               "queued_at_server": {"$exists": False}},
-                             [{"$set": {"queued_at_server": "$$NOW"}}])
+                             [{"$set": {"queued_at_server": "$$NOW", "submitted_at_server": {"$ifNull": ["$submitted_at_server", "$$NOW"]}}}])
 
     def submit(self, job, request_hash, actor_id=None, financial=False):
+        self.initialize_org(job["org_id"])
         existing = self.jobs.find_one({"org_id": job["org_id"], "idempotency_key": job["idempotency_key"]}, {"_id": 0}) \
             if job.get("idempotency_key") else None
         if existing:
+            # Legacy identities can predate deterministic IDs and prepared
+            # receipts. Bootstrap only from the ORIGINAL immutable input/options.
+            if not self.db.job_submissions.find_one({"org_id": existing["org_id"], "id": existing["id"]}):
+                original = {**existing, "financial_input": existing.get("financial_input", True)}
+                self.prepare(original, legacy_fingerprint(original))
+            self.prepare(existing, request_hash, actor_id)
             return existing
-        from core import PLANS
+        seed = self.prepare({**job, "financial_input": financial}, request_hash, actor_id)
+        if seed.get("project_id") and not self.db.projects.find_one(
+                {"org_id": seed["org_id"], "id": seed["project_id"]}, {"id": 1}):
+            raise HTTPException(404, "Not found")
+        from policy import PLANS
         org = self.initialize_org(job["org_id"])
         if job["id"] not in org.get("job_admissions", {}) and \
                 len(org.get("job_admissions", {})) >= PLANS[org["plan"]]["concurrent_jobs"]:
@@ -149,7 +181,6 @@ class JobStore:
             org = self.initialize_org(job["org_id"])
             if len(org.get("job_admissions", {})) >= PLANS[org["plan"]]["concurrent_jobs"]:
                 raise HTTPException(429, "Concurrent optimization limit of current plan reached")
-        seed = self.prepare({**job, "financial_input": financial}, request_hash)
         self.reserve(seed, actor_id, seed.get("financial_input") is not False)
         result = self.materialize(seed["org_id"], seed["id"])
         if result and result["state"] in TERMINAL:
@@ -234,6 +265,10 @@ class JobStore:
                 "state": "RUNNING", "stage": "RUNNING", "worker_id": literal(worker_id),
                 "execution_id": literal(execution_id), "execution_generation": {"$add": ["$execution_generation", 1]},
                 "attempt": {"$add": [{"$ifNull": ["$attempt", 0]}, 1]}, "started_at": ISO_NOW,
+                "started_at_server": "$$NOW", "queue_wait_ms": {"$dateDiff": {
+                    "startDate": "$queued_at_server", "endDate": "$$NOW", "unit": "millisecond"}},
+                "age_ms_at_claim": {"$dateDiff": {"startDate": {"$ifNull": ["$submitted_at_server", "$queued_at_server"]},
+                    "endDate": "$$NOW", "unit": "millisecond"}},
                 "updated_at": ISO_NOW, "lease_until": lease_deadline(self.lease_ms), "last_heartbeat": "$$NOW"}}],
                 return_document=ReturnDocument.AFTER, projection={"_id": 0})
         except PyMongoError:
@@ -253,6 +288,9 @@ class JobStore:
     def heartbeat(self, claim):
         result = self.jobs.update_one(self.ownership(claim), [{"$set": {
             "lease_until": lease_deadline(self.lease_ms), "last_heartbeat": "$$NOW", "updated_at": ISO_NOW}}])
+        if not result.matched_count:
+            import telemetry
+            telemetry.increment("fence_rejected")
         return bool(result.matched_count)
 
     def event(self, claim, payload):
@@ -273,10 +311,14 @@ class JobStore:
         state = "CANCELLED" if result.get("status") == "CANCELLED" else "COMPLETED"
         q = self.ownership(claim)
         values = {"state": state, "result": literal(result), "result_status": literal(result["status"]),
-                  "completed_at": ISO_NOW, "updated_at": ISO_NOW, "execution_metrics": literal(metrics or {})}
+                  "completed_at": ISO_NOW, "updated_at": ISO_NOW, "execution_metrics": literal(metrics or {}),
+                  "completion_latency_ms": {"$dateDiff": {"startDate": {"$ifNull": ["$submitted_at_server", {"$ifNull": ["$queued_at_server", "$$NOW"]}]}, "endDate": "$$NOW", "unit": "millisecond"}}}
         changed = self.jobs.update_one(q, [{"$set": values}, {"$unset": "lease_until"}]).matched_count
         if changed:
             self.release(claim["org_id"], claim["id"])
+        else:
+            import telemetry
+            telemetry.increment("fence_rejected")
         return bool(changed)
 
     def acknowledge_cancel(self, claim, metrics=None):
@@ -370,9 +412,14 @@ class JobStore:
         # Queue retention uses server time too, and never rewrites terminal jobs.
         for job in self.jobs.find({"state": "QUEUED", "worker_protocol": PROTOCOL, "queued_at_server": {"$type": "date"},
                 "$expr": {"$lt": ["$queued_at_server", lease_deadline(-86400000)]}}, {"org_id": 1, "id": 1, "execution_generation": 1}):
-            changed = self.jobs.update_one({"org_id": job["org_id"], "id": job["id"], "state": "QUEUED",
-                                            "execution_generation": job["execution_generation"]}, [{"$set": {
-                "state": "EXPIRED", "result_status": "UNKNOWN", "completed_at": ISO_NOW, "updated_at": ISO_NOW}}]).matched_count
+            try:
+                changed = self.jobs.update_one({"org_id": job["org_id"], "id": job["id"], "state": "QUEUED",
+                                                "execution_generation": job["execution_generation"]}, [{"$set": {
+                    "state": "EXPIRED", "result_status": "UNKNOWN", "completed_at": ISO_NOW, "updated_at": ISO_NOW}}]).matched_count
+            except PyMongoError:
+                import telemetry
+                telemetry.increment('retention_failure')
+                raise
             if changed:
                 self.release(job["org_id"], job["id"])
         return {"recovered": recovered, "retry_exhausted": exhausted, "cancelled": cancelled}
@@ -382,5 +429,39 @@ def submission_id(org_id, key):
     return str(uuid5(NAMESPACE_URL, json.dumps(["linearopt-job-v2", org_id, key]))) if key else str(uuid4())
 
 
-def request_fingerprint(body):
-    return sha256(json.dumps(body.model_dump(mode="json"), sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+def request_fingerprint(body, canonical=None, financial=None):
+    """V3 identity: normalized geometry/defaults plus ALL execution-changing options.
+
+    Equivalent part/stock order, quantities merged by canonicalization, decimal
+    spellings, solver-set order and omitted defaults are equal. Objective order,
+    project, requested time/mode/injection and financial-input classification are
+    bound. Invalid input retains its validated raw representation, never a fake
+    successful canonical snapshot. The digest is private, not an API error detail.
+    """
+    from optimization.canonical import canonicalize, InvalidInput, UnsupportedConstraint
+    if canonical is None:
+        try:
+            canonical = canonicalize(body.problem)
+        except (InvalidInput, UnsupportedConstraint):
+            canonical = {"invalid_input": body.problem.model_dump(mode="json")}
+    financial = financial if financial is not None else "material_cost" in body.problem.objectives or \
+        any("unit_cost" in s.model_fields_set for s in body.problem.stocks)
+    value = {"protocol": "lo-job-request/3", "input": canonical, "name": body.name or "Optimizasyon",
+        "project_id": body.project_id or None, "mode": body.mode, "solvers": sorted(set(body.solvers)),
+        "time_limit_s": body.time_limit_s, "inject_failures": body.inject_failures, "financial_input": financial}
+    return sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def legacy_fingerprint(job):
+    from routes.jobs import JobIn
+    try:
+        problem = deepcopy(job["input"])
+        if job.get("financial_input") is False:
+            for stock in problem["stocks"]:
+                stock.pop("unit_cost", None)
+        body = JobIn(problem=problem, name=job.get("name", ""), project_id=job.get("project_id"),
+            mode=job.get("mode", "exact"), solvers=job.get("solvers", []),
+            time_limit_s=job.get("time_limit_s", 30), inject_failures=job.get("inject_failures", {}))
+        return request_fingerprint(body, financial=job.get("financial_input", True))
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(409, "Legacy submission identity cannot be safely replayed") from None

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, errMsg } from "../lib/api";
+import { api, errMsg, getActiveOrg } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { useWorkspace } from "../lib/workspace";
 import { PageHeader, Panel, Field } from "../components/Common";
@@ -18,28 +18,45 @@ export default function ProjectDetail() {
   const [save, setSave] = useState("saved");
   const timer = useRef(null);
   const version = useRef(0);
+  const lifetime = useRef(0);
+  const writes = useRef(Promise.resolve());
+  const duplicateKey = useRef(null);
+  const [duplicating, setDuplicating] = useState(false);
+  const invalidate = useCallback(() => { ++lifetime.current; clearTimeout(timer.current); }, []);
 
   useEffect(() => {
-    api.get(`/projects/${id}`).then(({ data }) => { setP(data); version.current = data.version; setForm({ name: data.name, description: data.description, notes: data.notes }); })
+    const ticket = ++lifetime.current;
+    api.get(`/projects/${id}`).then(({ data }) => { if (lifetime.current !== ticket) return; setP(data); version.current = data.version; setForm({ name: data.name, description: data.description, notes: data.notes }); })
       .catch((e) => toast.error(errMsg(e)));
-  }, [id]);
+    return invalidate;
+  }, [id, invalidate]);
 
   const edit = (k, v) => {
     const next = { ...form, [k]: v };
     setForm(next);
     setSave("pending");
     clearTimeout(timer.current);
-    timer.current = setTimeout(async () => {
+    const ticket = lifetime.current;
+    const tenant = getActiveOrg();
+    timer.current = setTimeout(() => { writes.current = writes.current.then(async () => {
+      if (ticket !== lifetime.current) return;
       try {
         setSave("saving");
-        const { data } = await api.patch(`/projects/${id}`, { version: version.current, ...next });
+        const { data } = await api.patch(`/projects/${id}`, { version: version.current, ...next },
+          { headers: { "Idempotency-Key": crypto.randomUUID(), "X-Org-Id": tenant } });
+        if (ticket !== lifetime.current) return;
         version.current = data.version;
         setSave("saved");
-      } catch (e) { setSave(e?.response?.status === 409 ? "conflict" : "error"); toast.error(errMsg(e)); }
-    }, 800);
+      } catch (e) { if (ticket === lifetime.current) { setSave(e?.response?.status === 409 ? "conflict" : "error"); toast.error(errMsg(e)); } }
+    }); }, 800);
   };
 
-  const dup = async () => { try { const { data } = await api.post(`/projects/${id}/duplicate`); nav(`/app/projects/${data.id}`); } catch (e) { toast.error(errMsg(e)); } };
+  const dup = async () => {
+    if (duplicating) return;
+    duplicateKey.current ||= crypto.randomUUID(); setDuplicating(true);
+    try { const { data } = await api.post(`/projects/${id}/duplicate`, {}, { headers: { "Idempotency-Key": duplicateKey.current } }); nav(`/app/projects/${data.id}`); }
+    catch (e) { toast.error(errMsg(e)); } finally { setDuplicating(false); }
+  };
   if (!p || !form) return <div className="h-40 animate-pulse rounded-[10px] bg-white" />;
   const labels = { tr: { saved: "Kaydedildi", pending: "Değişiklik var…", saving: "Kaydediliyor…", conflict: "Çakışma — sayfayı yenileyin", error: "Kaydedilemedi" },
     en: { saved: "Saved", pending: "Unsaved changes…", saving: "Saving…", conflict: "Conflict — reload the page", error: "Save failed" } }[lang];
@@ -49,7 +66,7 @@ export default function ProjectDetail() {
       <PageHeader title={form.name} crumbs={<><Link to="/app/projects" className="hover:text-[#2563EB]">{t("nav_projects")}</Link> / {p.name}</>}
         subtitle={<span data-testid="autosave-status" className={save === "conflict" || save === "error" ? "text-[#DC2626]" : ""}>{labels[save]} · v{version.current}</span>}
         actions={<>
-          {!ro && <button onClick={dup} className="rounded-md border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-medium hover:bg-[#F1F5F9]" data-testid="duplicate-project-btn">{t("duplicate")}</button>}
+          {!ro && <button onClick={dup} disabled={duplicating} className="rounded-md border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-medium hover:bg-[#F1F5F9]" data-testid="duplicate-project-btn">{t("duplicate")}</button>}
           {can("job:run") && <Link to={`/app/optimize?project=${id}`} className="rounded-md bg-[#2563EB] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#1D4ED8]" data-testid="project-new-optimization">{t("nav_optimize")}</Link>}
         </>} />
       <div className="grid gap-5 xl:grid-cols-[1fr_2fr]">

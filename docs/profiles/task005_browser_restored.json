@@ -1,0 +1,29 @@
+{
+  "browser": "Chromium",
+  "sandbox": true,
+  "authentication": "real Clerk Development password + email verification",
+  "scenarios": [
+    {
+      "name": "owner password login and Development email verification",
+      "status": "PASS",
+      "duration_ms": 11091
+    },
+    {
+      "name": "restored application real login project and certified job history",
+      "status": "PASS",
+      "duration_ms": 1323
+    },
+    {
+      "name": "restored nonfinancial permissions and CSV access use real Clerk session",
+      "status": "PASS",
+      "duration_ms": 8317
+    },
+    {
+      "name": "restored role revocation and foreign tenant isolation persist",
+      "status": "PASS",
+      "duration_ms": 7753
+    }
+  ],
+  "login_phase": "workspace_ready",
+  "status": "PASS"
+}

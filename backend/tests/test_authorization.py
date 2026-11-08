@@ -132,6 +132,7 @@ def api(monkeypatch, mongo_store, request):
     monkeypatch.setattr(clerk_auth, "_secret_key", lambda: "configured for local signature tests")
     monkeypatch.setattr(clerk_auth, "_publishable_key", lambda: "")
     monkeypatch.setattr(clerk_auth, "_expected_issuer", lambda: "https://local.identity.example")
+    monkeypatch.setattr(clerk_auth, "configuration_status", lambda: {"configured": True, "environment": "isolated-signature-test"})
     monkeypatch.setenv("CLERK_AUTHORIZED_PARTIES","http://127.0.0.1:3000")
     monkeypatch.delenv("CLERK_JWT_AUDIENCE",raising=False)
 
@@ -290,8 +291,15 @@ def test_optimization_write_policy_and_submit_projection(api, role, financial_in
 def test_alternative_job_responses(api, role, action):
     h = api.headers(role)
     if action == "replay":
+        # Replay the SAME immutable request. Reusing this key with SMALL alone
+        # used to return an unrelated financial job (TASK005 closes that bug).
+        original = api.db.jobs.find_one({"id": "job-A"})
+        if role not in FINANCIAL:
+            api.db.jobs.update_one({"id": "job-A"}, {"$set": {"input": SMALL, "financial_input": False}})
+            original["input"] = SMALL
         h["Idempotency-Key"] = "replay-A"
-        r = api.client.post("/api/jobs", json={"problem": SMALL}, headers=h)
+        r = api.client.post("/api/jobs", json={"problem": original["input"], "name": original["name"],
+            "project_id": original["project_id"], "time_limit_s": original["time_limit_s"]}, headers=h)
     else:
         r = api.client.post("/api/jobs/job-A/cancel", headers=h)
     assert r.status_code in {200, 201}
@@ -541,19 +549,21 @@ def test_unlabelled_vectors_and_opaque_text_are_not_conditionally_disclosed(api,
 
 
 def test_duplicate_key_recovery_uses_same_financial_policy(api, monkeypatch):
-    original=jobs.db
-    class RaceCollection:
-        first=True
-        def __getattr__(self,key):return getattr(original.jobs,key)
-        async def find_one(self,*args,**kwargs):
-            if self.first:
-                self.first=False
-                return None
-            return await original.jobs.find_one(*args,**kwargs)
-    monkeypatch.setattr(jobs,"db",SimpleNamespace(jobs=RaceCollection()))
+    from pymongo.synchronous.collection import Collection
+    from pymongo.errors import DuplicateKeyError
+    api.db.jobs.update_one({"id":"job-A"},{"$set":{"input":SMALL,"financial_input":False}})
+    original, raced = Collection.update_one, []
+    def competing_insert(c,*args,**kwargs):
+        result=original(c,*args,**kwargs)
+        if c.name=="job_submissions" and not raced:
+            raced.append(True)
+            raise DuplicateKeyError("synthetic competing receipt insert")
+        return result
+    monkeypatch.setattr(Collection,"update_one",competing_insert)
     h=api.headers("planner");h["Idempotency-Key"]="replay-A"
-    r=api.client.post("/api/jobs",json={"problem":SMALL},headers=h)
+    r=api.client.post("/api/jobs",json={"problem":SMALL,"name":"Cutting job","project_id":"project-A","time_limit_s":10},headers=h)
     assert r.status_code==201 and r.json()["id"]=="job-A"
+    assert raced
     no_money(r.json())
 
 
@@ -600,12 +610,12 @@ def test_every_protected_route_rejects_missing_sessions(api):
         ("GET","/jobs/job-A",None),("POST","/jobs/job-A/cancel",None),("GET","/jobs/job-A/cutting-list.csv",None),
         ("GET","/team",None),("POST","/team/invite",{"email":"new@example.com","role":"viewer"}),
         ("DELETE","/team/invitations/foreign",None),("PATCH","/team/membership-A-owner",{"role":"viewer"}),
-        ("DELETE","/team/membership-A-owner",None),("GET","/admin/ops",None)]
+        ("DELETE","/team/membership-A-owner",None),("GET","/admin/ops",None),("GET","/admin/metrics",None)]
     for method,path,body in cases:
         r=api.client.request(method,"/api"+path,json=body)
         assert r.status_code==401,(method,path,r.status_code)
         no_money(r.json())
-    public={"/api/clerk/config","/api/__clerk/{path:path}","/api/health","/api/openapi.json","/api/docs","/docs/oauth2-redirect","/redoc","/api/materials/families"}
+    public={"/api/clerk/config","/api/__clerk/{path:path}","/api/health","/api/live","/api/ready","/api/openapi.json","/api/docs","/docs/oauth2-redirect","/redoc","/api/materials/families"}
     from fastapi.routing import APIRoute
     routes={r.path for r in server.app.routes if isinstance(r,APIRoute)}-public
     # New endpoints require an explicit missing-session regression case.
@@ -668,6 +678,8 @@ def test_issuer_is_derived_from_configuration_not_request(api,monkeypatch):
 def test_required_index_failure_blocks_startup_and_worker(api,monkeypatch):
     from pymongo.errors import OperationFailure
     class UnavailableCollection:
+        async def find_one(self,*args,**kwargs):
+            return None  # no restore quarantine; the required index must still fail
         async def create_indexes(self,*args,**kwargs):
             raise OperationFailure("Synthetic index failure")
     class UnavailableDB:

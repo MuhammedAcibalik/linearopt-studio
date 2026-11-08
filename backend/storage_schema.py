@@ -1,0 +1,43 @@
+"""Shared additive MongoDB index contract; safe to import in offline tools."""
+from pymongo import ASCENDING, DESCENDING, IndexModel
+
+VERSION = "linearopt-storage/5"
+
+INDEXES = {
+    "users": [IndexModel([("user_id", ASCENDING)], name="user_id", unique=True), IndexModel([("email", ASCENDING)], name="email")],
+    "organizations": [IndexModel([("id", ASCENDING)], name="id", unique=True),
+                      IndexModel([("members.user_id", ASCENDING)], name="members_user"),
+                      IndexModel([("id", ASCENDING)], name="project_recovery",
+                                 partialFilterExpression={"project_pending_count": {"$gt": 0}})],
+    "memberships": [IndexModel([("org_id", ASCENDING), ("user_id", ASCENDING)], name="org_user", unique=True),
+                    IndexModel([("user_id", ASCENDING)], name="user")],
+    "invitations": [IndexModel([("email", ASCENDING), ("status", ASCENDING)], name="email_status"),
+                    IndexModel([("org_id", ASCENDING), ("status", ASCENDING)], name="org_status"),
+                    IndexModel([("org_id", ASCENDING), ("email", ASCENDING)], name="one_pending_email",
+                               unique=True, partialFilterExpression={"status": "pending"})],
+    "projects": [IndexModel([("org_id", ASCENDING), ("id", ASCENDING)], name="org_id_id", unique=True),
+                 IndexModel([("org_id", ASCENDING), ("status", ASCENDING), ("updated_at", DESCENDING)], name="org_status_upd")],
+    "materials": [IndexModel([("org_id", ASCENDING), ("code", ASCENDING)], name="org_code", unique=True),
+                  IndexModel([("org_id", ASCENDING), ("id", ASCENDING)], name="org_id_id", unique=True)],
+    "material_history": [IndexModel([("org_id", ASCENDING), ("history_id", ASCENDING)],
+                                    name="org_history", unique=True,
+                                    partialFilterExpression={"history_id": {"$type": "string"}})],
+    "jobs": [IndexModel([("org_id", ASCENDING), ("id", ASCENDING)], name="org_id_id", unique=True),
+             IndexModel([("id", ASCENDING)], name="id", unique=True),
+             IndexModel([("org_id", ASCENDING), ("created_at", DESCENDING)], name="org_created"),
+             IndexModel([("org_id", ASCENDING), ("project_id", ASCENDING)], name="org_project"),
+             IndexModel([("state", ASCENDING), ("queued_at", ASCENDING)], name="state_queued"),
+             IndexModel([("state", ASCENDING), ("lease_until", ASCENDING)], name="state_lease"),
+             IndexModel([("state", ASCENDING), ("queued_at_server", ASCENDING)], name="state_server_queue"),
+             IndexModel([("org_id", ASCENDING), ("idempotency_key", ASCENDING)], name="org_idem", unique=True,
+                        partialFilterExpression={"idempotency_key": {"$type": "string"}})],
+    "job_submissions": [IndexModel([("org_id", ASCENDING), ("id", ASCENDING)], name="org_submission", unique=True)],
+    "project_operations": [IndexModel([("org_id", ASCENDING), ("id", ASCENDING)], name="org_project_operation", unique=True)],
+    "submission_throttles": [IndexModel([("id", ASCENDING)], name="throttle_identity", unique=True),
+                             IndexModel([("expires_at", ASCENDING)], name="throttle_expiry", expireAfterSeconds=0)],
+    "worker_resources": [IndexModel([("id", ASCENDING)], name="resource_domain", unique=True)],
+    "worker_telemetry": [IndexModel([("id", ASCENDING)], name="worker_identity", unique=True),
+                         IndexModel([("hard_isolation_available", ASCENDING), ("last_seen", DESCENDING)], name="hard_worker_readiness")],
+    "audit_events": [IndexModel([("org_id", ASCENDING), ("at", DESCENDING)], name="org_at"),
+                     IndexModel([("id", ASCENDING)], name="audit_identity", unique=True)],
+}

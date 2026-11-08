@@ -34,7 +34,8 @@ async def create_organization(body: OrgIn, u: dict = Depends(current_user)):
 async def current_org(p: Principal = Depends(get_principal)):
     org = await access.organization(p.org_id)
     usage = {"members": len(org["members"]),
-             "projects": await db.projects.count_documents({"org_id": p.org_id, "status": {"$ne": "archived"}}),
+             "projects": org["active_project_count"] if "active_project_count" in org else
+                         await db.projects.count_documents({"org_id": p.org_id, "status": {"$ne": "archived"}}),
              "active_jobs": await db.jobs.count_documents({"org_id": p.org_id, "state": {"$in": ["QUEUED", "RUNNING", "VERIFYING"]}}),
              "jobs_total": await db.jobs.count_documents({"org_id": p.org_id})}
     return {"org": presentation.organization(org), "role": p.org_role, "permissions": sorted(__import__("core").PERMS[p.org_role]),

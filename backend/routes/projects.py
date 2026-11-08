@@ -1,10 +1,14 @@
 import re
 from typing import List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from pymongo.errors import PyMongoError
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from core import Principal, Repo, audit, new_id, now_iso, require
+import core
+from project_store import ProjectStore
 import presentation
 
 router = APIRouter(prefix="/api/projects")
@@ -42,13 +46,12 @@ async def list_projects(p: Principal = Depends(require("project:read")), q: str 
 
 
 @router.post("", status_code=201)
-async def create_project(body: ProjectIn, p: Principal = Depends(require("project:write"))):
-    repo = Repo("projects", p)
-    if await repo.count({"status": "active"}) >= p.entitlements["max_projects"]:
-        raise HTTPException(status_code=402, detail="Active project limit of current plan reached")
+async def create_project(body: ProjectIn, p: Principal = Depends(require("project:write")),
+                         idempotency_key: Optional[str] = Header(default=None, max_length=100)):
     ts = now_iso()
-    doc = await repo.insert({"id": new_id(), **body.model_dump(), "status": "active", "version": 1,
-                             "owner_id": p.user_id, "created_at": ts, "updated_at": ts})
+    doc = await project_write(ProjectStore(core.db.delegate).execute, p.org_id, p.user_id, "projects.create",
+        idempotency_key or None, body.model_dump(), {**body.model_dump(), "status": "active", "version": 1,
+        "owner_id": p.user_id, "created_at": ts, "updated_at": ts})
     await audit(p, "project.create", "project", doc["id"])
     return presentation.project(doc, p)
 
@@ -61,30 +64,33 @@ async def get_project(pid: str, p: Principal = Depends(require("project:read")))
 
 
 @router.patch("/{pid}")
-async def patch_project(pid: str, body: ProjectPatch, p: Principal = Depends(require("project:write"))):
-    repo = Repo("projects", p)
-    cur = await repo.get(pid)
-    changes = body.model_dump(exclude_unset=True, exclude={"version"})
-    if changes.get("status") == "active" and cur["status"] != "active" and \
-            await repo.count({"status": "active"}) >= p.entitlements["max_projects"]:
-        raise HTTPException(status_code=402, detail="Active project limit of current plan reached")
-    res = await repo.update({"id": pid, "version": body.version},
-                            {"$set": {**changes, "updated_at": now_iso()}, "$inc": {"version": 1}})
-    if not res.matched_count:
-        raise HTTPException(status_code=409, detail="Project was modified by someone else; reload to continue")
+async def patch_project(pid: str, body: ProjectPatch, p: Principal = Depends(require("project:write")),
+                        idempotency_key: Optional[str] = Header(default=None, max_length=100)):
+    changes = body.model_dump(exclude_unset=True)
+    if any(v is None for v in changes.values()) or body.version < 1:
+        raise HTTPException(422, "Project fields and version must be valid")
+    doc = await project_write(ProjectStore(core.db.delegate).patch, p.org_id, p.user_id, pid,
+                              idempotency_key or None, changes)
     await audit(p, "project.update", "project", pid, detail={"fields": sorted(changes)})
-    return presentation.project(await repo.get(pid), p)
+    return presentation.project(doc, p)
 
 
 @router.post("/{pid}/duplicate", status_code=201)
-async def duplicate_project(pid: str, p: Principal = Depends(require("project:write"))):
+async def duplicate_project(pid: str, p: Principal = Depends(require("project:write")),
+                            idempotency_key: Optional[str] = Header(default=None, max_length=100)):
     repo = Repo("projects", p)
     src = await repo.get(pid)
-    if await repo.count({"status": "active"}) >= p.entitlements["max_projects"]:
-        raise HTTPException(402, "Active project limit of current plan reached")
     ts = now_iso()
-    doc = await repo.insert({**{k: src[k] for k in ("description", "category", "tags", "notes")},
-                             "id": new_id(), "name": f"{src['name']} (kopya)", "status": "active", "version": 1,
-                             "owner_id": p.user_id, "created_at": ts, "updated_at": ts})
+    doc = await project_write(ProjectStore(core.db.delegate).execute, p.org_id, p.user_id, "projects.duplicate:" + pid,
+        idempotency_key or None, {}, {**{k: src.get(k, [] if k == "tags" else "") for k in ("description", "category", "tags", "notes")},
+        "name": f"{src['name']} (kopya)", "status": "active", "version": 1,
+        "owner_id": p.user_id, "created_at": ts, "updated_at": ts})
     await audit(p, "project.duplicate", "project", doc["id"], detail={"source": pid})
     return presentation.project(doc, p)
+
+
+async def project_write(fn, *args):
+    try:
+        return await run_in_threadpool(fn, *args)
+    except PyMongoError:
+        raise HTTPException(503, "Project outcome unavailable; retry the same idempotency key") from None

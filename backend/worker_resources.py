@@ -53,6 +53,22 @@ class Capacity:
         return max(0, self.memory_bytes - max(BASELINE_MB * MIB, self.current_bytes, self.memory_bytes - self.available_bytes))
 
 
+def pressure():
+    """Read-only kernel PSI measurements; missing files stay explicitly absent."""
+    import containment
+    try:group=containment.root() if containment.required() else process_cgroup()
+    except (containment.IsolationUnavailable,OSError):group=process_cgroup()
+    values={}
+    for resource in ('cpu','memory'):
+        for line in (_read(group/(resource+'.pressure')) or '').splitlines():
+            if line.startswith('some '):
+                try:
+                    average=float(dict(word.split('=') for word in line.split()[1:])['avg10'])
+                    if 0<=average<=100:values[resource+'_pressure_avg10']=average
+                except (ValueError,KeyError):pass
+    return values
+
+
 def process_cgroup(root=Path("/sys/fs/cgroup"), membership=Path("/proc/self/cgroup")):
     """Use the process leaf when mounted hierarchy and cgroup namespace expose it."""
     for line in (_read(membership) or "").splitlines():
@@ -72,10 +88,15 @@ def process_cgroup(root=Path("/sys/fs/cgroup"), membership=Path("/proc/self/cgro
 def capacity(cgroup=Path("/sys/fs/cgroup"), meminfo=Path("/proc/meminfo"), affinity=None):
     hierarchy_reliable = True
     if cgroup == Path("/sys/fs/cgroup"):
+        import containment
+        try:
+            configured = containment.root() if containment.required() else None
+        except (containment.IsolationUnavailable, OSError):
+            configured = None
         membership = (_read("/proc/self/cgroup") or "").splitlines()
         hierarchy_reliable = bool(membership) and all(line.startswith("0::") for line in membership)
         original_root = cgroup
-        cgroup = process_cgroup(cgroup)
+        cgroup = configured or process_cgroup(cgroup)
         if cgroup == original_root and membership:
             relative = membership[0].split("::", 1)[-1]
             # A namespaced mount with an exposed finite/explicit limit is valid;
@@ -221,7 +242,11 @@ def cleanup_abandoned_files(execution_id):
 
 
 def domain_id():
-    root = Path("/sys/fs/cgroup")
+    import containment
+    try:
+        root = containment.root() if containment.required() else Path("/sys/fs/cgroup")
+    except (containment.IsolationUnavailable, OSError):
+        root = Path("/sys/fs/cgroup")
     identity = f"{_read('/proc/sys/kernel/random/boot_id')}:{root.stat().st_ino}"
     return sha256(identity.encode()).hexdigest()
 
@@ -229,7 +254,9 @@ def domain_id():
 class ResourcePool:
     def __init__(self, database, identifier=None):
         self.c = database.worker_resources.with_options(write_concern=DURABLE)
-        self.identifier = identifier or domain_id()
+        restored = database["_linearopt_recovery"].find_one({"_id": "restore"}, {"generation": 1})
+        suffix = ":restore:" + restored["generation"] if restored else ""
+        self.identifier = identifier or domain_id() + suffix
         self.namespace = os.stat("/proc/self/ns/pid").st_ino
         self.owner = process_info(os.getpid())
         try:
@@ -258,17 +285,38 @@ class ResourcePool:
                 return True
         return False
 
-    def register(self, execution_id, pid):
+    def register(self, execution_id, pid, containment_identity=None):
         p = process_info(pid)
         if not p:
             return False
+        values = {f"entries.{execution_id}.root_pid": pid, f"entries.{execution_id}.root_start": p["start"]}
+        if containment_identity is not None:
+            values[f"entries.{execution_id}.containment"] = containment_identity
         return bool(self.c.update_one({"id": self.identifier, f"entries.{execution_id}.owner_pid": self.owner["pid"],
                 f"entries.{execution_id}.owner_start": self.owner["start"]},
-            {"$set": {f"entries.{execution_id}.root_pid": pid, f"entries.{execution_id}.root_start": p["start"]},
+            {"$set": values,
              "$inc": {"revision": 1}}).matched_count)
+
+    def bind_containment(self, execution_id, identity):
+        from pymongo.errors import PyMongoError
+        query = {"id": self.identifier, f"entries.{execution_id}.owner_pid": self.owner["pid"],
+                 f"entries.{execution_id}.owner_start": self.owner["start"]}
+        try:
+            return bool(self.c.update_one(query, {"$set": {f"entries.{execution_id}.containment": identity},
+                                                  "$inc": {"revision": 1}}).matched_count)
+        except PyMongoError:
+            doc = self.c.find_one(query) or {}
+            if doc.get("entries", {}).get(execution_id, {}).get("containment") == identity:
+                return True
+            raise
 
     def release(self, execution_id):
         if marked_processes(execution_id):
+            return False
+        from containment import reap
+        doc = self.c.find_one({"id": self.identifier}) or {}
+        entry = doc.get("entries", {}).get(execution_id, {})
+        if not reap(execution_id, entry.get("containment")):
             return False
         self.c.update_one({"id": self.identifier, f"entries.{execution_id}": {"$exists": True}},
             {"$unset": {f"entries.{execution_id}": ""}, "$inc": {"revision": 1}})
@@ -290,7 +338,8 @@ class ResourcePool:
             if owner_alive:
                 root = process_info(entry["root_pid"]) if "root_pid" in entry else None
                 root_gone = "root_pid" in entry and (not root or root["start"] != entry["root_start"] or root["state"] == "Z")
-                if root_gone and not marked_processes(key) and not entry.get("retired"):
+                from containment import empty
+                if root_gone and not marked_processes(key) and empty(entry.get("containment")) and not entry.get("retired"):
                     # Free compute capacity, retain the live owner's files/entry until it resumes.
                     # An execution launches exactly one root; a retired nonce is never relaunched.
                     self.c.update_one({"id": self.identifier, f"entries.{key}.root_start": entry["root_start"]},

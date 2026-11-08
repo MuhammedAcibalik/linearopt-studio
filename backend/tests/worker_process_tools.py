@@ -35,11 +35,23 @@ def main():
         clerk_auth._publishable_key = lambda: ""
         clerk_auth._expected_issuer = lambda: "https://local.identity.example"
         clerk_auth._jwks_client = lambda _: TestJWKS()
+        clerk_auth.configuration_status = lambda: {"configured": True, "environment": "isolated-signature-test"}
+        clerk_auth.probe_instance = lambda: True
+        # Faults exist ONLY in this isolated test executable, never in the app.
+        fault = os.environ.get("LINEAROPT_TEST_API_FAILPOINT")
+        if fault in ("prepared", "reserved"):
+            method = "prepare" if fault == "prepared" else "reserve"
+            original = getattr(JobStore, method)
+            def crash_after_commit(self, *args, **kwargs):
+                original(self, *args, **kwargs)
+                os._exit(79)
+            setattr(JobStore, method, crash_after_commit)
         app = FastAPI(exception_handlers=server.app.exception_handlers)
         app.router.routes.extend(server.app.router.routes)
         app.middleware("http")(server.security_mw)
         listener = socket.socket(fileno=int(os.environ["LINEAROPT_TEST_LISTEN_FD"]))
-        uvicorn.Server(uvicorn.Config(app, lifespan="off", access_log=False, log_level="warning")).run(sockets=[listener])
+        startup = os.environ.get("LINEAROPT_TEST_STARTUP") == "true"
+        uvicorn.Server(uvicorn.Config(server.app if startup else app, lifespan="on" if startup else "off", access_log=False, log_level="warning")).run(sockets=[listener])
         client.close()
         return
     if mode in ("worker", "worker-controlled"):

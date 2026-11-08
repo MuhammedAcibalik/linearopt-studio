@@ -7,6 +7,7 @@ import binascii
 import os
 from functools import lru_cache
 from urllib.parse import urlsplit
+import ipaddress
 
 import jwt
 import requests
@@ -14,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from requests.adapters import HTTPAdapter
 from starlette.concurrency import run_in_threadpool
 from urllib3.util.retry import Retry
+import telemetry
 
 CLERK_FRONTEND_API = "https://frontend-api.clerk.dev"
 CLERK_BACKEND_API = "https://api.clerk.com/v1"
@@ -60,11 +62,46 @@ def _is_production() -> bool:
     return _publishable_key().startswith("pk_live_")
 
 
+def configuration_status():
+    key, secret = _publishable_key(), _secret_key()
+    environment = "live" if key.startswith("pk_live_") else "development"
+    prefix = "sk_live_" if environment == "live" else "sk_test_"
+    valid = bool(key.startswith(("pk_test_", "pk_live_")) and secret.startswith(prefix) and len(secret) >= 28 and
+                 secret.isascii() and all(32 < ord(c) < 127 for c in secret))
+    try:
+        _expected_issuer()
+    except jwt.PyJWTError:
+        valid = False
+    if environment == "live":
+        public = os.environ.get("PUBLIC_APP_ORIGIN", "")
+        origin = urlsplit(public)
+        valid = valid and origin.scheme == "https" and bool(origin.hostname) and not origin.username and \
+            not origin.password and origin.path in ("", "/") and not origin.query and not origin.fragment and \
+            public.rstrip("/") in {p.strip().rstrip("/") for p in os.environ.get("CORS_ORIGINS", "").split(",")}
+    return {"configured": bool(valid), "environment": environment, "verification": "configuration_only"}
+
+
+def probe_instance():
+    if not configuration_status()["configured"]:
+        return False
+    try:
+        response = _http.get(CLERK_BACKEND_API + "/instance", headers={"Authorization": "Bearer " + _secret_key()}, timeout=10)
+        expected = "production" if _is_production() else "development"
+        return response.status_code == 200 and response.json().get("environment_type") == expected
+    except (requests.RequestException, ValueError):
+        return False
+
+
 def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else ""
+    peer = request.client.host if request.client else ""
+    try:
+        trusted = any(ipaddress.ip_address(peer) in ipaddress.ip_network(cidr.strip())
+                      for cidr in os.environ.get("TRUSTED_PROXY_CIDRS", "").split(",") if cidr.strip())
+        if trusted and request.headers.get("x-forwarded-for"):
+            return str(ipaddress.ip_address(request.headers["x-forwarded-for"].split(",")[0].strip()))
+        return str(ipaddress.ip_address(peer))
+    except ValueError:
+        return ""
 
 
 @clerk_router.get("/clerk/config")
@@ -72,7 +109,7 @@ def clerk_config():
     """What the frontend needs to start Clerk (the publishable key is public)."""
     key = _publishable_key()
     return {
-        "enabled": bool(key and _secret_key()),
+        "enabled": configuration_status()["configured"],
         "publishable_key": key,
         "proxy_url": PROXY_PATH if _is_production() else "",
     }
@@ -83,9 +120,10 @@ async def clerk_proxy(path: str, request: Request):
     """Relay Clerk's Frontend API through this app's own domain."""
     if not _is_production():
         raise HTTPException(status_code=404)
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
+    if not configuration_status()["configured"]:
+        raise HTTPException(503, "Identity provider configuration unavailable")
     headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP_HEADERS}
-    headers["Clerk-Proxy-Url"] = f"https://{host.split(',')[0].strip()}{PROXY_PATH}"
+    headers["Clerk-Proxy-Url"] = os.environ["PUBLIC_APP_ORIGIN"].rstrip("/") + PROXY_PATH
     headers["Clerk-Secret-Key"] = _secret_key()
     headers["X-Forwarded-For"] = _client_ip(request)
     headers["Accept-Encoding"] = "gzip"  # requests cannot decode brotli
@@ -141,20 +179,26 @@ def verify_session_token(token: str) -> dict:
         if "azp" in claims and (not isinstance(claims["azp"], str) or claims["azp"] not in parties):
             raise jwt.InvalidTokenError("Unauthorized session party")
         return claims
+    except jwt.PyJWKClientConnectionError:
+        telemetry.increment("identity_provider_unavailable")
+        raise HTTPException(status_code=503, detail="Identity provider temporarily unavailable") from None
     except jwt.PyJWTError:
+        telemetry.increment("auth_invalid")
         raise HTTPException(status_code=401, detail="Invalid or expired session")
 
 
 def require_user(request: Request) -> dict:
     """FastAPI dependency: the signed-in user from `Authorization: Bearer`
     (frontend getToken()) or Clerk's `__session` cookie; user["user_id"] is stable."""
-    if not _secret_key():
+    if not _secret_key() or not configuration_status()["configured"]:
         raise HTTPException(status_code=503, detail="Clerk is not configured")
     auth = request.headers.get("authorization", "")
     if auth and not auth.lower().startswith("bearer "):
+        telemetry.increment("auth_invalid")
         raise HTTPException(status_code=401, detail="Invalid authorization scheme")
     token = auth[7:] if auth.lower().startswith("bearer ") else request.cookies.get("__session", "")
     if not token:
+        telemetry.increment("auth_missing")
         raise HTTPException(status_code=401, detail="Not signed in")
     claims = verify_session_token(token)
     return {"user_id": claims["sub"], "session_id": claims.get("sid"), "claims": claims}

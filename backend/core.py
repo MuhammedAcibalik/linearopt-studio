@@ -13,33 +13,17 @@ from starlette.concurrency import run_in_threadpool
 
 from clerk_auth import require_user
 import access
+from pymongo.errors import DuplicateKeyError, PyMongoError
+from pymongo.write_concern import WriteConcern
 
 client = AsyncIOMotorClient(os.environ["MONGO_URL"], serverSelectionTimeoutMS=3000,
                               connectTimeoutMS=3000, socketTimeoutMS=5000)
 db = client[os.environ["DB_NAME"]]
 log = logging.getLogger("linearopt")
 ENV = "live" if os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_") else "preview"
+DURABLE = WriteConcern(w='majority',j=True,wtimeout=3000)
 
-ROLES = ["owner", "admin", "planning_manager", "planner", "inventory_manager", "operator", "financial_viewer", "viewer"]
-RANK = {r: len(ROLES) - i for i, r in enumerate(ROLES)}
-_READ = {"project:read", "material:read", "job:read", "team:read"}
-_ALL = _READ | {"project:write", "material:write", "job:run", "job:cancel", "team:manage", "org:manage", "cost:read"}
-PERMS = {
-    "owner": _ALL,
-    "admin": _ALL,
-    "planning_manager": _READ | {"project:write", "material:write", "job:run", "job:cancel", "cost:read"},
-    "planner": _READ | {"project:write", "job:run", "job:cancel"},
-    "inventory_manager": _READ | {"material:write"},
-    "operator": _READ,
-    "financial_viewer": _READ | {"cost:read"},
-    "viewer": _READ,
-}
-PLANS = {
-    "personal": {"max_members": 1, "max_projects": 25, "concurrent_jobs": 1, "max_time_limit_s": 60},
-    "professional": {"max_members": 5, "max_projects": 250, "concurrent_jobs": 2, "max_time_limit_s": 300},
-    "business": {"max_members": 25, "max_projects": 2500, "concurrent_jobs": 4, "max_time_limit_s": 900},
-    "enterprise": {"max_members": 500, "max_projects": 100000, "concurrent_jobs": 16, "max_time_limit_s": 3600},
-}
+from policy import ROLES, RANK, PERMS, PLANS
 
 
 def now_iso() -> str:
@@ -119,18 +103,37 @@ async def current_user(auth: dict = Depends(require_user)) -> dict:
         except requests.RequestException:
             raise HTTPException(status_code=503, detail="Identity provider temporarily unavailable; retry")
         doc = {"user_id": uid, "email": email, "email_verified": verified, "name": name, "env": ENV,
-               "platform_role": None, "personal_org_id": new_id(), "created_at": now_iso()}
-        res = await db.users.update_one({"user_id": uid}, {"$setOnInsert": doc}, upsert=True)
+               "platform_role": None, "personal_org_id": new_id(), "created_at": now_iso(), "provisioning_audit_pending": True}
+        await db.users.with_options(write_concern=DURABLE).update_one({"user_id": uid}, {"$setOnInsert": doc}, upsert=True)
         u = await db.users.find_one({"user_id": uid}, {"_id": 0})
-        if res.upserted_id is not None:
-            org = {"id": u["personal_org_id"], "name": f"{name or email} · Kişisel", "kind": "personal",
-                   "plan": "personal", "created_by": uid, "created_at": now_iso()}
-            org.update(authorization_revision=0, members=[{
-                "id": new_id(), "org_id": org["id"], "user_id": uid, "email": email,
-                "role": "owner", "created_at": now_iso()}])
-            await db.organizations.insert_one(dict(org))
-            await audit_raw(uid, org["id"], "user.first_sign_in", "user", uid)
-    # Also repairs an interrupted first-sign-in or invitation display mirror.
+    # An interrupted user insert must not permanently strand its personal org.
+    # setOnInsert preserves every existing roster/plan and concurrent winner.
+    if not await db.organizations.find_one({"id": u["personal_org_id"]}, {"id": 1}):
+        org = {"id": u["personal_org_id"], "name": f"{u.get('name') or u['email']} · Kişisel", "kind": "personal",
+               "plan": "personal", "created_by": uid, "created_at": now_iso()}
+        org.update(authorization_revision=0, members=[{
+            "id": new_id(), "org_id": org["id"], "user_id": uid, "email": u["email"],
+            "role": "owner", "created_at": now_iso()}])
+        try:
+            await db.organizations.with_options(write_concern=DURABLE).update_one({"id": org["id"]}, {"$setOnInsert": org}, upsert=True)
+        except DuplicateKeyError:
+            if not await db.organizations.find_one({"id": org["id"]}):
+                raise
+    if u.get("provisioning_audit_pending"):
+        event_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "linearopt-first-sign-in:" + uid))
+        event = {"id": event_id, "user_id": uid, "org_id": u["personal_org_id"], "action": "user.first_sign_in",
+                 "resource_type": "user", "resource_id": uid, "outcome": "allow", "detail": None, "at": u["created_at"]}
+        try:
+            await db.audit_events.with_options(write_concern=DURABLE).update_one({"id": event_id}, {"$setOnInsert": event}, upsert=True)
+        except DuplicateKeyError:
+            if not await db.audit_events.find_one({"id": event_id}):
+                raise
+        except PyMongoError:
+            import telemetry
+            telemetry.increment('audit_failure')
+            raise
+        await db.users.with_options(write_concern=DURABLE).update_one({"user_id": uid}, {"$unset": {"provisioning_audit_pending": ""}})
+    # Invitation mirrors are similarly recoverable without granting stale access.
     await accept_invitations(u)
     return u
 
@@ -213,9 +216,15 @@ class Repo:
 
 
 async def audit_raw(user_id, org_id, action, rtype, rid, outcome="allow", detail=None):
-    await db.audit_events.insert_one({"id": new_id(), "user_id": user_id, "org_id": org_id, "action": action,
-                                      "resource_type": rtype, "resource_id": rid, "outcome": outcome,
-                                      "detail": detail, "at": now_iso()})
+    from pymongo.errors import PyMongoError
+    try:
+        await db.audit_events.with_options(write_concern=DURABLE).insert_one({"id": new_id(), "user_id": user_id, "org_id": org_id, "action": action,
+                                          "resource_type": rtype, "resource_id": rid, "outcome": outcome,
+                                          "detail": detail, "at": now_iso()})
+    except PyMongoError:
+        import telemetry
+        telemetry.increment("audit_failure")
+        raise
 
 
 async def audit(p: Principal, action, rtype, rid, outcome="allow", detail=None):

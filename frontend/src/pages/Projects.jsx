@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
-import { api, errMsg } from "../lib/api";
+import { api, errMsg, getActiveOrg } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { useWorkspace } from "../lib/workspace";
 import { PageHeader, Panel, Empty, Field } from "../components/Common";
@@ -17,15 +17,24 @@ export default function Projects() {
   const [status, setStatus] = useState("active");
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ name: "", description: "", category: "" });
+  const pendingCreate = useRef(null);
+  const pendingToggles = useRef(new Map());
 
   const load = () => api.get("/projects", { params: { q, status, size: 100 } }).then((r) => setItems(r.data.items)).catch((e) => toast.error(errMsg(e)));
   useEffect(() => { load(); }, [q, status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const create = async () => {
-    try { await api.post("/projects", form); setOpen(false); setForm({ name: "", description: "", category: "" }); load(); } catch (e) { toast.error(errMsg(e)); }
+    const tenant=getActiveOrg();
+    const signature=JSON.stringify([tenant,form]);
+    if(pendingCreate.current?.signature!==signature)pendingCreate.current={signature,key:crypto.randomUUID()};
+    try { await api.post("/projects", form, {headers:{'Idempotency-Key':pendingCreate.current.key,'X-Org-Id':tenant}}); pendingCreate.current=null; setOpen(false); setForm({ name: "", description: "", category: "" }); load(); } catch (e) { toast.error(errMsg(e)); }
   };
   const toggle = async (p) => {
-    try { await api.patch(`/projects/${p.id}`, { version: p.version, status: p.status === "active" ? "archived" : "active" }); load(); } catch (e) { toast.error(errMsg(e)); }
+    const tenant=getActiveOrg();
+    const body={version:p.version,status:p.status==='active'?'archived':'active'};
+    const signature=JSON.stringify([tenant,body]);
+    if(pendingToggles.current.get(p.id)?.signature!==signature)pendingToggles.current.set(p.id,{signature,key:crypto.randomUUID()});
+    try { await api.patch(`/projects/${p.id}`, body, {headers:{'Idempotency-Key':pendingToggles.current.get(p.id).key,'X-Org-Id':tenant}}); pendingToggles.current.delete(p.id); load(); } catch (e) { toast.error(errMsg(e)); }
   };
   return (
     <div>

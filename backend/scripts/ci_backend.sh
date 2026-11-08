@@ -31,13 +31,18 @@ fi
   --user "$(id -u):$(id -g)" --memory 5g --cpus "$ci_cpu_limit" \
   --network "container:$MONGODB_CONTAINER" \
   --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" --volume "$RUNNER_TEMP:$RUNNER_TEMP:rw" \
+  --mount "type=bind,src=$RUNNER_TEMP/mongodb-tools,dst=/run/mongodb-tools,readonly" \
   --workdir "$GITHUB_WORKSPACE/backend" \
   --env RUNNER_TEMP --env RUN_PERF_BENCHMARK --env PYTHONDONTWRITEBYTECODE=1 \
   --env AUTHZ_TEST_MONGO_URL=mongodb://127.0.0.1:27018 --env MONGO_URL=mongodb://127.0.0.1:27018 \
+  --env RECOVERY_TEST_MONGO_URL=mongodb://127.0.0.1:27019 \
   --env DB_NAME=linearopt_ci_unused --env CORS_ORIGINS=http://127.0.0.1:3000 \
   --env CLERK_SECRET_KEY= --env CLERK_PUBLISHABLE_KEY= \
   --env OPENBLAS_NUM_THREADS=1 --env OMP_NUM_THREADS=1 --env MKL_NUM_THREADS=1 --env NUMEXPR_NUM_THREADS=1 \
   "${ci_trust_args[@]}" "$PYTHON_IMAGE" sh -eu -c '
+    export PATH="/run/mongodb-tools:$PATH"
+    mongodump --version
+    mongorestore --version
     python -c "import sys; assert sys.version_info[:3] == (3, 11, 17), sys.version; print(sys.version)"
     python -m venv /tmp/linearopt-ci-python
     /tmp/linearopt-ci-python/bin/python -m pip install --disable-pip-version-check --no-cache-dir -r requirements.txt
@@ -45,7 +50,9 @@ fi
     MATH_ORACLE_EVIDENCE_PATH="$RUNNER_TEMP/math-oracle.json" \
     /tmp/linearopt-ci-python/bin/python -m pytest tests/test_authorization.py tests/test_data_integrity.py \
       tests/test_optimization.py tests/test_worker_reliability.py tests/test_mathematical_oracle.py \
-      tests/test_proof_adversarial.py tests/test_performance_algorithms.py -q --tb=short -o cache_dir=/tmp/linearopt-pytest-cache \
+      tests/test_proof_adversarial.py tests/test_performance_algorithms.py \
+      tests/test_operational_integrity.py tests/test_operational_security.py tests/test_disaster_recovery.py \
+      -q --tb=short -o cache_dir=/tmp/linearopt-pytest-cache \
       --junitxml="$RUNNER_TEMP/backend-results.xml"
     if [ "${RUN_PERF_BENCHMARK:-0}" = 1 ]; then
       /tmp/linearopt-ci-python/bin/python scripts/benchmark_industrial.py \

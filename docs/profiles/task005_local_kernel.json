@@ -1,0 +1,8 @@
+{
+  "status": "UNVERIFIED",
+  "code": "requested_kernel_boundary_not_visible",
+  "observed_limit_bytes": 34359738368,
+  "expected_limit_bytes": 134217728,
+  "allocation_started": false,
+  "kernel": "6.18.57"
+}

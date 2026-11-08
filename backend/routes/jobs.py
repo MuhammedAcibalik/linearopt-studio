@@ -1,8 +1,6 @@
 import csv
 import io
 import os
-import time
-from collections import defaultdict, deque
 from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -13,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 import core
 from job_store import JobStore, request_fingerprint, submission_id
+from throttling import Throttle
 
 from core import Principal, Repo, audit, db, now_iso, require
 from optimization import hub
@@ -20,7 +19,10 @@ from optimization.canonical import InvalidInput, ProblemIn, UnsupportedConstrain
 import presentation
 
 router = APIRouter(prefix="/api")
-_rate = defaultdict(deque)
+
+
+def failure_injection_enabled():
+    return os.environ.get("ALLOW_FAILURE_INJECTION") == "true" and not os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_")
 
 
 class JobIn(BaseModel):
@@ -28,24 +30,15 @@ class JobIn(BaseModel):
     project_id: Optional[str] = None
     problem: ProblemIn
     mode: Literal["fast", "exact", "adaptive", "portfolio"] = "exact"
-    solvers: List[Literal["exact", "ortools", "highs"]] = Field(default_factory=list)
+    solvers: List[Literal["exact", "ortools", "highs", "cg"]] = Field(default_factory=list)
     time_limit_s: int = Field(default=30, ge=1, le=3600)
     inject_failures: Dict[str, Literal["crash", "exception", "timeout", "invalid_output"]] = Field(default_factory=dict)
-
-
-def _rate_limit(uid: str, limit=20, window=60):
-    q, t = _rate[uid], time.monotonic()
-    while q and t - q[0] > window:
-        q.popleft()
-    if len(q) >= limit:
-        raise HTTPException(status_code=429, detail="Too many optimization submissions; slow down")
-    q.append(t)
 
 
 @router.get("/solvers")
 async def solvers(p: Principal = Depends(require("job:read"))):
     return {"solvers": hub.capabilities(), "hub": hub.HUB_VERSION,
-            "failure_injection_enabled": os.environ.get("ALLOW_FAILURE_INJECTION") == "true"}
+            "failure_injection_enabled": failure_injection_enabled()}
 
 
 @router.post("/jobs", status_code=201)
@@ -55,18 +48,8 @@ async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
     if not p.can("cost:read") and ("material_cost" in body.problem.objectives or
                                    any("unit_cost" in stock.model_fields_set for stock in body.problem.stocks)):
         raise HTTPException(403, "Financial optimization input requires cost:read")
-    if idempotency_key:
-        prev = await db.jobs.find_one({"org_id": p.org_id, "idempotency_key": idempotency_key}, {"_id": 0, "id": 1})
-        if prev:
-            return presentation.job(await Repo("jobs", p).get(prev["id"]), p)
-    _rate_limit(p.user_id)
-    if body.inject_failures and os.environ.get("ALLOW_FAILURE_INJECTION") != "true":
+    if body.inject_failures and not failure_injection_enabled():
         raise HTTPException(status_code=403, detail="Failure injection is disabled in this environment")
-    if body.project_id:
-        await Repo("projects", p).get(body.project_id)
-    ent = p.entitlements
-    if body.time_limit_s > ent["max_time_limit_s"]:
-        raise HTTPException(status_code=402, detail=f"Plan allows at most {ent['max_time_limit_s']} s per job")
     ts = now_iso()
     job = {"id": submission_id(p.org_id, idempotency_key), "org_id": p.org_id, "name": body.name or "Optimizasyon", "project_id": body.project_id,
            "created_by": p.user_id, "mode": body.mode, "solvers": body.solvers, "time_limit_s": body.time_limit_s,
@@ -82,7 +65,9 @@ async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
                     "result": {"status": status, "diagnostics": [str(e)]}})
     try:
         # PyMongo is thread-safe; use the same database binding as the API, off its event loop.
-        job = await run_in_threadpool(JobStore(core.db.delegate).submit, job, request_fingerprint(body),
+        await run_in_threadpool(Throttle(core.db.delegate).take, p.user_id, "job-requests", 120)
+        await run_in_threadpool(Throttle(core.db.delegate).take, p.user_id, "job-admissions", 20, 60, job["id"])
+        job = await run_in_threadpool(JobStore(core.db.delegate).submit, job, request_fingerprint(body, job.get("canonical")),
                                      p.user_id, "material_cost" in body.problem.objectives or
                                      any("unit_cost" in stock.model_fields_set for stock in body.problem.stocks))
     except PyMongoError:

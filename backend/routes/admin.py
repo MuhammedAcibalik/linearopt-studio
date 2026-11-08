@@ -1,10 +1,33 @@
 from fastapi import APIRouter, Depends
+from fastapi.responses import PlainTextResponse
 
 from core import db, require_platform_admin
 from worker import WORKER_ID, worker_state
 import presentation
 
 router = APIRouter(prefix="/api/admin")
+
+
+@router.get("/metrics", response_class=PlainTextResponse)
+async def metrics(_: dict = Depends(require_platform_admin)):
+    import telemetry
+    signals=[row.get('operational_signals',{}) async for row in db.worker_telemetry.find(
+        {'restore_quarantined':{'$ne':True}},{'_id':0,'operational_signals':1})]
+    pressure={'cpu':[],'memory':[]}
+    workers=hard_workers=queue_depth=queue_age=0
+    async for row in db.worker_telemetry.find({'restore_quarantined':{'$ne':True},
+            '$expr':{'$gt':['$last_seen',{'$dateSubtract':{'startDate':'$$NOW','unit':'second','amount':30}}]}},
+            {'_id':0,'resource_pressure':1,'hard_isolation_available':1,'queue_depth':1,'oldest_queued_age_s':1}):
+        workers+=1
+        hard_workers+=int(row.get('hard_isolation_available') is True)
+        if type(row.get('queue_depth')) is int:queue_depth=max(queue_depth,row['queue_depth'])
+        if type(row.get('oldest_queued_age_s')) is int:queue_age=max(queue_age,row['oldest_queued_age_s'])
+        for resource in pressure:
+            value=row.get('resource_pressure',{}).get(resource+'_pressure_avg10')
+            if isinstance(value,(float,int)) and 0<=value<=100:pressure[resource].append(value)
+    gauges=''.join(f'linearopt_worker_{resource}_pressure_avg10 {max(values)}\n' for resource,values in pressure.items() if values)
+    gauges+=f'linearopt_workers_live {workers}\nlinearopt_workers_hard_isolation_ready {hard_workers}\nlinearopt_queue_depth {queue_depth}\nlinearopt_oldest_queued_age_seconds {queue_age}\n'
+    return PlainTextResponse(telemetry.prometheus()+telemetry.worker_prometheus(signals)+gauges, media_type="text/plain; version=0.0.4")
 
 
 @router.get("/ops")

@@ -11,6 +11,7 @@ import tempfile
 import time
 
 from worker_resources import marked_processes, terminate_execution
+import containment
 
 MAX_RESULT_BYTES = 8 * 1024 * 1024
 MAX_EVENT_BYTES = 4096
@@ -43,9 +44,21 @@ def arm_subreaper():
 
 
 class Execution:
-    def __init__(self, claim, watchdog_s=10.0, child_module="execution_child"):
+    def __init__(self, claim, watchdog_s=10.0, child_module="execution_child", on_domain_ready=None):
         self.claim = claim
         self.execution_id = claim["execution_id"]
+        self.domain = None
+        hard_required = containment.required()
+        if hard_required:
+            containment.root()  # fail closed before creating private execution files
+            from worker_resources import execution_budget, capacity, MIB
+            budget = execution_budget(claim)
+            try:
+                hard_limit = int(os.environ.get("LINEAROPT_JOB_MEMORY_MB", str(budget["memory_bytes"] // MIB))) * MIB
+            except ValueError:
+                raise containment.IsolationUnavailable("invalid_execution_limits") from None
+            if hard_limit > budget["memory_bytes"]:
+                raise containment.IsolationUnavailable("hard_limit_exceeds_reserved_budget")
         self.temp = tempfile.TemporaryDirectory(prefix=f"linearopt-execution-{self.execution_id}-")
         self.directory = Path(self.temp.name)
         self.input_path = self.directory / "input.json"
@@ -67,12 +80,38 @@ class Execution:
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8",
                "PYTHONPATH": str(Path(__file__).parent), "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1",
                "MKL_NUM_THREADS": "1", "NUMEXPR_NUM_THREADS": "1", "LINEAROPT_EXECUTION_ID": self.execution_id}
+        gate_read = gate_write = None
         try:
-            self.process = subprocess.Popen([sys.executable, "-m", child_module, str(self.input_path), str(self.result_path)],
-                env=env, cwd=Path(__file__).parent, start_new_session=True, pass_fds=(self.child_socket.fileno(),),
+            if hard_required:
+                self.domain = containment.Domain(self.execution_id, hard_limit, min(budget["cpu_units"], capacity().cpu_units))
+                if on_domain_ready and not on_domain_ready(self.domain.identity):
+                    raise containment.IsolationUnavailable("cgroup_registration_failed")
+            gate_read, gate_write = os.pipe() if self.domain else (None, None)
+            command = [sys.executable, "-m", child_module, str(self.input_path), str(self.result_path)]
+            passed = (self.child_socket.fileno(),)
+            if self.domain:
+                command = [sys.executable, "-m", "execution_gate", child_module, str(self.input_path), str(self.result_path), str(gate_read)]
+                passed += (gate_read,)
+            self.process = subprocess.Popen(command,
+                env=env, cwd=Path(__file__).parent, start_new_session=True, pass_fds=passed,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if self.domain:
+                self.domain.attach(self.process.pid)
+                os.write(gate_write, b"G")
+        except BaseException:
+            if self.process:
+                self.process.kill()
+                self.process.wait(timeout=2)
+            if self.domain:
+                self.domain.cleanup()
+            self.parent_socket.close()
+            self.temp.cleanup()
+            raise
         finally:
             self.child_socket.close()
+            for gate in (gate_read, gate_write):
+                if gate is not None:
+                    os.close(gate)
         self.pulse()
 
     def pulse(self):
@@ -100,6 +139,8 @@ class Execution:
         return events
 
     def sample(self):
+        if self.domain and self.domain.fd is not None:
+            self.domain.sample()
         processes = marked_processes(self.execution_id)
         self.owned_pids.update(p["pid"] for p in processes)
         root = sum(p["rss"] for p in processes if self.process and p["pid"] == self.process.pid)
@@ -109,6 +150,14 @@ class Execution:
         self.peak_total_rss = max(self.peak_total_rss, root + children)
         return root + children
 
+    @property
+    def containment_identity(self):
+        return self.domain.identity if self.domain else None
+
+    @property
+    def oom(self):
+        return bool(self.domain and self.domain.last.get("oom_kills"))
+
     def result(self):
         if not self.result_path.exists():
             return None
@@ -117,8 +166,15 @@ class Execution:
         return json.loads(self.result_path.read_text())
 
     def stop(self):
-        self.sample()
+        try:
+            self.sample()
+        except OSError:
+            pass  # still kill/reap the owned domain and process tree on a read failure
+        isolation = dict(self.domain.last) if self.domain else {"isolation_mode": "supervised", "hard_memory_enforced": False}
+        contained_empty = self.domain.cleanup() if self.domain else True
         info = terminate_execution(self.execution_id)
+        if not contained_empty:
+            info["orphans_remaining"] = max(1, info["orphans_remaining"])
         if self.process:
             try:
                 self.process.wait(timeout=0.5)
@@ -134,7 +190,7 @@ class Execution:
                 pass
         self.parent_socket.close()
         self.temp.cleanup()
-        return {**info, "duration_s": time.monotonic() - self.started,
+        return {**info, **isolation, "duration_s": time.monotonic() - self.started,
                 "hub_peak_rss_bytes": self.peak_parent_rss,
                 "solver_children_peak_rss_bytes": self.peak_children_rss,
                 "execution_peak_rss_bytes": self.peak_total_rss}

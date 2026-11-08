@@ -115,6 +115,27 @@ jobs:
           done
           echo '::error::Timed out waiting for healthy MongoDB; backend tests cannot run.'
           exit 1
+      - name: Start a separate isolated recovery MongoDB and extract pinned database tools
+        timeout-minutes: 3
+        run: |
+          docker run --detach --name "${MONGODB_CONTAINER}-recovery" \
+            --network "container:$MONGODB_CONTAINER" --memory 1g \
+            --health-cmd "mongosh --port 27019 --quiet --eval 'db.adminCommand({ping:1}).ok'" \
+            --health-interval 3s --health-timeout 3s --health-retries 20 \
+            "$MONGO_IMAGE" --port 27019 --bind_ip_all --wiredTigerCacheSizeGB 0.25
+          ready=false
+          for attempt in $(seq 1 60); do
+            state="$(docker inspect --format '{{.State.Status}}:{{.State.Health.Status}}' "${MONGODB_CONTAINER}-recovery")"
+            if [ "$state" = running:healthy ]; then ready=true; break; fi
+            if [[ "$state" != running:* ]] || [[ "$state" = *:unhealthy ]]; then exit 1; fi
+            sleep 2
+          done
+          test "$ready" = true
+          mkdir -p "$RUNNER_TEMP/mongodb-tools"
+          docker cp "$MONGODB_CONTAINER:/usr/bin/mongodump" "$RUNNER_TEMP/mongodb-tools/mongodump"
+          docker cp "$MONGODB_CONTAINER:/usr/bin/mongorestore" "$RUNNER_TEMP/mongodb-tools/mongorestore"
+          "$RUNNER_TEMP/mongodb-tools/mongodump" --version >> "$RUNNER_TEMP/backend-environment.txt"
+          "$RUNNER_TEMP/mongodb-tools/mongorestore" --version >> "$RUNNER_TEMP/backend-environment.txt"
       - name: Pull and verify immutable supported Python runtime
         run: |
           docker pull "$PYTHON_IMAGE"
@@ -124,6 +145,8 @@ jobs:
           assert sys.version_info[:3] == (3, 11, 17), sys.version
           print("::notice title=Pinned Python runtime::" + sys.version)
           ' | tee -a "$RUNNER_TEMP/backend-environment.txt"
+      - name: Verify kernel OOM containment and process-tree cleanup without privileges
+        run: python3 backend/scripts/rehearse_kernel_oom.py --output "$RUNNER_TEMP/kernel-oom.json"
       - name: Test authorization, integrity, workers and mathematical certification
         run: |
           bash backend/scripts/ci_backend.sh 2>&1 | tee "$RUNNER_TEMP/backend-execution.log"
@@ -149,7 +172,7 @@ jobs:
               print("::notice title=Backend bootstrap failure context::" + json.dumps(detail).replace("%", "%25"))
               raise SystemExit("Backend JUnit evidence missing; inspect the failed prerequisite/test step")
           cases = list(ElementTree.parse(path).getroot().iter("testcase"))
-          required = ("test_authorization", "test_data_integrity", "test_optimization", "test_worker_reliability", "test_mathematical_oracle", "test_proof_adversarial", "test_performance_algorithms")
+          required = ("test_authorization", "test_data_integrity", "test_optimization", "test_worker_reliability", "test_mathematical_oracle", "test_proof_adversarial", "test_performance_algorithms", "test_operational_integrity", "test_operational_security", "test_disaster_recovery")
           if not cases or not all(any(module in c.get("classname", "") for c in cases) for module in required):
               raise SystemExit("Required backend suites are missing from JUnit evidence")
           counts = {"passed": 0, "skipped": 0, "failed": 0, "errors": 0}
@@ -205,6 +228,7 @@ jobs:
           name: synthetic-backend-results
           path: |
             ${{ runner.temp }}/backend-results.xml
+            ${{ runner.temp }}/kernel-oom.json
             ${{ runner.temp }}/backend-execution.log
             ${{ runner.temp }}/worker-measurements.json
             ${{ runner.temp }}/math-oracle.json
@@ -218,6 +242,9 @@ jobs:
       - name: Remove only this job's disposable MongoDB
         if: always()
         run: |
+          if docker container inspect "${MONGODB_CONTAINER}-recovery" >/dev/null 2>&1; then
+            docker rm --force --volumes "${MONGODB_CONTAINER}-recovery"
+          fi
           if docker container inspect "$MONGODB_CONTAINER" >/dev/null 2>&1; then
             docker rm --force --volumes "$MONGODB_CONTAINER"
           fi

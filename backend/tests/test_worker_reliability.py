@@ -20,7 +20,6 @@ from optimization.canonical import ProblemIn, canonicalize
 
 @pytest.fixture
 def store(api):
-    jobs._rate.clear()
     return JobStore(api.db)
 
 
@@ -666,7 +665,7 @@ def test_financial_projection_and_tenant_authorization_survive_real_recovery(sto
             stop_worker(new)
 
 
-def start_api_process(api):
+def start_api_process(api, failpoint=None, mongo_uri=None, startup=False):
     import socket
     import time
     import httpx
@@ -675,11 +674,17 @@ def start_api_process(api):
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0)); listener.listen()
     port = listener.getsockname()[1]
+    mongo_uri = mongo_uri or TEST_URI
     env = {"PATH": os.environ.get("PATH", ""), "OPENBLAS_NUM_THREADS": "1", "CLERK_SECRET_KEY": "",
-           "CLERK_PUBLISHABLE_KEY": "", "MONGO_URL": TEST_URI, "DB_NAME": api.db.name,
+           "CLERK_PUBLISHABLE_KEY": "", "MONGO_URL": mongo_uri, "DB_NAME": api.db.name,
            "CORS_ORIGINS": "http://127.0.0.1:3000", "LINEAROPT_TEST_LISTEN_FD": str(listener.fileno())}
+    if failpoint:
+        env["LINEAROPT_TEST_API_FAILPOINT"] = failpoint
+    if startup:
+        env["LINEAROPT_TEST_STARTUP"] = "true"
+        env["WORKER_ENABLED"] = "false"
     p = subprocess.Popen([sys.executable, str(Path(__file__).with_name("worker_process_tools.py")),
-                         "api", TEST_URI, api.db.name, "A", "unused"], env=env, pass_fds=(listener.fileno(),),
+                         "api", mongo_uri, api.db.name, "A", "unused"], env=env, pass_fds=(listener.fileno(),),
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     listener.close()
     public = KEY.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
@@ -769,9 +774,13 @@ def test_unknown_prepared_submission_ack_retries_without_double_reservation(stor
             raise AutoReconnect("synthetic prepared payload acknowledgement loss")
         return original(c, *args, **kwargs)
     monkeypatch.setattr(Collection, "update_one", fail)
-    with pytest.raises(AutoReconnect):
-        seed(store, api, "retry-pending")
-    assert not api.db.organizations.find_one({"id": "A"})["job_admissions"]
+    if committed:
+        confirmed = seed(store, api, "retry-pending")
+        assert confirmed["state"] == "QUEUED"
+    else:
+        with pytest.raises(AutoReconnect):
+            seed(store, api, "retry-pending")
+        assert not api.db.organizations.find_one({"id": "A"})["job_admissions"]
     job = seed(store, api, "retry-pending")
     assert job["state"] == "QUEUED"
     assert len(api.db.organizations.find_one({"id": "A"})["job_admissions"]) == 1
@@ -1028,14 +1037,18 @@ def test_pending_idempotency_cannot_probe_hidden_price_or_reauthorize_financial_
                "mode": "exact", "solvers": ["exact"], "time_limit_s": 5, "queued_at": "2026-11-07T00:00:00Z",
                "created_at": "2026-11-07T00:00:00Z", "idempotency_key": key, "financial_input": True,
                "input": physical, "canonical": canonicalize(ProblemIn(**physical)), "events": []}
-    store.prepare(private, "private-financial-fingerprint")
+    from job_store import request_fingerprint
+    stored_body = jobs.JobIn(problem=physical, solvers=["exact"], time_limit_s=5)
+    store.prepare(private, request_fingerprint(stored_body))
     h = api.headers("planner"); h["Idempotency-Key"] = key
     denied = api.client.post("/api/jobs", headers=h, json={"problem": SMALL})
     assert denied.status_code == 403
     no_money(denied.json())
     assert not api.db.organizations.find_one({"id": "A"})["job_admissions"]
     h = api.headers("owner"); h["Idempotency-Key"] = key
-    admitted = api.client.post("/api/jobs", headers=h, json={"problem": SMALL})
+    conflict = api.client.post("/api/jobs", headers=h, json={"problem": SMALL})
+    assert conflict.status_code == 409
+    admitted = api.client.post("/api/jobs", headers=h, json={"problem": physical, "solvers":["exact"], "time_limit_s":5})
     assert admitted.status_code == 201
     assert api.db.jobs.find_one({"id": jid})["canonical"] == private["canonical"]
 

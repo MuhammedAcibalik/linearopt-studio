@@ -12,6 +12,8 @@ from pymongo.errors import PyMongoError
 from execution_process import Execution, arm_subreaper
 from job_store import JobStore
 from worker_resources import ResourcePool, capacity, execution_budget
+import containment
+import telemetry
 
 log = logging.getLogger("linearopt.worker")
 WORKER_ID = f"{socket.gethostname()}-{os.getpid()}-{uuid4().hex[:12]}"
@@ -39,6 +41,7 @@ class Worker:
         self.tasks = set()
         self.active = {}
         self.pending_resources = set()
+        self.isolation_verified = containment.required() and containment.probe()
         self.metrics = {"running": 0, "processed": 0, "claim_success": 0, "claim_conflict": 0,
                         "lease_renewal_failure": 0, "recovered": 0, "retry_exhausted": 0,
                         "orphan_processes": 0, "peak_execution_rss_bytes": 0, "peak_cgroup_memory_bytes": 0}
@@ -47,6 +50,7 @@ class Worker:
         return await asyncio.to_thread(fn, *args, **kwargs)
 
     async def supervise(self, claim, budget):
+        supervision_started = time.monotonic()
         execution = None
         outcome = None
         failure = None
@@ -58,8 +62,14 @@ class Worker:
             if not await self.io(self.store.heartbeat, claim):
                 failure = "ownership_lost"
             else:
-                execution = self.execution_factory(claim, watchdog_s=min(10.0, self.store.lease_ms / 2000))
-                if not await self.io(self.pool.register, key, execution.process.pid):
+                options = {"watchdog_s": min(10.0, self.store.lease_ms / 2000)}
+                if containment.required():
+                    options["on_domain_ready"] = lambda identity: self.pool.bind_containment(key, identity)
+                execution = self.execution_factory(claim, **options)
+                identity = getattr(execution, "containment_identity", None)
+                registered = await self.io(self.pool.register, key, execution.process.pid, identity) if identity else \
+                             await self.io(self.pool.register, key, execution.process.pid)
+                if not registered:
                     failure = "resource_registration_lost"
                 deadline = time.monotonic() + claim["time_limit_s"] + 12
                 heartbeat_at = 0.0
@@ -79,6 +89,10 @@ class Worker:
                         execution.pulse()
                         heartbeat_at = now + min(0.25, self.store.lease_ms / 4000)
                     rss = execution.sample()
+                    if getattr(execution, "oom", False):
+                        failure = "execution_oom"
+                        telemetry.increment("oom")
+                        break
                     cap = capacity()
                     if cap.current_bytes:
                         cgroup_peak = max(cgroup_peak or 0, cap.current_bytes)
@@ -88,9 +102,11 @@ class Worker:
                         break
                     if cap.current_bytes and cap.current_bytes > cap.memory_bytes - 128 * 1024 * 1024:
                         failure = "cgroup_memory_pressure"
+                        telemetry.increment("memory_pressure")
                         break
                     if now > deadline:
                         failure = "execution_timeout"
+                        telemetry.increment("execution_timeout")
                         break
                     if execution.process.poll() is not None:
                         # Drain the final verification event before terminal publication.
@@ -101,6 +117,7 @@ class Worker:
                         if failure is None:
                             if execution.process.returncode:
                                 failure = "execution_process_exit"
+                                telemetry.increment("worker_crash")
                             else:
                                 outcome = execution.result()
                                 if not outcome:
@@ -113,9 +130,11 @@ class Worker:
         except PyMongoError:
             self.metrics["lease_renewal_failure"] += 1
             failure = "database_unavailable"
+        except containment.IsolationUnavailable:
+            failure = "hard_isolation_unavailable"
         except Exception as exc:
             failure = "execution_supervision_error"
-            log.warning("execution_supervision_error type=%s", type(exc).__name__)
+            telemetry.safe_event("execution_supervision_error", error_type="unexpected")
         finally:
             if execution:
                 metrics = await self.io(execution.stop)
@@ -152,6 +171,14 @@ class Worker:
                         await self.io(self.store.fail, claim, "execution_result_invalid", metrics=metrics)
                     # Cancellation may also win concurrently with a failure/retry write.
                     await self.io(self.store.acknowledge_cancel, claim, metrics)
+                observed = await self.io(self.store.jobs.find_one,
+                    {"org_id":claim["org_id"],"id":claim["id"],"execution_id":claim["execution_id"],
+                     "state":{"$in":["COMPLETED","FAILED","CANCELLED"]}}, {"result_status":1})
+                if observed:
+                    telemetry.completion(observed.get('result_status','UNKNOWN'),
+                        time.monotonic()-supervision_started+claim.get('age_ms_at_claim',0)/1000,
+                        claim.get('queue_wait_ms',0)/1000)
+                if failure=='ownership_lost':telemetry.increment('lease_lost')
             except PyMongoError:
                 # Never invent a terminal state after an unknown write outcome.
                 # Server-clock lease recovery and the durable admission sweeper repair it.
@@ -176,6 +203,11 @@ class Worker:
         for candidate in await self.io(self.store.candidates):
             if len(self.tasks) >= slots:
                 break
+            if containment.required() and (not self.isolation_verified or not containment.status()["available"]):
+                claim = await self.io(self.store.claim, candidate, self.worker_id)
+                if claim:
+                    await self.io(self.store.fail, claim, "hard_isolation_unavailable")
+                continue
             cap = capacity()
             try:
                 budget = execution_budget(candidate)
@@ -229,15 +261,17 @@ class Worker:
                     if tick % 10 == 0:
                         await self.io(self.store.reconcile)
                         recovered = await self.io(self.store.recover)
+                        telemetry.increment("worker_recovered", recovered["recovered"])
                         self.metrics["recovered"] += recovered["recovered"]
                         self.metrics["retry_exhausted"] += recovered["retry_exhausted"]
                     await self.tick()
                     if tick % 10 == 0:
                         await self.io(self.telemetry_sync)
                 except PyMongoError as exc:
-                    log.warning("worker_database_unavailable type=%s", type(exc).__name__)
+                    telemetry.increment("database_failure")
+                    telemetry.safe_event("worker_database_unavailable", error_type="database")
                 except Exception as exc:
-                    log.warning("worker_tick_failed type=%s", type(exc).__name__)
+                    telemetry.safe_event("worker_tick_failed", error_type="unexpected")
                 tick += 1
                 await asyncio.sleep(0.25)
         finally:
@@ -268,6 +302,11 @@ class Worker:
                   "oldest_queued_at": queued["oldest"], "oldest_queued_age_s": queued["age_s"],
                   "resource_domain": self.pool.identifier, "worker_rss_bytes": proc.get("rss", 0),
                   "active_executions": list(self.active.values())}
+        record["hard_isolation_available"] = containment.required() and containment.status()["available"]
+        record["hard_isolation_available"] = record["hard_isolation_available"] and self.isolation_verified
+        record["operational_signals"] = telemetry.worker_signals()
+        from worker_resources import pressure
+        record["resource_pressure"] = pressure()
         self.store.db.worker_telemetry.update_one({"id": self.worker_id},
             [{"$set": {**{k: literal(v) for k, v in record.items()}, "last_seen": "$$NOW"}}], upsert=True)
         worker_state.update(self.metrics, queue_depth=queued["depth"], oldest_queued_age_s=queued["age_s"])
@@ -278,6 +317,8 @@ async def worker_loop():
     while True:
         try:
             worker = await asyncio.to_thread(Worker, db.delegate)
+            if containment.required() and not worker.isolation_verified:
+                raise RuntimeError("Hard isolation kernel self-test failed; worker startup blocked")
             await worker.run()
         except PyMongoError as exc:
             log.warning("worker_initialization_unavailable type=%s", type(exc).__name__)
@@ -285,10 +326,13 @@ async def worker_loop():
 
 
 async def main():
-    from server import ensure_indexes, ensure_worker_storage
+    from server import ensure_indexes, ensure_worker_storage, ensure_restore_ready
     from core import client
+    await ensure_restore_ready()
     await ensure_indexes()
     await ensure_worker_storage()
+    if containment.required() and not containment.status()["available"]:
+        raise RuntimeError("Hard job isolation is unavailable; worker startup blocked")
     loop = asyncio.get_running_loop()
     task = asyncio.current_task()
     for sig in (signal.SIGTERM, signal.SIGINT):

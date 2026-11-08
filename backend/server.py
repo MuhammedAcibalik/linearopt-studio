@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import uuid
+import time
 from contextlib import suppress
 from pathlib import Path
 
@@ -20,43 +21,17 @@ from core import client, db
 from job_store import JobStore  # noqa: E402
 from routes import account, admin, jobs, materials, projects, team  # noqa: E402
 from material_history import recovery_loop  # noqa: E402
+from project_store import recovery_loop as project_recovery_loop
 from worker import worker_loop  # noqa: E402
+import telemetry
+from pymongo.errors import PyMongoError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 log = logging.getLogger("linearopt")
 MAX_BODY = 2 * 1024 * 1024
 
-INDEXES = {
-    "users": [IndexModel([("user_id", ASCENDING)], name="user_id", unique=True), IndexModel([("email", ASCENDING)], name="email")],
-    "organizations": [IndexModel([("id", ASCENDING)], name="id", unique=True),
-                      IndexModel([("members.user_id", ASCENDING)], name="members_user")],
-    "memberships": [IndexModel([("org_id", ASCENDING), ("user_id", ASCENDING)], name="org_user", unique=True),
-                    IndexModel([("user_id", ASCENDING)], name="user")],
-    "invitations": [IndexModel([("email", ASCENDING), ("status", ASCENDING)], name="email_status"),
-                    IndexModel([("org_id", ASCENDING), ("status", ASCENDING)], name="org_status"),
-                    IndexModel([("org_id", ASCENDING), ("email", ASCENDING)], name="one_pending_email",
-                               unique=True, partialFilterExpression={"status": "pending"})],
-    "projects": [IndexModel([("org_id", ASCENDING), ("id", ASCENDING)], name="org_id_id", unique=True),
-                 IndexModel([("org_id", ASCENDING), ("status", ASCENDING), ("updated_at", DESCENDING)], name="org_status_upd")],
-    "materials": [IndexModel([("org_id", ASCENDING), ("code", ASCENDING)], name="org_code", unique=True),
-                  IndexModel([("org_id", ASCENDING), ("id", ASCENDING)], name="org_id_id", unique=True)],
-    "material_history": [IndexModel([("org_id", ASCENDING), ("history_id", ASCENDING)],
-                                    name="org_history", unique=True,
-                                    partialFilterExpression={"history_id": {"$type": "string"}})],
-    "jobs": [IndexModel([("org_id", ASCENDING), ("id", ASCENDING)], name="org_id_id", unique=True),
-             IndexModel([("id", ASCENDING)], name="id", unique=True),
-             IndexModel([("org_id", ASCENDING), ("created_at", DESCENDING)], name="org_created"),
-             IndexModel([("org_id", ASCENDING), ("project_id", ASCENDING)], name="org_project"),
-             IndexModel([("state", ASCENDING), ("queued_at", ASCENDING)], name="state_queued"),
-             IndexModel([("state", ASCENDING), ("lease_until", ASCENDING)], name="state_lease"),
-             IndexModel([("state", ASCENDING), ("queued_at_server", ASCENDING)], name="state_server_queue"),
-             IndexModel([("org_id", ASCENDING), ("idempotency_key", ASCENDING)], name="org_idem", unique=True,
-                        partialFilterExpression={"idempotency_key": {"$type": "string"}})],
-    "job_submissions": [IndexModel([("org_id", ASCENDING), ("id", ASCENDING)], name="org_submission", unique=True)],
-    "worker_resources": [IndexModel([("id", ASCENDING)], name="resource_domain", unique=True)],
-    "worker_telemetry": [IndexModel([("id", ASCENDING)], name="worker_identity", unique=True)],
-    "audit_events": [IndexModel([("org_id", ASCENDING), ("at", DESCENDING)], name="org_at")],
-}
+from storage_schema import INDEXES
+
 
 
 async def ensure_indexes():
@@ -74,16 +49,54 @@ async def ensure_worker_storage():
     await asyncio.to_thread(JobStore(db.delegate).reconcile)
 
 
+async def ensure_restore_ready():
+    marker = await db["_linearopt_recovery"].find_one({"_id":"restore"})
+    if marker and marker.get("state") != "ready":
+        raise RuntimeError("Restore recovery has not completed; startup blocked")
+
+
 app = FastAPI(title="LinearOpt Studio API", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
 
 
 @app.middleware("http")
 async def security_mw(request: Request, call_next):
-    rid = request.headers.get("x-request-id") or str(uuid.uuid4())
+    started = time.monotonic()
+    try:
+        rid = str(uuid.UUID(request.headers.get("x-request-id", "")))
+    except ValueError:
+        rid = str(uuid.uuid4())
     request.state.request_id = rid
-    if int(request.headers.get("content-length") or 0) > MAX_BODY:
+    try:
+        size = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        return JSONResponse(status_code=400, content={"error": {"code": "bad_request", "message": "Invalid Content-Length"}, "request_id": rid})
+    if size < 0:
+        return JSONResponse(status_code=400, content={"error": {"code": "bad_request", "message": "Invalid Content-Length"}, "request_id": rid})
+    if size > MAX_BODY:
         return JSONResponse(status_code=413, content={"error": {"code": "payload_too_large", "message": "Request body too large"}, "request_id": rid})
-    resp = await call_next(request)
+    # Bound streaming/chunked bodies BEFORE invoking the application. Raising
+    # from a receive wrapper can escape later through StreamingResponse's
+    # disconnect listener, after its HTTP response has already been sent.
+    received, chunks = 0, []
+    async for chunk in request.stream():
+        received += len(chunk)
+        if received > MAX_BODY:
+            return JSONResponse(status_code=413, content={"error":{"code":"payload_too_large","message":"Request body too large"},"request_id":rid})
+        chunks.append(chunk)
+    request._body = b"".join(chunks)
+    try:
+        resp = await call_next(request)
+    except HTTPException as exc:
+        resp = await http_exc(request, exc)
+    except Exception as exc:
+        # Catch before ServerErrorMiddleware/Uvicorn can echo private exception
+        # text into a traceback after sending the generic response.
+        resp = await unhandled(request, exc)
+    route = getattr(request.scope.get("route"), "path", None)
+    telemetry.request(route, request.method, resp.status_code, time.monotonic() - started)
+    if resp.status_code >= 500:
+        telemetry.safe_event("http_failure", route=route or "unmatched", method=request.method,
+                             status=resp.status_code, duration_ms=round((time.monotonic()-started)*1000))
     resp.headers["X-Request-ID"] = rid
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
@@ -103,6 +116,8 @@ CODES = {400: "bad_request", 401: "unauthenticated", 402: "entitlement_exceeded"
 
 @app.exception_handler(HTTPException)
 async def http_exc(request: Request, exc: HTTPException):
+    if exc.status_code == 402:
+        telemetry.increment("quota_conflict")
     return JSONResponse(status_code=exc.status_code, headers=exc.headers,
                         content={"error": {"code": CODES.get(exc.status_code, "error"), "message": exc.detail},
                                  "request_id": getattr(request.state, "request_id", None)})
@@ -118,20 +133,49 @@ async def validation_exc(request: Request, exc: RequestValidationError):
 
 @app.exception_handler(Exception)
 async def unhandled(request: Request, exc: Exception):
-    log.exception("unhandled error")
-    return JSONResponse(status_code=500, content={"error": {"code": "internal", "message": "Internal error"},
+    telemetry.safe_event("database_unavailable" if isinstance(exc, PyMongoError) else "internal_failure")
+    if isinstance(exc, PyMongoError):
+        telemetry.increment("database_failure")
+    return JSONResponse(status_code=503 if isinstance(exc, PyMongoError) else 500, content={"error": {"code": "unavailable" if isinstance(exc, PyMongoError) else "internal", "message": "Service temporarily unavailable" if isinstance(exc, PyMongoError) else "Internal error"},
                                                   "request_id": getattr(request.state, "request_id", None)})
 
 
 @app.get("/api/health")
 async def health():
-    await db.command("ping")
+    try:
+        await db.command("ping")
+    except PyMongoError:
+        telemetry.increment("database_failure")
+        raise HTTPException(503, "Database unavailable") from None
     return {"status": "ok", "service": "LinearOpt Studio API"}
+
+
+@app.get("/api/live")
+async def live():
+    return {"status": "ok"}
+
+
+@app.get("/api/ready")
+async def ready():
+    from clerk_auth import configuration_status
+    import containment
+    await health()
+    identity = configuration_status()
+    storage = bool(getattr(app.state, "storage_ready", False))
+    if not identity["configured"] or not storage or not getattr(app.state, "identity_ready", False):
+        raise HTTPException(503, "Application prerequisites unavailable")
+    hard = bool(await db.worker_telemetry.find_one({"hard_isolation_available": True, "restore_quarantined": {"$ne": True},
+        "$expr": {"$gt": ["$last_seen", {"$dateSubtract": {"startDate": "$$NOW", "unit": "second", "amount": 30}}]}}, {"id": 1}))
+    if identity["environment"] == "live" and not hard:
+        raise HTTPException(503, "Hard job isolation unavailable; release blocked")
+    return {"status": "ready", "database": "ready", "identity": "ready", "storage": "ready",
+            "production_ready": hard, "release_blockers": [] if hard else ["hard_job_isolation_unavailable"]}
 
 
 app.include_router(clerk_router)
 for r in (account, team, projects, materials, jobs, admin):
     app.include_router(r.router)
+telemetry.register_routes(getattr(route,'path','') for route in app.routes)
 
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ["CORS_ORIGINS"].split(","),
                    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["*"])
@@ -140,15 +184,27 @@ app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.envi
 @app.on_event("startup")
 async def startup():
     # Tenant identities and authorization CAS require database uniqueness before serving traffic.
+    await ensure_restore_ready()
     await ensure_indexes()
     await ensure_worker_storage()
-    app.state.worker_task = asyncio.create_task(worker_loop())
+    from project_store import ProjectStore
+    await asyncio.to_thread(ProjectStore(db.delegate).recover)
+    app.state.storage_ready = True
+    from clerk_auth import probe_instance
+    app.state.identity_ready = await asyncio.to_thread(probe_instance)
+    live = os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_")
+    enabled = os.environ.get("WORKER_ENABLED", "false" if live else "true") == "true"
+    if live and enabled:
+        raise RuntimeError("Production APIs require a separately isolated worker service")
+    app.state.worker_task = asyncio.create_task(worker_loop()) if enabled else None
     app.state.history_task = asyncio.create_task(recovery_loop(db))
+    app.state.project_task = asyncio.create_task(project_recovery_loop(db))
 
 
 @app.on_event("shutdown")
 async def shutdown():
-    for t in (getattr(app.state, "worker_task", None), getattr(app.state, "history_task", None)):
+    for t in (getattr(app.state, "worker_task", None), getattr(app.state, "history_task", None),
+              getattr(app.state, "project_task", None)):
         if t is None:
             continue
         t.cancel()

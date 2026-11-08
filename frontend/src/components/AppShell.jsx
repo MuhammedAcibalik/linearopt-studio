@@ -1,4 +1,4 @@
-import { NavLink, Outlet, Link } from "react-router-dom";
+import { NavLink, Outlet, Link, useNavigate } from "react-router-dom";
 import { UserButton } from "@clerk/react";
 import { LayoutDashboard, Scissors, History, FolderKanban, Boxes, Users, Settings, ShieldCheck, BookOpen } from "lucide-react";
 import { useI18n } from "../lib/i18n";
@@ -35,9 +35,10 @@ export const LangToggle = () => {
 
 const WorkspaceSwitcher = () => {
   const { me, org, switchOrg } = useWorkspace();
+  const navigate = useNavigate();
   if (!me || !org) return <div className="h-9 w-56 animate-pulse rounded-md bg-[#F1F5F9]" />;
   return (
-    <Select value={org.org.id} onValueChange={switchOrg}>
+    <Select value={org.org.id} onValueChange={async (id) => { await switchOrg(id); navigate('/app'); }}>
       <SelectTrigger className="h-9 w-72 max-w-[60vw] bg-white text-sm" data-testid="workspace-switcher" title={org.org.name}><SelectValue /></SelectTrigger>
       <SelectContent>
         {me.workspaces.map((w) => (
@@ -78,7 +79,7 @@ export default function AppShell() {
         </nav>
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 md:px-8">
           {error && <div className="mb-4 rounded-md border border-[#FECACA] bg-[#FEF2F2] p-3 text-sm text-[#991B1B]" data-testid="workspace-error">{error.message}</div>}
-          {org ? <Outlet key={org.org.id} /> : <div className="h-40 animate-pulse rounded-[10px] bg-white" />}
+          {org ? <Outlet key={`${org.org.id}:${org.role}:${org.permissions.join(",")}`} /> : <div className="h-40 animate-pulse rounded-[10px] bg-white" />}
         </main>
       </div>
     </div>

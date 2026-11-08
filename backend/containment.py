@@ -1,0 +1,199 @@
+"""Linux cgroup-v2 enforcement. Unsupported delegation is NEVER called isolation.
+
+Solvers are trusted pinned binaries, not arbitrary user code. The delegated
+resource root contains a control subgroup for the worker and unique job groups.
+APIs must run separately in production; the worker gets no host-wide privileges.
+"""
+import ctypes
+import os
+from pathlib import Path
+import time
+from uuid import UUID
+
+
+class IsolationUnavailable(RuntimeError):
+    pass
+
+
+def required():
+    mode = os.environ.get("LINEAROPT_EXECUTION_MODE", "auto")
+    live = os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_")
+    if mode not in ("auto", "cgroup", "supervised") or (live and mode == "supervised"):
+        raise IsolationUnavailable("invalid_isolation_policy")
+    return mode == "cgroup" or live
+
+
+def _filesystem(path):
+    # Linux statfs: f_type is the first native long; oversized buffer is safe.
+    buf = ctypes.create_string_buffer(512)
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.statfs(os.fsencode(path), ctypes.byref(buf)) != 0:
+        raise IsolationUnavailable("cgroup_root_unavailable")
+    return ctypes.c_long.from_buffer(buf).value
+
+
+def root():
+    value = os.environ.get("LINEAROPT_CGROUP_ROOT", "")
+    if not value:
+        raise IsolationUnavailable("cgroup_delegation_missing")
+    candidate = Path(value)
+    if not candidate.is_absolute() or candidate.is_symlink():
+        raise IsolationUnavailable("invalid_cgroup_root")
+    candidate = candidate.resolve()
+    if _filesystem(candidate) != 0x63677270 or os.statvfs(candidate).f_flag & os.ST_RDONLY:
+        raise IsolationUnavailable("cgroup_delegation_unavailable")
+    if not os.access(candidate, os.W_OK | os.X_OK):
+        raise IsolationUnavailable("cgroup_delegation_unavailable")
+    try:
+        relative = candidate.relative_to(Path("/sys/fs/cgroup").resolve())
+        member = Path("/proc/self/cgroup").read_text().strip()
+        expected = "/" + str(relative).strip(".").strip("/")
+        if not member.startswith("0::") or not (member[3:] == expected or member[3:].startswith(expected.rstrip("/") + "/")):
+            raise IsolationUnavailable("worker_outside_delegated_domain")
+        enabled = set((candidate / "cgroup.subtree_control").read_text().split())
+        if not {"memory", "cpu", "pids"} <= enabled:
+            raise IsolationUnavailable("cgroup_controllers_not_delegated")
+    except (OSError, ValueError):
+        raise IsolationUnavailable("unsupported_cgroup_layout") from None
+    return candidate
+
+
+def status():
+    try:
+        r = root()
+        return {"available": True, "mode": "cgroup_v2", "root_inode": r.stat().st_ino}
+    except (IsolationUnavailable, OSError) as exc:
+        code = str(exc) if isinstance(exc, IsolationUnavailable) else "cgroup_delegation_unavailable"
+        return {"available": False, "mode": "unavailable", "reason": code}
+
+
+def probe():
+    """Exercise kernel controls in an empty, exclusively owned group; no solver."""
+    from uuid import uuid4
+    domain=None
+    try:
+        domain=Domain(str(uuid4()),64*1024**2,1000)
+        verified=domain.sample()['hard_memory_enforced']
+        return bool(domain.cleanup() and verified)
+    except (IsolationUnavailable,OSError,ValueError):
+        return False
+    finally:
+        if domain is not None and domain.fd is not None:domain.cleanup()
+
+
+class Domain:
+    def __init__(self, execution_id, memory_bytes, cpu_units, pids=128):
+        try:
+            if str(UUID(execution_id)) != execution_id:
+                raise ValueError()
+        except (ValueError, AttributeError):
+            raise IsolationUnavailable("invalid_execution_identity") from None
+        if type(memory_bytes) is not int or memory_bytes < 32 * 1024**2 or cpu_units < 1:
+            raise IsolationUnavailable("invalid_execution_limits")
+        self.root = root()
+        self.name = "job-" + execution_id
+        self.path = self.root / self.name
+        self.fd = None
+        self.last = {}
+        try:
+            self.path.mkdir(mode=0o700)  # never reuse a pre-existing generation
+            self.fd = os.open(self.path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            self.inode = os.fstat(self.fd).st_ino
+            for name, value in (("memory.max", memory_bytes), ("memory.swap.max", 0), ("memory.oom.group", 1),
+                                ("pids.max", pids), ("cpu.max", f"{cpu_units * 100} 100000")):
+                self.write(name, value)
+            if int(self.read("memory.max")) != memory_bytes or self.read("memory.swap.max") != "0" or self.read("memory.oom.group") != "1":
+                raise IsolationUnavailable("cgroup_limits_not_enforced")
+            self.limit = memory_bytes
+        except (OSError, ValueError, IsolationUnavailable):
+            if self.fd is not None:
+                self.cleanup()
+            raise IsolationUnavailable("cgroup_creation_failed") from None
+
+    def write(self, name, value):
+        fd = os.open(name, os.O_WRONLY | os.O_NOFOLLOW, dir_fd=self.fd)
+        with os.fdopen(fd, "w") as stream:
+            stream.write(str(value))
+
+    def read(self, name):
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=self.fd)
+        with os.fdopen(fd) as stream:
+            return stream.read().strip()
+
+    @property
+    def identity(self):
+        return {"root_inode": self.root.stat().st_ino, "inode": self.inode, "name": self.name}
+
+    def attach(self, pid):
+        self.write("cgroup.procs", pid)
+        expected = "/" + str(self.path.relative_to(Path("/sys/fs/cgroup").resolve()))
+        if Path(f"/proc/{pid}/cgroup").read_text().strip() != "0::" + expected:
+            raise IsolationUnavailable("cgroup_membership_not_enforced")
+
+    def sample(self):
+        events = {key: int(value) for key, value in (line.split() for line in self.read("memory.events").splitlines())}
+        self.last = {"isolation_mode": "cgroup_v2", "hard_memory_enforced": True,
+            "hard_memory_limit_bytes": self.limit, "hard_memory_current_bytes": int(self.read("memory.current")),
+            "hard_memory_peak_bytes": int(self.read("memory.peak")), "oom_kills": events.get("oom_kill", 0),
+            "oom_events": events.get("oom", 0)}
+        return self.last
+
+    def cleanup(self):
+        if self.fd is None:
+            return True
+        empty = False
+        try:
+            if self.path.stat().st_ino != self.inode:
+                return False
+            self.write("cgroup.kill", 1)
+            deadline = time.monotonic() + 1.5
+            while time.monotonic() < deadline:
+                if "populated 0" in self.read("cgroup.events"):
+                    empty = True
+                    break
+                time.sleep(.02)
+            if empty:
+                self.path.rmdir()
+            return empty
+        except OSError:
+            return False
+        finally:
+            os.close(self.fd)
+            self.fd = None
+
+
+def reap(execution_id, identity):
+    """Called only by the fenced resource reaper after proving its owner is dead."""
+    if not identity:
+        return True
+    try:
+        r = root()
+        if r.stat().st_ino != identity["root_inode"] or identity["name"] != "job-" + str(UUID(execution_id)):
+            return False
+        path = r / identity["name"]
+        if not path.exists():
+            return True
+        if path.is_symlink() or path.stat().st_ino != identity["inode"]:
+            return False
+        domain = Domain.__new__(Domain)
+        domain.root, domain.name, domain.path = r, identity["name"], path
+        domain.fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        domain.inode = identity["inode"]
+        return domain.cleanup()
+    except (OSError, ValueError, KeyError, IsolationUnavailable):
+        return False
+
+
+def empty(identity):
+    if not identity:
+        return True
+    try:
+        r = root()
+        path = r / identity["name"]
+        if r.stat().st_ino != identity["root_inode"]:
+            return False
+        if not path.exists():
+            return True
+        return not path.is_symlink() and path.stat().st_ino == identity["inode"] and "populated 0" in (path / "cgroup.events").read_text()
+    except (OSError, KeyError, IsolationUnavailable):
+        return False
