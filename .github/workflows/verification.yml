@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       evidence_run_id:
-        description: Optional prior verification run whose failed synthetic tests should be summarized
+        description: Optional prior verification run whose runner/test failures should be summarized
         required: false
         type: string
 
@@ -270,7 +270,40 @@ jobs:
       GH_REPO: ${{ github.repository }}
       EVIDENCE_RUN_ID: ${{ inputs.evidence_run_id }}
     steps:
-      - name: Read prior synthetic JUnit without external log downloads
+      - name: Read redacted prior runner failure context
+        shell: bash
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+          import re
+          import subprocess
+          from urllib.parse import urlsplit
+          run_id = os.environ["EVIDENCE_RUN_ID"]
+          if not run_id.isdigit():
+              raise SystemExit("Evidence run ID must be numeric")
+          meta = subprocess.run(["gh", "run", "view", run_id, "--json", "jobs"], capture_output=True, text=True)
+          if meta.returncode:
+              raise SystemExit("Prior job metadata could not be read")
+          job = next(j for j in json.loads(meta.stdout)["jobs"] if j["name"] == "backend")
+          response = subprocess.run(["gh", "api", "repos/" + os.environ["GH_REPO"] + "/actions/jobs/" + str(job["databaseId"]) + "/logs"], capture_output=True)
+          if response.returncode or len(response.stdout) > 20 * 1024 * 1024:
+              raise SystemExit("Prior runner log could not be read within the diagnostic size bound")
+          lines = response.stdout.decode("utf-8", "replace").splitlines()
+          positions = [i for i, line in enumerate(lines) if "504" in line or "##[error]" in line or "::error::" in line]
+          context = []
+          for position in positions[:8]:
+              context.extend(lines[max(0, position - 12):position + 3])
+          text = "\n".join(context)[:14000]
+          for value in (os.environ.get("GH_TOKEN"), os.environ.get("CLERK_SECRET_KEY"), os.environ.get("CLERK_PUBLISHABLE_KEY")):
+              if value:
+                  text = text.replace(value, "[redacted]")
+          text = re.sub(r"https?://[^\s\"<>]+", lambda m: "https://" + (urlsplit(m.group()).hostname or "unknown") + "/[URL details redacted]", text)
+          text = re.sub(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", "[redacted session]", text)
+          text = re.sub(r"(?:sk|pk)_(?:test|live)_[A-Za-z0-9_-]+", "[redacted key]", text)
+          print("::notice title=Prior runner failure context::" + json.dumps({"run": run_id, "context": text}).replace("%", "%25"))
+          PYTHON
+      - name: Read prior synthetic JUnit when tests executed
         shell: bash
         run: |
           python3 - <<'PYTHON'
@@ -289,6 +322,9 @@ jobs:
           import re
           from xml.etree import ElementTree
           path = Path(os.environ["RUNNER_TEMP"]) / "prior-evidence" / "backend-results.xml"
+          if not path.exists():
+              print("::notice title=Prior JUnit unavailable::Prior prerequisite failure produced no test results")
+              raise SystemExit(0)
           if path.stat().st_size > 16 * 1024 * 1024:
               raise SystemExit("Prior synthetic JUnit exceeds the diagnostic size bound")
           count = 0
