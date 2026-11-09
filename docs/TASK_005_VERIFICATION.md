@@ -172,14 +172,42 @@ TTL. See TASK_005_PRODUCTION_READINESS.md for full defect and risk policy.
 
 ## GitHub evidence
 
-Pending initial implementation push. No hosted success is asserted here yet.
+Implementation commit **`69f603f097f3572c5124f898ba96400aafcc5f9d`** was pushed to
+`dev/phase-1-1-hardening`. Actual hosted run:
+[42510889865](https://github.com/MuhammedAcibalik/linearopt-studio/actions/runs/42510889865).
+
+- Backend: **SUCCESS**, **10,620 passed / 5,942 skipped / 0 failed / 0 errors**,
+  obtained from the actual GitHub check-run JUnit annotation.
+- Frontend: **SUCCESS**, production build successful and **5 passed / 0 failed / 0 skipped**.
+- Blocking native-Docker kernel OOM/process-tree test: **SUCCESS**, proving its
+  asserted 128-MiB kernel boundary, at least one kernel OOM kill, zero remaining
+  descendants and a healthy unrelated container. This does not establish application
+  cgroup delegation in the managed environment.
+- Exact commit checkout and unchanged-tested-source checks: **SUCCESS**.
+- Backend artifact `synthetic-backend-results`: **13630000411** (368,375 bytes).
+  Frontend artifact `frontend-proof-results`: **13628614357** (711 bytes).
+  Both were present and unexpired when queried. Their standard GitHub download
+  links remain in the run; no additional network permissions were requested.
+- `main` still resolves to `46460de9d438674f3b7d16b2c969b85a0a12a093`.
+
+See `profiles/task005_hosted.json` for the API-derived metadata. GitHub limits
+annotations emitted by one step, so a follow-up CI evidence change publishes
+kernel, operational/recovery and oracle notices separately without altering test
+commands or weakening a gate. The final delivery response records that subsequent
+commit's actual run as well. The existing diagnostic-only `prior-evidence` job is
+skipped on push by its existing workflow-dispatch condition; no backend/frontend
+verification job or new operational test was skipped.
+
+GitHub emitted a nonblocking maintenance warning about pinned actions whose
+metadata targets Node 20; GitHub ran them on Node 24. Runtime/image/action pins
+remain unchanged. This warning does not substitute for test evidence.
 The workflow preserves exact-SHA checkout, source immutability checks, read-only
 repository permissions, kernel compatibility gate, immutable MongoDB/Python images,
 healthy isolated MongoDBs, all existing suites and the frontend production build.
 New operational/recovery suites are mandatory; missing database tools or recovery
 infrastructure fails rather than skips. JUnit, kernel and environment artifacts
-are retained for seven days. Delivery SHA/run/status will be recorded after actual
-hosted execution.
+are retained for seven days. Hosted evidence records actual execution; local
+pytest or actionlint alone is never treated as hosted success.
 
 ## Exact changed files
 
@@ -224,6 +252,7 @@ hosted execution.
 - `docs/profiles/task005_browser_restored.json`
 - `docs/profiles/task005_current.json`
 - `docs/profiles/task005_local_kernel.json`
+- `docs/profiles/task005_hosted.json`
 - `docs/profiles/task005_recovery.json`
 - `frontend/e2e/production-readiness.cjs`
 - `frontend/package.json`

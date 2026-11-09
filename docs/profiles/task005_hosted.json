@@ -1,0 +1,56 @@
+{
+  "source": "GitHub Actions API job metadata, check-run annotations and artifact metadata",
+  "commit": "69f603f097f3572c5124f898ba96400aafcc5f9d",
+  "run_url": "https://github.com/MuhammedAcibalik/linearopt-studio/actions/runs/42510889865",
+  "conclusion": "success",
+  "backend": {
+    "conclusion": "success",
+    "junit": "passed=10620 skipped=5942 failed=0 errors=0",
+    "suite_annotations": {
+      "test_operational_security": "passed=17 skipped=0 total=17",
+      "test_operational_integrity": "passed=44 skipped=0 total=44",
+      "test_performance_algorithms": "passed=413 skipped=0 total=413",
+      "test_proof_adversarial": "passed=77 skipped=0 total=77",
+      "test_mathematical_oracle": "passed=9426 skipped=5934 total=15360",
+      "test_worker_reliability": "passed=109 skipped=0 total=109",
+      "test_optimization": "passed=77 skipped=8 total=85",
+      "test_data_integrity": "passed=64 skipped=0 total=64",
+      "test_authorization": "passed=384 skipped=0 total=384"
+    }
+  },
+  "frontend": {
+    "conclusion": "success",
+    "junit": "passed=5 failed=0 skipped=0",
+    "production_build": "success"
+  },
+  "kernel_primitive": {
+    "blocking_step": "success",
+    "verified_assertions": {
+      "limit_bytes": 134217728,
+      "kernel_oom_kills_minimum": 1,
+      "remaining_descendants": 0,
+      "unrelated_container_healthy": true
+    },
+    "scope": "Native Docker kernel primitive only; application cgroup delegation remains a release blocker"
+  },
+  "artifacts": [
+    {
+      "id": 13630000411,
+      "name": "synthetic-backend-results",
+      "size_in_bytes": 368375,
+      "expired": false,
+      "created_at": "2026-11-08T18:41:40Z"
+    },
+    {
+      "id": 13628614357,
+      "name": "frontend-proof-results",
+      "size_in_bytes": 711,
+      "expired": false,
+      "created_at": "2026-11-08T18:38:20Z"
+    }
+  ],
+  "notes": [
+    "GitHub limits notices per step; dedicated subsequent notices retain kernel, oracle and recovery details.",
+    "No additional outbound hosts or permissions were requested. Artifacts are retained on GitHub."
+  ]
+}

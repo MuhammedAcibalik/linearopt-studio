@@ -147,6 +147,20 @@ jobs:
           ' | tee -a "$RUNNER_TEMP/backend-environment.txt"
       - name: Verify kernel OOM containment and process-tree cleanup without privileges
         run: python3 backend/scripts/rehearse_kernel_oom.py --output "$RUNNER_TEMP/kernel-oom.json"
+      - name: Publish bounded kernel evidence through the GitHub API
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+          from pathlib import Path
+          result = json.loads((Path(os.environ["RUNNER_TEMP"]) / "kernel-oom.json").read_text())
+          assert result["status"] == "PASS" and result["hard_limit_bytes"] == 128 * 1024**2
+          assert result["kernel_oom_kills"] >= 1 and result["remaining_descendants"] == 0
+          assert result["unrelated_container_healthy"] is True and result["privileged"] is False
+          fields = ("status", "kernel", "hard_limit_bytes", "peak_bytes", "kernel_oom_kills",
+                    "remaining_descendants", "unrelated_container_healthy", "privileged", "boundary")
+          print("::notice title=Kernel OOM evidence::" + json.dumps({k: result[k] for k in fields}, sort_keys=True))
+          PYTHON
       - name: Test authorization, integrity, workers and mathematical certification
         run: |
           bash backend/scripts/ci_backend.sh 2>&1 | tee "$RUNNER_TEMP/backend-execution.log"
@@ -212,6 +226,24 @@ jobs:
               if metrics.exists():
                   stream.write("\nSynthetic resource probe (not a universal benchmark):\n\n```json\n" + metrics.read_text() + "\n```\n")
               stream.write("\nIndependent mathematical oracle and explicit adapter incompatibilities:\n\n```json\n" + json.dumps(oracle, indent=2) + "\n```\n")
+          PYTHON
+      - name: Publish operational and oracle evidence without truncating per-step notices
+        if: always()
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+          root = Path(os.environ["RUNNER_TEMP"])
+          cases = list(ElementTree.parse(root / "backend-results.xml").getroot().iter("testcase"))
+          for module, minimum in (("test_operational_integrity", 44), ("test_operational_security", 17), ("test_disaster_recovery", 9)):
+              subset = [c for c in cases if module in c.get("classname", "")]
+              assert len(subset) >= minimum and all(not any(c.find(k) is not None for k in ("failure", "error", "skipped")) for c in subset), module
+              print(f"::notice title=Verified {module}::passed={len(subset)} skipped=0 failed=0")
+          oracle = json.loads((root / "math-oracle.json").read_text())
+          fields = ("instances", "objective_sequences", "feasible_instances", "infeasible_instances")
+          print("::notice title=Verified independent oracle::" + json.dumps({k: oracle[k] for k in fields}, sort_keys=True))
           PYTHON
       - name: Verify tested source is unchanged
         run: git diff --exit-code HEAD && test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
