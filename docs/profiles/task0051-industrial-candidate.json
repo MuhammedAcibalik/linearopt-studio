@@ -1,0 +1,2749 @@
+{
+  "format": "lo-industrial-benchmark/1",
+  "label": "TASK005.1 candidate",
+  "source_backend": "/workspace/linearopt-studio/backend",
+  "kernel": "6.18.57",
+  "python": "3.11.17",
+  "cpu_units": 2000,
+  "memory_limit_bytes": 34359738368,
+  "affinity": [
+    0,
+    1
+  ],
+  "native_threads": {
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "NUMEXPR_NUM_THREADS": "1"
+  },
+  "topology": "durable Worker -> supervised execution -> spawned solver portfolio",
+  "portfolio": "exact,cg,highs compatible only",
+  "limited_portfolio": true,
+  "measurement_notes": {
+    "memory": "RSS sampled by supervisor; may miss brief peaks or double-count shared pages. Cgroup includes co-resident services/cache.",
+    "cpu": "Sum of returned native child rusage, excluding errored/crashed/killed children without rusage. Worker/driver CPU is measured separately.",
+    "best_time": "Hub observation after independent primal verification, not internal solver discovery. Baseline lacks this timestamp: bounded by first_feasible_s and total_s.",
+    "bound_time": "Initial independent bound timestamp in candidate. Baseline bound existed by presolve_s; exact timestamp not instrumented.",
+    "proof_time": "Each level_records proven_by_s is a verified-by time; null means not independently proven.",
+    "statistics": "Three repetitions by default; nearest-rank p95 is the maximum with n=3, not a precise tail estimate."
+  },
+  "results": [
+    {
+      "name": "stress_1635_stock_count",
+      "canonical_hash": "60b85d3b678ca48c10747d51677ed27e5a42adbd85fe4fc37f70f3602f754622",
+      "canonical": {
+        "schema": "lo-canonical/1.0",
+        "policy": "lo-cut/1.0",
+        "scale": 100,
+        "currency": "TRY",
+        "rules": {
+          "k": 300,
+          "h": 0,
+          "t": 0,
+          "rmin": 0
+        },
+        "stocks": [
+          {
+            "code": "S2",
+            "material": "DEFAULT",
+            "L": 650000,
+            "W": 650000,
+            "C": 650300,
+            "avail": null,
+            "cost": 0
+          },
+          {
+            "code": "S",
+            "material": "DEFAULT",
+            "L": 600000,
+            "W": 600000,
+            "C": 600300,
+            "avail": null,
+            "cost": 0
+          }
+        ],
+        "parts": [
+          {
+            "code": "P29",
+            "material": "DEFAULT",
+            "l": 137300,
+            "w": 137600,
+            "d": 69
+          },
+          {
+            "code": "P28",
+            "material": "DEFAULT",
+            "l": 133600,
+            "w": 133900,
+            "d": 68
+          },
+          {
+            "code": "P27",
+            "material": "DEFAULT",
+            "l": 129900,
+            "w": 130200,
+            "d": 67
+          },
+          {
+            "code": "P26",
+            "material": "DEFAULT",
+            "l": 126200,
+            "w": 126500,
+            "d": 66
+          },
+          {
+            "code": "P25",
+            "material": "DEFAULT",
+            "l": 122500,
+            "w": 122800,
+            "d": 65
+          },
+          {
+            "code": "P24",
+            "material": "DEFAULT",
+            "l": 118800,
+            "w": 119100,
+            "d": 64
+          },
+          {
+            "code": "P23",
+            "material": "DEFAULT",
+            "l": 115100,
+            "w": 115400,
+            "d": 63
+          },
+          {
+            "code": "P22",
+            "material": "DEFAULT",
+            "l": 111400,
+            "w": 111700,
+            "d": 62
+          },
+          {
+            "code": "P21",
+            "material": "DEFAULT",
+            "l": 107700,
+            "w": 108000,
+            "d": 61
+          },
+          {
+            "code": "P20",
+            "material": "DEFAULT",
+            "l": 104000,
+            "w": 104300,
+            "d": 60
+          },
+          {
+            "code": "P19",
+            "material": "DEFAULT",
+            "l": 100300,
+            "w": 100600,
+            "d": 59
+          },
+          {
+            "code": "P18",
+            "material": "DEFAULT",
+            "l": 96600,
+            "w": 96900,
+            "d": 58
+          },
+          {
+            "code": "P17",
+            "material": "DEFAULT",
+            "l": 92900,
+            "w": 93200,
+            "d": 57
+          },
+          {
+            "code": "P16",
+            "material": "DEFAULT",
+            "l": 89200,
+            "w": 89500,
+            "d": 56
+          },
+          {
+            "code": "P15",
+            "material": "DEFAULT",
+            "l": 85500,
+            "w": 85800,
+            "d": 55
+          },
+          {
+            "code": "P14",
+            "material": "DEFAULT",
+            "l": 81800,
+            "w": 82100,
+            "d": 54
+          },
+          {
+            "code": "P13",
+            "material": "DEFAULT",
+            "l": 78100,
+            "w": 78400,
+            "d": 53
+          },
+          {
+            "code": "P12",
+            "material": "DEFAULT",
+            "l": 74400,
+            "w": 74700,
+            "d": 52
+          },
+          {
+            "code": "P11",
+            "material": "DEFAULT",
+            "l": 70700,
+            "w": 71000,
+            "d": 51
+          },
+          {
+            "code": "P10",
+            "material": "DEFAULT",
+            "l": 67000,
+            "w": 67300,
+            "d": 50
+          },
+          {
+            "code": "P9",
+            "material": "DEFAULT",
+            "l": 63300,
+            "w": 63600,
+            "d": 49
+          },
+          {
+            "code": "P8",
+            "material": "DEFAULT",
+            "l": 59600,
+            "w": 59900,
+            "d": 48
+          },
+          {
+            "code": "P7",
+            "material": "DEFAULT",
+            "l": 55900,
+            "w": 56200,
+            "d": 47
+          },
+          {
+            "code": "P6",
+            "material": "DEFAULT",
+            "l": 52200,
+            "w": 52500,
+            "d": 46
+          },
+          {
+            "code": "P5",
+            "material": "DEFAULT",
+            "l": 48500,
+            "w": 48800,
+            "d": 45
+          },
+          {
+            "code": "P4",
+            "material": "DEFAULT",
+            "l": 44800,
+            "w": 45100,
+            "d": 44
+          },
+          {
+            "code": "P3",
+            "material": "DEFAULT",
+            "l": 41100,
+            "w": 41400,
+            "d": 43
+          },
+          {
+            "code": "P2",
+            "material": "DEFAULT",
+            "l": 37400,
+            "w": 37700,
+            "d": 42
+          },
+          {
+            "code": "P1",
+            "material": "DEFAULT",
+            "l": 33700,
+            "w": 34000,
+            "d": 41
+          },
+          {
+            "code": "P0",
+            "material": "DEFAULT",
+            "l": 30000,
+            "w": 30300,
+            "d": 40
+          }
+        ],
+        "objectives": [
+          "stock_count"
+        ],
+        "constraints": {},
+        "hash": "60b85d3b678ca48c10747d51677ed27e5a42adbd85fe4fc37f70f3602f754622"
+      },
+      "mode": "portfolio",
+      "solver_budget_s": 10,
+      "job_state": "COMPLETED",
+      "attempt": 1,
+      "failure_code": null,
+      "status": "FEASIBLE_NOT_PROVEN",
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 226,
+          "proven": false
+        }
+      ],
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 226,
+        "lower": 225,
+        "normalization": "minimization_key",
+        "gap": 0.004425
+      },
+      "timings": {
+        "first_independent_bound_s": 0.0004,
+        "presolve_s": 0.0005,
+        "first_feasible_s": 0.0088,
+        "best_incumbent_s": 10.0248,
+        "heuristics_s": 0.2708,
+        "selection_s": 0.0,
+        "solver_wait_s": 10.1568,
+        "solver_cleanup_s": 0.003,
+        "certification_s": 0.2532,
+        "total_s": 10.6931,
+        "final_verification_s": 0.0026
+      },
+      "execution_boundaries": [
+        {
+          "queue_claim_s": 0.06029682200005482,
+          "startup_first_event_by_s": 0.5367603810000219
+        }
+      ],
+      "strategy": {
+        "selected": [
+          "exact",
+          "cg"
+        ],
+        "incompatible": [],
+        "rationale": "mode=portfolio; capability-compatible: ['exact', 'ortools', 'highs', 'cg']",
+        "unavailable": [
+          {
+            "solver": "scip",
+            "reason": "SCIP adapter not installed in this runtime (planned, Phase 2)"
+          },
+          {
+            "solver": "gurobi",
+            "reason": "Requires a valid commercial Gurobi production license (not configured)"
+          }
+        ],
+        "parallel_limit": 2
+      },
+      "level_records": [],
+      "guarantee": "unproven",
+      "worker_metrics": {
+        "cleanup_s": 0.004246726000019407,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 11.317368358999374,
+        "hub_peak_rss_bytes": 50524160,
+        "solver_children_peak_rss_bytes": 143200256,
+        "execution_peak_rss_bytes": 191823872,
+        "worker_rss_bytes": 50401280,
+        "cgroup_memory_peak_bytes": 3703840768
+      },
+      "worker_sampled_peak_rss_bytes": 50532352,
+      "worker_process_highwater_rss_bytes": 51318784,
+      "events": [
+        {
+          "stage": "PRESOLVE",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "INCUMBENT",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "INCUMBENT",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "RUNNING",
+          "solver": "exact",
+          "timestamp": null
+        },
+        {
+          "stage": "RUNNING",
+          "solver": "cg",
+          "timestamp": null
+        },
+        {
+          "stage": "ATTEMPT",
+          "solver": "cg",
+          "timestamp": null
+        },
+        {
+          "stage": "ATTEMPT",
+          "solver": "exact",
+          "timestamp": null
+        },
+        {
+          "stage": "VERIFYING",
+          "solver": null,
+          "timestamp": null
+        }
+      ],
+      "wall_s": 11.501559831000122,
+      "worker_cpu_s": 0.9855086799999999,
+      "attempts": [
+        {
+          "solver": "cg",
+          "outcome": "feasible",
+          "cpu_s": 8.981,
+          "peak_rss_mb": 68.9,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true,
+          "duration_s": 9.739,
+          "first_feasible_s": 9.254743380000036,
+          "model": {
+            "rows": 30,
+            "lp_solves": 20,
+            "columns": 179
+          },
+          "nodes": null,
+          "error": null,
+          "solver_runtime_s": 9.2547
+        },
+        {
+          "solver": "exact",
+          "outcome": "feasible",
+          "cpu_s": 10.022,
+          "peak_rss_mb": 55.4,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true,
+          "duration_s": 10.152,
+          "first_feasible_s": 0.0022027580007488723,
+          "model": null,
+          "nodes": 387361,
+          "error": null,
+          "solver_runtime_s": 9.7303
+        }
+      ],
+      "repetition": 0,
+      "dimensions": {
+        "types": 30,
+        "pieces": 1635,
+        "stocks": 2,
+        "materials": 1
+      }
+    },
+    {
+      "name": "stress_1635_stock_count_scrap_length",
+      "canonical_hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb",
+      "canonical": {
+        "schema": "lo-canonical/1.0",
+        "policy": "lo-cut/1.0",
+        "scale": 100,
+        "currency": "TRY",
+        "rules": {
+          "k": 300,
+          "h": 0,
+          "t": 0,
+          "rmin": 0
+        },
+        "stocks": [
+          {
+            "code": "S2",
+            "material": "DEFAULT",
+            "L": 650000,
+            "W": 650000,
+            "C": 650300,
+            "avail": null,
+            "cost": 0
+          },
+          {
+            "code": "S",
+            "material": "DEFAULT",
+            "L": 600000,
+            "W": 600000,
+            "C": 600300,
+            "avail": null,
+            "cost": 0
+          }
+        ],
+        "parts": [
+          {
+            "code": "P29",
+            "material": "DEFAULT",
+            "l": 137300,
+            "w": 137600,
+            "d": 69
+          },
+          {
+            "code": "P28",
+            "material": "DEFAULT",
+            "l": 133600,
+            "w": 133900,
+            "d": 68
+          },
+          {
+            "code": "P27",
+            "material": "DEFAULT",
+            "l": 129900,
+            "w": 130200,
+            "d": 67
+          },
+          {
+            "code": "P26",
+            "material": "DEFAULT",
+            "l": 126200,
+            "w": 126500,
+            "d": 66
+          },
+          {
+            "code": "P25",
+            "material": "DEFAULT",
+            "l": 122500,
+            "w": 122800,
+            "d": 65
+          },
+          {
+            "code": "P24",
+            "material": "DEFAULT",
+            "l": 118800,
+            "w": 119100,
+            "d": 64
+          },
+          {
+            "code": "P23",
+            "material": "DEFAULT",
+            "l": 115100,
+            "w": 115400,
+            "d": 63
+          },
+          {
+            "code": "P22",
+            "material": "DEFAULT",
+            "l": 111400,
+            "w": 111700,
+            "d": 62
+          },
+          {
+            "code": "P21",
+            "material": "DEFAULT",
+            "l": 107700,
+            "w": 108000,
+            "d": 61
+          },
+          {
+            "code": "P20",
+            "material": "DEFAULT",
+            "l": 104000,
+            "w": 104300,
+            "d": 60
+          },
+          {
+            "code": "P19",
+            "material": "DEFAULT",
+            "l": 100300,
+            "w": 100600,
+            "d": 59
+          },
+          {
+            "code": "P18",
+            "material": "DEFAULT",
+            "l": 96600,
+            "w": 96900,
+            "d": 58
+          },
+          {
+            "code": "P17",
+            "material": "DEFAULT",
+            "l": 92900,
+            "w": 93200,
+            "d": 57
+          },
+          {
+            "code": "P16",
+            "material": "DEFAULT",
+            "l": 89200,
+            "w": 89500,
+            "d": 56
+          },
+          {
+            "code": "P15",
+            "material": "DEFAULT",
+            "l": 85500,
+            "w": 85800,
+            "d": 55
+          },
+          {
+            "code": "P14",
+            "material": "DEFAULT",
+            "l": 81800,
+            "w": 82100,
+            "d": 54
+          },
+          {
+            "code": "P13",
+            "material": "DEFAULT",
+            "l": 78100,
+            "w": 78400,
+            "d": 53
+          },
+          {
+            "code": "P12",
+            "material": "DEFAULT",
+            "l": 74400,
+            "w": 74700,
+            "d": 52
+          },
+          {
+            "code": "P11",
+            "material": "DEFAULT",
+            "l": 70700,
+            "w": 71000,
+            "d": 51
+          },
+          {
+            "code": "P10",
+            "material": "DEFAULT",
+            "l": 67000,
+            "w": 67300,
+            "d": 50
+          },
+          {
+            "code": "P9",
+            "material": "DEFAULT",
+            "l": 63300,
+            "w": 63600,
+            "d": 49
+          },
+          {
+            "code": "P8",
+            "material": "DEFAULT",
+            "l": 59600,
+            "w": 59900,
+            "d": 48
+          },
+          {
+            "code": "P7",
+            "material": "DEFAULT",
+            "l": 55900,
+            "w": 56200,
+            "d": 47
+          },
+          {
+            "code": "P6",
+            "material": "DEFAULT",
+            "l": 52200,
+            "w": 52500,
+            "d": 46
+          },
+          {
+            "code": "P5",
+            "material": "DEFAULT",
+            "l": 48500,
+            "w": 48800,
+            "d": 45
+          },
+          {
+            "code": "P4",
+            "material": "DEFAULT",
+            "l": 44800,
+            "w": 45100,
+            "d": 44
+          },
+          {
+            "code": "P3",
+            "material": "DEFAULT",
+            "l": 41100,
+            "w": 41400,
+            "d": 43
+          },
+          {
+            "code": "P2",
+            "material": "DEFAULT",
+            "l": 37400,
+            "w": 37700,
+            "d": 42
+          },
+          {
+            "code": "P1",
+            "material": "DEFAULT",
+            "l": 33700,
+            "w": 34000,
+            "d": 41
+          },
+          {
+            "code": "P0",
+            "material": "DEFAULT",
+            "l": 30000,
+            "w": 30300,
+            "d": 40
+          }
+        ],
+        "objectives": [
+          "stock_count",
+          "scrap_length"
+        ],
+        "constraints": {},
+        "hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb"
+      },
+      "mode": "portfolio",
+      "solver_budget_s": 10,
+      "job_state": "COMPLETED",
+      "attempt": 1,
+      "failure_code": null,
+      "status": "FEASIBLE_NOT_PROVEN",
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 226,
+          "proven": false
+        },
+        {
+          "key": "scrap_length",
+          "value": 1266500,
+          "proven": false
+        }
+      ],
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 226,
+        "lower": 225,
+        "normalization": "minimization_key",
+        "gap": 0.004425
+      },
+      "timings": {
+        "first_independent_bound_s": 0.0005,
+        "presolve_s": 0.0006,
+        "first_feasible_s": 0.0054,
+        "best_incumbent_s": 8.3547,
+        "heuristics_s": 0.2448,
+        "selection_s": 0.0,
+        "solver_wait_s": 10.3611,
+        "solver_cleanup_s": 0.0111,
+        "certification_s": 1.8359,
+        "total_s": 12.4758,
+        "final_verification_s": 0.0126
+      },
+      "execution_boundaries": [
+        {
+          "queue_claim_s": 0.030505890999847907,
+          "startup_first_event_by_s": 0.5337156939995111
+        }
+      ],
+      "strategy": {
+        "selected": [
+          "exact",
+          "cg"
+        ],
+        "incompatible": [
+          {
+            "solver": "ortools",
+            "reason": "unsupported: ['scrap_length']"
+          }
+        ],
+        "rationale": "mode=portfolio; capability-compatible: ['exact', 'highs', 'cg']",
+        "unavailable": [
+          {
+            "solver": "scip",
+            "reason": "SCIP adapter not installed in this runtime (planned, Phase 2)"
+          },
+          {
+            "solver": "gurobi",
+            "reason": "Requires a valid commercial Gurobi production license (not configured)"
+          }
+        ],
+        "parallel_limit": 2
+      },
+      "level_records": [],
+      "guarantee": "unproven",
+      "worker_metrics": {
+        "cleanup_s": 0.007878509999500238,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 13.418274777999613,
+        "hub_peak_rss_bytes": 50548736,
+        "solver_children_peak_rss_bytes": 137256960,
+        "execution_peak_rss_bytes": 185901056,
+        "worker_rss_bytes": 51580928,
+        "cgroup_memory_peak_bytes": 3692007424
+      },
+      "worker_sampled_peak_rss_bytes": 51712000,
+      "worker_process_highwater_rss_bytes": 51843072,
+      "events": [
+        {
+          "stage": "PRESOLVE",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "INCUMBENT",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "INCUMBENT",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "RUNNING",
+          "solver": "exact",
+          "timestamp": null
+        },
+        {
+          "stage": "RUNNING",
+          "solver": "cg",
+          "timestamp": null
+        },
+        {
+          "stage": "ATTEMPT",
+          "solver": "cg",
+          "timestamp": null
+        },
+        {
+          "stage": "ATTEMPT",
+          "solver": "exact",
+          "timestamp": null
+        },
+        {
+          "stage": "VERIFYING",
+          "solver": null,
+          "timestamp": null
+        }
+      ],
+      "wall_s": 13.59592360699935,
+      "worker_cpu_s": 1.9234489100000003,
+      "attempts": [
+        {
+          "solver": "cg",
+          "outcome": "feasible",
+          "cpu_s": 7.479,
+          "peak_rss_mb": 67.9,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true,
+          "duration_s": 8.097,
+          "first_feasible_s": 7.605554642000243,
+          "model": {
+            "rows": 30,
+            "lp_solves": 39,
+            "columns": 214
+          },
+          "nodes": null,
+          "error": null,
+          "solver_runtime_s": 7.6056
+        },
+        {
+          "solver": "exact",
+          "outcome": "feasible",
+          "cpu_s": 9.883,
+          "peak_rss_mb": 50.7,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true,
+          "duration_s": 10.354,
+          "first_feasible_s": 0.001993849999962549,
+          "model": null,
+          "nodes": 689219,
+          "error": null,
+          "solver_runtime_s": 9.8764
+        }
+      ],
+      "repetition": 0,
+      "dimensions": {
+        "types": 30,
+        "pieces": 1635,
+        "stocks": 2,
+        "materials": 1
+      }
+    },
+    {
+      "name": "stress_1635_stock_count",
+      "canonical_hash": "60b85d3b678ca48c10747d51677ed27e5a42adbd85fe4fc37f70f3602f754622",
+      "canonical": {
+        "schema": "lo-canonical/1.0",
+        "policy": "lo-cut/1.0",
+        "scale": 100,
+        "currency": "TRY",
+        "rules": {
+          "k": 300,
+          "h": 0,
+          "t": 0,
+          "rmin": 0
+        },
+        "stocks": [
+          {
+            "code": "S2",
+            "material": "DEFAULT",
+            "L": 650000,
+            "W": 650000,
+            "C": 650300,
+            "avail": null,
+            "cost": 0
+          },
+          {
+            "code": "S",
+            "material": "DEFAULT",
+            "L": 600000,
+            "W": 600000,
+            "C": 600300,
+            "avail": null,
+            "cost": 0
+          }
+        ],
+        "parts": [
+          {
+            "code": "P29",
+            "material": "DEFAULT",
+            "l": 137300,
+            "w": 137600,
+            "d": 69
+          },
+          {
+            "code": "P28",
+            "material": "DEFAULT",
+            "l": 133600,
+            "w": 133900,
+            "d": 68
+          },
+          {
+            "code": "P27",
+            "material": "DEFAULT",
+            "l": 129900,
+            "w": 130200,
+            "d": 67
+          },
+          {
+            "code": "P26",
+            "material": "DEFAULT",
+            "l": 126200,
+            "w": 126500,
+            "d": 66
+          },
+          {
+            "code": "P25",
+            "material": "DEFAULT",
+            "l": 122500,
+            "w": 122800,
+            "d": 65
+          },
+          {
+            "code": "P24",
+            "material": "DEFAULT",
+            "l": 118800,
+            "w": 119100,
+            "d": 64
+          },
+          {
+            "code": "P23",
+            "material": "DEFAULT",
+            "l": 115100,
+            "w": 115400,
+            "d": 63
+          },
+          {
+            "code": "P22",
+            "material": "DEFAULT",
+            "l": 111400,
+            "w": 111700,
+            "d": 62
+          },
+          {
+            "code": "P21",
+            "material": "DEFAULT",
+            "l": 107700,
+            "w": 108000,
+            "d": 61
+          },
+          {
+            "code": "P20",
+            "material": "DEFAULT",
+            "l": 104000,
+            "w": 104300,
+            "d": 60
+          },
+          {
+            "code": "P19",
+            "material": "DEFAULT",
+            "l": 100300,
+            "w": 100600,
+            "d": 59
+          },
+          {
+            "code": "P18",
+            "material": "DEFAULT",
+            "l": 96600,
+            "w": 96900,
+            "d": 58
+          },
+          {
+            "code": "P17",
+            "material": "DEFAULT",
+            "l": 92900,
+            "w": 93200,
+            "d": 57
+          },
+          {
+            "code": "P16",
+            "material": "DEFAULT",
+            "l": 89200,
+            "w": 89500,
+            "d": 56
+          },
+          {
+            "code": "P15",
+            "material": "DEFAULT",
+            "l": 85500,
+            "w": 85800,
+            "d": 55
+          },
+          {
+            "code": "P14",
+            "material": "DEFAULT",
+            "l": 81800,
+            "w": 82100,
+            "d": 54
+          },
+          {
+            "code": "P13",
+            "material": "DEFAULT",
+            "l": 78100,
+            "w": 78400,
+            "d": 53
+          },
+          {
+            "code": "P12",
+            "material": "DEFAULT",
+            "l": 74400,
+            "w": 74700,
+            "d": 52
+          },
+          {
+            "code": "P11",
+            "material": "DEFAULT",
+            "l": 70700,
+            "w": 71000,
+            "d": 51
+          },
+          {
+            "code": "P10",
+            "material": "DEFAULT",
+            "l": 67000,
+            "w": 67300,
+            "d": 50
+          },
+          {
+            "code": "P9",
+            "material": "DEFAULT",
+            "l": 63300,
+            "w": 63600,
+            "d": 49
+          },
+          {
+            "code": "P8",
+            "material": "DEFAULT",
+            "l": 59600,
+            "w": 59900,
+            "d": 48
+          },
+          {
+            "code": "P7",
+            "material": "DEFAULT",
+            "l": 55900,
+            "w": 56200,
+            "d": 47
+          },
+          {
+            "code": "P6",
+            "material": "DEFAULT",
+            "l": 52200,
+            "w": 52500,
+            "d": 46
+          },
+          {
+            "code": "P5",
+            "material": "DEFAULT",
+            "l": 48500,
+            "w": 48800,
+            "d": 45
+          },
+          {
+            "code": "P4",
+            "material": "DEFAULT",
+            "l": 44800,
+            "w": 45100,
+            "d": 44
+          },
+          {
+            "code": "P3",
+            "material": "DEFAULT",
+            "l": 41100,
+            "w": 41400,
+            "d": 43
+          },
+          {
+            "code": "P2",
+            "material": "DEFAULT",
+            "l": 37400,
+            "w": 37700,
+            "d": 42
+          },
+          {
+            "code": "P1",
+            "material": "DEFAULT",
+            "l": 33700,
+            "w": 34000,
+            "d": 41
+          },
+          {
+            "code": "P0",
+            "material": "DEFAULT",
+            "l": 30000,
+            "w": 30300,
+            "d": 40
+          }
+        ],
+        "objectives": [
+          "stock_count"
+        ],
+        "constraints": {},
+        "hash": "60b85d3b678ca48c10747d51677ed27e5a42adbd85fe4fc37f70f3602f754622"
+      },
+      "mode": "portfolio",
+      "solver_budget_s": 10,
+      "job_state": "COMPLETED",
+      "attempt": 1,
+      "failure_code": null,
+      "status": "FEASIBLE_NOT_PROVEN",
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 226,
+          "proven": false
+        }
+      ],
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 226,
+        "lower": 225,
+        "normalization": "minimization_key",
+        "gap": 0.004425
+      },
+      "timings": {
+        "first_independent_bound_s": 0.0021,
+        "presolve_s": 0.0022,
+        "first_feasible_s": 0.0172,
+        "best_incumbent_s": 11.2934,
+        "heuristics_s": 0.5819,
+        "selection_s": 0.0,
+        "solver_wait_s": 10.7493,
+        "solver_cleanup_s": 0.0084,
+        "certification_s": 0.3574,
+        "total_s": 11.7259,
+        "final_verification_s": 0.002
+      },
+      "execution_boundaries": [
+        {
+          "queue_claim_s": 0.050308473999393755,
+          "startup_first_event_by_s": 0.96417260599992
+        }
+      ],
+      "strategy": {
+        "selected": [
+          "exact",
+          "cg"
+        ],
+        "incompatible": [],
+        "rationale": "mode=portfolio; capability-compatible: ['exact', 'ortools', 'highs', 'cg']",
+        "unavailable": [
+          {
+            "solver": "scip",
+            "reason": "SCIP adapter not installed in this runtime (planned, Phase 2)"
+          },
+          {
+            "solver": "gurobi",
+            "reason": "Requires a valid commercial Gurobi production license (not configured)"
+          }
+        ],
+        "parallel_limit": 2
+      },
+      "level_records": [],
+      "guarantee": "unproven",
+      "worker_metrics": {
+        "cleanup_s": 0.00484799399964686,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 12.794508433000374,
+        "hub_peak_rss_bytes": 50511872,
+        "solver_children_peak_rss_bytes": 143130624,
+        "execution_peak_rss_bytes": 191647744,
+        "worker_rss_bytes": 51974144,
+        "cgroup_memory_peak_bytes": 3715919872
+      },
+      "worker_sampled_peak_rss_bytes": 52105216,
+      "worker_process_highwater_rss_bytes": 52629504,
+      "events": [
+        {
+          "stage": "PRESOLVE",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "INCUMBENT",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "INCUMBENT",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "RUNNING",
+          "solver": "exact",
+          "timestamp": null
+        },
+        {
+          "stage": "RUNNING",
+          "solver": "cg",
+          "timestamp": null
+        },
+        {
+          "stage": "ATTEMPT",
+          "solver": "exact",
+          "timestamp": null
+        },
+        {
+          "stage": "ATTEMPT",
+          "solver": "cg",
+          "timestamp": null
+        },
+        {
+          "stage": "VERIFYING",
+          "solver": null,
+          "timestamp": null
+        }
+      ],
+      "wall_s": 13.002074877999803,
+      "worker_cpu_s": 2.1525169880000004,
+      "attempts": [
+        {
+          "solver": "exact",
+          "outcome": "feasible",
+          "cpu_s": 8.875,
+          "peak_rss_mb": 55.4,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true,
+          "duration_s": 10.681,
+          "first_feasible_s": 0.0017157689999294234,
+          "model": null,
+          "nodes": 262045,
+          "error": null,
+          "solver_runtime_s": 9.4189
+        },
+        {
+          "solver": "cg",
+          "outcome": "feasible",
+          "cpu_s": 8.53,
+          "peak_rss_mb": 68.8,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true,
+          "duration_s": 10.742,
+          "first_feasible_s": 8.95521723999991,
+          "model": {
+            "rows": 30,
+            "lp_solves": 20,
+            "columns": 179
+          },
+          "nodes": null,
+          "error": null,
+          "solver_runtime_s": 8.9552
+        }
+      ],
+      "repetition": 1,
+      "dimensions": {
+        "types": 30,
+        "pieces": 1635,
+        "stocks": 2,
+        "materials": 1
+      }
+    },
+    {
+      "name": "stress_1635_stock_count_scrap_length",
+      "canonical_hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb",
+      "canonical": {
+        "schema": "lo-canonical/1.0",
+        "policy": "lo-cut/1.0",
+        "scale": 100,
+        "currency": "TRY",
+        "rules": {
+          "k": 300,
+          "h": 0,
+          "t": 0,
+          "rmin": 0
+        },
+        "stocks": [
+          {
+            "code": "S2",
+            "material": "DEFAULT",
+            "L": 650000,
+            "W": 650000,
+            "C": 650300,
+            "avail": null,
+            "cost": 0
+          },
+          {
+            "code": "S",
+            "material": "DEFAULT",
+            "L": 600000,
+            "W": 600000,
+            "C": 600300,
+            "avail": null,
+            "cost": 0
+          }
+        ],
+        "parts": [
+          {
+            "code": "P29",
+            "material": "DEFAULT",
+            "l": 137300,
+            "w": 137600,
+            "d": 69
+          },
+          {
+            "code": "P28",
+            "material": "DEFAULT",
+            "l": 133600,
+            "w": 133900,
+            "d": 68
+          },
+          {
+            "code": "P27",
+            "material": "DEFAULT",
+            "l": 129900,
+            "w": 130200,
+            "d": 67
+          },
+          {
+            "code": "P26",
+            "material": "DEFAULT",
+            "l": 126200,
+            "w": 126500,
+            "d": 66
+          },
+          {
+            "code": "P25",
+            "material": "DEFAULT",
+            "l": 122500,
+            "w": 122800,
+            "d": 65
+          },
+          {
+            "code": "P24",
+            "material": "DEFAULT",
+            "l": 118800,
+            "w": 119100,
+            "d": 64
+          },
+          {
+            "code": "P23",
+            "material": "DEFAULT",
+            "l": 115100,
+            "w": 115400,
+            "d": 63
+          },
+          {
+            "code": "P22",
+            "material": "DEFAULT",
+            "l": 111400,
+            "w": 111700,
+            "d": 62
+          },
+          {
+            "code": "P21",
+            "material": "DEFAULT",
+            "l": 107700,
+            "w": 108000,
+            "d": 61
+          },
+          {
+            "code": "P20",
+            "material": "DEFAULT",
+            "l": 104000,
+            "w": 104300,
+            "d": 60
+          },
+          {
+            "code": "P19",
+            "material": "DEFAULT",
+            "l": 100300,
+            "w": 100600,
+            "d": 59
+          },
+          {
+            "code": "P18",
+            "material": "DEFAULT",
+            "l": 96600,
+            "w": 96900,
+            "d": 58
+          },
+          {
+            "code": "P17",
+            "material": "DEFAULT",
+            "l": 92900,
+            "w": 93200,
+            "d": 57
+          },
+          {
+            "code": "P16",
+            "material": "DEFAULT",
+            "l": 89200,
+            "w": 89500,
+            "d": 56
+          },
+          {
+            "code": "P15",
+            "material": "DEFAULT",
+            "l": 85500,
+            "w": 85800,
+            "d": 55
+          },
+          {
+            "code": "P14",
+            "material": "DEFAULT",
+            "l": 81800,
+            "w": 82100,
+            "d": 54
+          },
+          {
+            "code": "P13",
+            "material": "DEFAULT",
+            "l": 78100,
+            "w": 78400,
+            "d": 53
+          },
+          {
+            "code": "P12",
+            "material": "DEFAULT",
+            "l": 74400,
+            "w": 74700,
+            "d": 52
+          },
+          {
+            "code": "P11",
+            "material": "DEFAULT",
+            "l": 70700,
+            "w": 71000,
+            "d": 51
+          },
+          {
+            "code": "P10",
+            "material": "DEFAULT",
+            "l": 67000,
+            "w": 67300,
+            "d": 50
+          },
+          {
+            "code": "P9",
+            "material": "DEFAULT",
+            "l": 63300,
+            "w": 63600,
+            "d": 49
+          },
+          {
+            "code": "P8",
+            "material": "DEFAULT",
+            "l": 59600,
+            "w": 59900,
+            "d": 48
+          },
+          {
+            "code": "P7",
+            "material": "DEFAULT",
+            "l": 55900,
+            "w": 56200,
+            "d": 47
+          },
+          {
+            "code": "P6",
+            "material": "DEFAULT",
+            "l": 52200,
+            "w": 52500,
+            "d": 46
+          },
+          {
+            "code": "P5",
+            "material": "DEFAULT",
+            "l": 48500,
+            "w": 48800,
+            "d": 45
+          },
+          {
+            "code": "P4",
+            "material": "DEFAULT",
+            "l": 44800,
+            "w": 45100,
+            "d": 44
+          },
+          {
+            "code": "P3",
+            "material": "DEFAULT",
+            "l": 41100,
+            "w": 41400,
+            "d": 43
+          },
+          {
+            "code": "P2",
+            "material": "DEFAULT",
+            "l": 37400,
+            "w": 37700,
+            "d": 42
+          },
+          {
+            "code": "P1",
+            "material": "DEFAULT",
+            "l": 33700,
+            "w": 34000,
+            "d": 41
+          },
+          {
+            "code": "P0",
+            "material": "DEFAULT",
+            "l": 30000,
+            "w": 30300,
+            "d": 40
+          }
+        ],
+        "objectives": [
+          "stock_count",
+          "scrap_length"
+        ],
+        "constraints": {},
+        "hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb"
+      },
+      "mode": "portfolio",
+      "solver_budget_s": 10,
+      "job_state": "COMPLETED",
+      "attempt": 1,
+      "failure_code": null,
+      "status": "FEASIBLE_NOT_PROVEN",
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 226,
+          "proven": false
+        },
+        {
+          "key": "scrap_length",
+          "value": 1166500,
+          "proven": false
+        }
+      ],
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 226,
+        "lower": 224,
+        "normalization": "minimization_key",
+        "gap": 0.00885
+      },
+      "timings": {
+        "first_independent_bound_s": 0.0008,
+        "presolve_s": 0.0009,
+        "first_feasible_s": 0.0079,
+        "best_incumbent_s": 8.8717,
+        "heuristics_s": 1.068,
+        "selection_s": 0.0001,
+        "solver_wait_s": 9.8497,
+        "solver_cleanup_s": 0.004,
+        "certification_s": 0.5435,
+        "total_s": 11.4759,
+        "final_verification_s": 0.0022
+      },
+      "execution_boundaries": [
+        {
+          "queue_claim_s": 0.0440019060006307,
+          "startup_first_event_by_s": 0.8255892799998037
+        }
+      ],
+      "strategy": {
+        "selected": [
+          "exact",
+          "cg"
+        ],
+        "incompatible": [
+          {
+            "solver": "ortools",
+            "reason": "unsupported: ['scrap_length']"
+          }
+        ],
+        "rationale": "mode=portfolio; capability-compatible: ['exact', 'highs', 'cg']",
+        "unavailable": [
+          {
+            "solver": "scip",
+            "reason": "SCIP adapter not installed in this runtime (planned, Phase 2)"
+          },
+          {
+            "solver": "gurobi",
+            "reason": "Requires a valid commercial Gurobi production license (not configured)"
+          }
+        ],
+        "parallel_limit": 2
+      },
+      "level_records": [],
+      "guarantee": "unproven",
+      "worker_metrics": {
+        "cleanup_s": 0.006778159000532469,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 12.389179403999151,
+        "hub_peak_rss_bytes": 50507776,
+        "solver_children_peak_rss_bytes": 133521408,
+        "execution_peak_rss_bytes": 182169600,
+        "worker_rss_bytes": 52891648,
+        "cgroup_memory_peak_bytes": 3696893952
+      },
+      "worker_sampled_peak_rss_bytes": 52891648,
+      "worker_process_highwater_rss_bytes": 52891648,
+      "events": [
+        {
+          "stage": "PRESOLVE",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "INCUMBENT",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "INCUMBENT",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "RUNNING",
+          "solver": "exact",
+          "timestamp": null
+        },
+        {
+          "stage": "RUNNING",
+          "solver": "cg",
+          "timestamp": null
+        },
+        {
+          "stage": "ATTEMPT",
+          "solver": "cg",
+          "timestamp": null
+        },
+        {
+          "stage": "ATTEMPT",
+          "solver": "exact",
+          "timestamp": null
+        },
+        {
+          "stage": "VERIFYING",
+          "solver": null,
+          "timestamp": null
+        }
+      ],
+      "wall_s": 12.562689289000446,
+      "worker_cpu_s": 2.0320783560000004,
+      "attempts": [
+        {
+          "solver": "cg",
+          "outcome": "feasible",
+          "cpu_s": 7.503,
+          "peak_rss_mb": 65.3,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true,
+          "duration_s": 7.789,
+          "first_feasible_s": 7.047827598999902,
+          "model": {
+            "rows": 30,
+            "lp_solves": 29,
+            "columns": 202
+          },
+          "nodes": null,
+          "error": null,
+          "solver_runtime_s": 7.0478
+        },
+        {
+          "solver": "exact",
+          "outcome": "feasible",
+          "cpu_s": 8.766,
+          "peak_rss_mb": 50.1,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true,
+          "duration_s": 9.843,
+          "first_feasible_s": 0.0027114999993500533,
+          "model": null,
+          "nodes": 528197,
+          "error": null,
+          "solver_runtime_s": 8.9331
+        }
+      ],
+      "repetition": 1,
+      "dimensions": {
+        "types": 30,
+        "pieces": 1635,
+        "stocks": 2,
+        "materials": 1
+      }
+    },
+    {
+      "name": "stress_1635_stock_count",
+      "canonical_hash": "60b85d3b678ca48c10747d51677ed27e5a42adbd85fe4fc37f70f3602f754622",
+      "canonical": {
+        "schema": "lo-canonical/1.0",
+        "policy": "lo-cut/1.0",
+        "scale": 100,
+        "currency": "TRY",
+        "rules": {
+          "k": 300,
+          "h": 0,
+          "t": 0,
+          "rmin": 0
+        },
+        "stocks": [
+          {
+            "code": "S2",
+            "material": "DEFAULT",
+            "L": 650000,
+            "W": 650000,
+            "C": 650300,
+            "avail": null,
+            "cost": 0
+          },
+          {
+            "code": "S",
+            "material": "DEFAULT",
+            "L": 600000,
+            "W": 600000,
+            "C": 600300,
+            "avail": null,
+            "cost": 0
+          }
+        ],
+        "parts": [
+          {
+            "code": "P29",
+            "material": "DEFAULT",
+            "l": 137300,
+            "w": 137600,
+            "d": 69
+          },
+          {
+            "code": "P28",
+            "material": "DEFAULT",
+            "l": 133600,
+            "w": 133900,
+            "d": 68
+          },
+          {
+            "code": "P27",
+            "material": "DEFAULT",
+            "l": 129900,
+            "w": 130200,
+            "d": 67
+          },
+          {
+            "code": "P26",
+            "material": "DEFAULT",
+            "l": 126200,
+            "w": 126500,
+            "d": 66
+          },
+          {
+            "code": "P25",
+            "material": "DEFAULT",
+            "l": 122500,
+            "w": 122800,
+            "d": 65
+          },
+          {
+            "code": "P24",
+            "material": "DEFAULT",
+            "l": 118800,
+            "w": 119100,
+            "d": 64
+          },
+          {
+            "code": "P23",
+            "material": "DEFAULT",
+            "l": 115100,
+            "w": 115400,
+            "d": 63
+          },
+          {
+            "code": "P22",
+            "material": "DEFAULT",
+            "l": 111400,
+            "w": 111700,
+            "d": 62
+          },
+          {
+            "code": "P21",
+            "material": "DEFAULT",
+            "l": 107700,
+            "w": 108000,
+            "d": 61
+          },
+          {
+            "code": "P20",
+            "material": "DEFAULT",
+            "l": 104000,
+            "w": 104300,
+            "d": 60
+          },
+          {
+            "code": "P19",
+            "material": "DEFAULT",
+            "l": 100300,
+            "w": 100600,
+            "d": 59
+          },
+          {
+            "code": "P18",
+            "material": "DEFAULT",
+            "l": 96600,
+            "w": 96900,
+            "d": 58
+          },
+          {
+            "code": "P17",
+            "material": "DEFAULT",
+            "l": 92900,
+            "w": 93200,
+            "d": 57
+          },
+          {
+            "code": "P16",
+            "material": "DEFAULT",
+            "l": 89200,
+            "w": 89500,
+            "d": 56
+          },
+          {
+            "code": "P15",
+            "material": "DEFAULT",
+            "l": 85500,
+            "w": 85800,
+            "d": 55
+          },
+          {
+            "code": "P14",
+            "material": "DEFAULT",
+            "l": 81800,
+            "w": 82100,
+            "d": 54
+          },
+          {
+            "code": "P13",
+            "material": "DEFAULT",
+            "l": 78100,
+            "w": 78400,
+            "d": 53
+          },
+          {
+            "code": "P12",
+            "material": "DEFAULT",
+            "l": 74400,
+            "w": 74700,
+            "d": 52
+          },
+          {
+            "code": "P11",
+            "material": "DEFAULT",
+            "l": 70700,
+            "w": 71000,
+            "d": 51
+          },
+          {
+            "code": "P10",
+            "material": "DEFAULT",
+            "l": 67000,
+            "w": 67300,
+            "d": 50
+          },
+          {
+            "code": "P9",
+            "material": "DEFAULT",
+            "l": 63300,
+            "w": 63600,
+            "d": 49
+          },
+          {
+            "code": "P8",
+            "material": "DEFAULT",
+            "l": 59600,
+            "w": 59900,
+            "d": 48
+          },
+          {
+            "code": "P7",
+            "material": "DEFAULT",
+            "l": 55900,
+            "w": 56200,
+            "d": 47
+          },
+          {
+            "code": "P6",
+            "material": "DEFAULT",
+            "l": 52200,
+            "w": 52500,
+            "d": 46
+          },
+          {
+            "code": "P5",
+            "material": "DEFAULT",
+            "l": 48500,
+            "w": 48800,
+            "d": 45
+          },
+          {
+            "code": "P4",
+            "material": "DEFAULT",
+            "l": 44800,
+            "w": 45100,
+            "d": 44
+          },
+          {
+            "code": "P3",
+            "material": "DEFAULT",
+            "l": 41100,
+            "w": 41400,
+            "d": 43
+          },
+          {
+            "code": "P2",
+            "material": "DEFAULT",
+            "l": 37400,
+            "w": 37700,
+            "d": 42
+          },
+          {
+            "code": "P1",
+            "material": "DEFAULT",
+            "l": 33700,
+            "w": 34000,
+            "d": 41
+          },
+          {
+            "code": "P0",
+            "material": "DEFAULT",
+            "l": 30000,
+            "w": 30300,
+            "d": 40
+          }
+        ],
+        "objectives": [
+          "stock_count"
+        ],
+        "constraints": {},
+        "hash": "60b85d3b678ca48c10747d51677ed27e5a42adbd85fe4fc37f70f3602f754622"
+      },
+      "mode": "portfolio",
+      "solver_budget_s": 10,
+      "job_state": "COMPLETED",
+      "attempt": 1,
+      "failure_code": null,
+      "status": "FEASIBLE_NOT_PROVEN",
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 226,
+          "proven": false
+        }
+      ],
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 226,
+        "lower": 225,
+        "normalization": "minimization_key",
+        "gap": 0.004425
+      },
+      "timings": {
+        "first_independent_bound_s": 0.0004,
+        "presolve_s": 0.0004,
+        "first_feasible_s": 0.0046,
+        "best_incumbent_s": 10.036,
+        "heuristics_s": 0.2638,
+        "selection_s": 0.0,
+        "solver_wait_s": 10.2487,
+        "solver_cleanup_s": 0.0047,
+        "certification_s": 0.2711,
+        "total_s": 10.7961,
+        "final_verification_s": 0.002
+      },
+      "execution_boundaries": [
+        {
+          "queue_claim_s": 0.0370002919999024,
+          "startup_first_event_by_s": 0.5330326319999585
+        }
+      ],
+      "strategy": {
+        "selected": [
+          "exact",
+          "cg"
+        ],
+        "incompatible": [],
+        "rationale": "mode=portfolio; capability-compatible: ['exact', 'ortools', 'highs', 'cg']",
+        "unavailable": [
+          {
+            "solver": "scip",
+            "reason": "SCIP adapter not installed in this runtime (planned, Phase 2)"
+          },
+          {
+            "solver": "gurobi",
+            "reason": "Requires a valid commercial Gurobi production license (not configured)"
+          }
+        ],
+        "parallel_limit": 2
+      },
+      "level_records": [],
+      "guarantee": "unproven",
+      "worker_metrics": {
+        "cleanup_s": 0.004238505000103032,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 11.376021948000016,
+        "hub_peak_rss_bytes": 50061312,
+        "solver_children_peak_rss_bytes": 143507456,
+        "execution_peak_rss_bytes": 191766528,
+        "worker_rss_bytes": 52891648,
+        "cgroup_memory_peak_bytes": 3707092992
+      },
+      "worker_sampled_peak_rss_bytes": 53022720,
+      "worker_process_highwater_rss_bytes": 53022720,
+      "events": [
+        {
+          "stage": "PRESOLVE",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "INCUMBENT",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "INCUMBENT",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "RUNNING",
+          "solver": "exact",
+          "timestamp": null
+        },
+        {
+          "stage": "RUNNING",
+          "solver": "cg",
+          "timestamp": null
+        },
+        {
+          "stage": "ATTEMPT",
+          "solver": "cg",
+          "timestamp": null
+        },
+        {
+          "stage": "ATTEMPT",
+          "solver": "exact",
+          "timestamp": null
+        },
+        {
+          "stage": "VERIFYING",
+          "solver": null,
+          "timestamp": null
+        }
+      ],
+      "wall_s": 11.523866722999628,
+      "worker_cpu_s": 0.9599066,
+      "attempts": [
+        {
+          "solver": "cg",
+          "outcome": "feasible",
+          "cpu_s": 9.351,
+          "peak_rss_mb": 69.0,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true,
+          "duration_s": 9.752,
+          "first_feasible_s": 9.25602532999983,
+          "model": {
+            "rows": 30,
+            "lp_solves": 20,
+            "columns": 179
+          },
+          "nodes": null,
+          "error": null,
+          "solver_runtime_s": 9.256
+        },
+        {
+          "solver": "exact",
+          "outcome": "feasible",
+          "cpu_s": 9.675,
+          "peak_rss_mb": 55.4,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true,
+          "duration_s": 10.238,
+          "first_feasible_s": 0.003044667999347439,
+          "model": null,
+          "nodes": 353529,
+          "error": null,
+          "solver_runtime_s": 9.7374
+        }
+      ],
+      "repetition": 2,
+      "dimensions": {
+        "types": 30,
+        "pieces": 1635,
+        "stocks": 2,
+        "materials": 1
+      }
+    },
+    {
+      "name": "stress_1635_stock_count_scrap_length",
+      "canonical_hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb",
+      "canonical": {
+        "schema": "lo-canonical/1.0",
+        "policy": "lo-cut/1.0",
+        "scale": 100,
+        "currency": "TRY",
+        "rules": {
+          "k": 300,
+          "h": 0,
+          "t": 0,
+          "rmin": 0
+        },
+        "stocks": [
+          {
+            "code": "S2",
+            "material": "DEFAULT",
+            "L": 650000,
+            "W": 650000,
+            "C": 650300,
+            "avail": null,
+            "cost": 0
+          },
+          {
+            "code": "S",
+            "material": "DEFAULT",
+            "L": 600000,
+            "W": 600000,
+            "C": 600300,
+            "avail": null,
+            "cost": 0
+          }
+        ],
+        "parts": [
+          {
+            "code": "P29",
+            "material": "DEFAULT",
+            "l": 137300,
+            "w": 137600,
+            "d": 69
+          },
+          {
+            "code": "P28",
+            "material": "DEFAULT",
+            "l": 133600,
+            "w": 133900,
+            "d": 68
+          },
+          {
+            "code": "P27",
+            "material": "DEFAULT",
+            "l": 129900,
+            "w": 130200,
+            "d": 67
+          },
+          {
+            "code": "P26",
+            "material": "DEFAULT",
+            "l": 126200,
+            "w": 126500,
+            "d": 66
+          },
+          {
+            "code": "P25",
+            "material": "DEFAULT",
+            "l": 122500,
+            "w": 122800,
+            "d": 65
+          },
+          {
+            "code": "P24",
+            "material": "DEFAULT",
+            "l": 118800,
+            "w": 119100,
+            "d": 64
+          },
+          {
+            "code": "P23",
+            "material": "DEFAULT",
+            "l": 115100,
+            "w": 115400,
+            "d": 63
+          },
+          {
+            "code": "P22",
+            "material": "DEFAULT",
+            "l": 111400,
+            "w": 111700,
+            "d": 62
+          },
+          {
+            "code": "P21",
+            "material": "DEFAULT",
+            "l": 107700,
+            "w": 108000,
+            "d": 61
+          },
+          {
+            "code": "P20",
+            "material": "DEFAULT",
+            "l": 104000,
+            "w": 104300,
+            "d": 60
+          },
+          {
+            "code": "P19",
+            "material": "DEFAULT",
+            "l": 100300,
+            "w": 100600,
+            "d": 59
+          },
+          {
+            "code": "P18",
+            "material": "DEFAULT",
+            "l": 96600,
+            "w": 96900,
+            "d": 58
+          },
+          {
+            "code": "P17",
+            "material": "DEFAULT",
+            "l": 92900,
+            "w": 93200,
+            "d": 57
+          },
+          {
+            "code": "P16",
+            "material": "DEFAULT",
+            "l": 89200,
+            "w": 89500,
+            "d": 56
+          },
+          {
+            "code": "P15",
+            "material": "DEFAULT",
+            "l": 85500,
+            "w": 85800,
+            "d": 55
+          },
+          {
+            "code": "P14",
+            "material": "DEFAULT",
+            "l": 81800,
+            "w": 82100,
+            "d": 54
+          },
+          {
+            "code": "P13",
+            "material": "DEFAULT",
+            "l": 78100,
+            "w": 78400,
+            "d": 53
+          },
+          {
+            "code": "P12",
+            "material": "DEFAULT",
+            "l": 74400,
+            "w": 74700,
+            "d": 52
+          },
+          {
+            "code": "P11",
+            "material": "DEFAULT",
+            "l": 70700,
+            "w": 71000,
+            "d": 51
+          },
+          {
+            "code": "P10",
+            "material": "DEFAULT",
+            "l": 67000,
+            "w": 67300,
+            "d": 50
+          },
+          {
+            "code": "P9",
+            "material": "DEFAULT",
+            "l": 63300,
+            "w": 63600,
+            "d": 49
+          },
+          {
+            "code": "P8",
+            "material": "DEFAULT",
+            "l": 59600,
+            "w": 59900,
+            "d": 48
+          },
+          {
+            "code": "P7",
+            "material": "DEFAULT",
+            "l": 55900,
+            "w": 56200,
+            "d": 47
+          },
+          {
+            "code": "P6",
+            "material": "DEFAULT",
+            "l": 52200,
+            "w": 52500,
+            "d": 46
+          },
+          {
+            "code": "P5",
+            "material": "DEFAULT",
+            "l": 48500,
+            "w": 48800,
+            "d": 45
+          },
+          {
+            "code": "P4",
+            "material": "DEFAULT",
+            "l": 44800,
+            "w": 45100,
+            "d": 44
+          },
+          {
+            "code": "P3",
+            "material": "DEFAULT",
+            "l": 41100,
+            "w": 41400,
+            "d": 43
+          },
+          {
+            "code": "P2",
+            "material": "DEFAULT",
+            "l": 37400,
+            "w": 37700,
+            "d": 42
+          },
+          {
+            "code": "P1",
+            "material": "DEFAULT",
+            "l": 33700,
+            "w": 34000,
+            "d": 41
+          },
+          {
+            "code": "P0",
+            "material": "DEFAULT",
+            "l": 30000,
+            "w": 30300,
+            "d": 40
+          }
+        ],
+        "objectives": [
+          "stock_count",
+          "scrap_length"
+        ],
+        "constraints": {},
+        "hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb"
+      },
+      "mode": "portfolio",
+      "solver_budget_s": 10,
+      "job_state": "COMPLETED",
+      "attempt": 1,
+      "failure_code": null,
+      "status": "FEASIBLE_NOT_PROVEN",
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 226,
+          "proven": false
+        },
+        {
+          "key": "scrap_length",
+          "value": 1266500,
+          "proven": false
+        }
+      ],
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 226,
+        "lower": 225,
+        "normalization": "minimization_key",
+        "gap": 0.004425
+      },
+      "timings": {
+        "first_independent_bound_s": 0.0004,
+        "presolve_s": 0.0005,
+        "first_feasible_s": 0.0067,
+        "best_incumbent_s": 8.6058,
+        "heuristics_s": 0.2733,
+        "selection_s": 0.0,
+        "solver_wait_s": 10.2389,
+        "solver_cleanup_s": 0.004,
+        "certification_s": 0.5731,
+        "total_s": 11.0972,
+        "final_verification_s": 0.0023
+      },
+      "execution_boundaries": [
+        {
+          "queue_claim_s": 0.038943268000366515,
+          "startup_first_event_by_s": 0.5555283629992118
+        }
+      ],
+      "strategy": {
+        "selected": [
+          "exact",
+          "cg"
+        ],
+        "incompatible": [
+          {
+            "solver": "ortools",
+            "reason": "unsupported: ['scrap_length']"
+          }
+        ],
+        "rationale": "mode=portfolio; capability-compatible: ['exact', 'highs', 'cg']",
+        "unavailable": [
+          {
+            "solver": "scip",
+            "reason": "SCIP adapter not installed in this runtime (planned, Phase 2)"
+          },
+          {
+            "solver": "gurobi",
+            "reason": "Requires a valid commercial Gurobi production license (not configured)"
+          }
+        ],
+        "parallel_limit": 2
+      },
+      "level_records": [],
+      "guarantee": "unproven",
+      "worker_metrics": {
+        "cleanup_s": 0.01978796000003058,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 11.721697182999378,
+        "hub_peak_rss_bytes": 50491392,
+        "solver_children_peak_rss_bytes": 137216000,
+        "execution_peak_rss_bytes": 185864192,
+        "worker_rss_bytes": 53022720,
+        "cgroup_memory_peak_bytes": 3694313472
+      },
+      "worker_sampled_peak_rss_bytes": 53153792,
+      "worker_process_highwater_rss_bytes": 53153792,
+      "events": [
+        {
+          "stage": "PRESOLVE",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "INCUMBENT",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "INCUMBENT",
+          "solver": null,
+          "timestamp": null
+        },
+        {
+          "stage": "RUNNING",
+          "solver": "exact",
+          "timestamp": null
+        },
+        {
+          "stage": "RUNNING",
+          "solver": "cg",
+          "timestamp": null
+        },
+        {
+          "stage": "ATTEMPT",
+          "solver": "cg",
+          "timestamp": null
+        },
+        {
+          "stage": "ATTEMPT",
+          "solver": "exact",
+          "timestamp": null
+        },
+        {
+          "stage": "VERIFYING",
+          "solver": null,
+          "timestamp": null
+        }
+      ],
+      "wall_s": 11.87290045499958,
+      "worker_cpu_s": 1.0304294680000012,
+      "attempts": [
+        {
+          "solver": "cg",
+          "outcome": "feasible",
+          "cpu_s": 7.573,
+          "peak_rss_mb": 68.1,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true,
+          "duration_s": 8.321,
+          "first_feasible_s": 7.645013655000184,
+          "model": {
+            "rows": 30,
+            "lp_solves": 39,
+            "columns": 214
+          },
+          "nodes": null,
+          "error": null,
+          "solver_runtime_s": 7.645
+        },
+        {
+          "solver": "exact",
+          "outcome": "feasible",
+          "cpu_s": 10.163,
+          "peak_rss_mb": 50.8,
+          "levels_proven": 0,
+          "solver_reported_levels": 0,
+          "verified": true,
+          "duration_s": 10.233,
+          "first_feasible_s": 0.00294167300035042,
+          "model": null,
+          "nodes": 780391,
+          "error": null,
+          "solver_runtime_s": 9.7287
+        }
+      ],
+      "repetition": 2,
+      "dimensions": {
+        "types": 30,
+        "pieces": 1635,
+        "stocks": 2,
+        "materials": 1
+      }
+    }
+  ],
+  "summary": {
+    "stress_1635_stock_count": {
+      "canonical_hash": "60b85d3b678ca48c10747d51677ed27e5a42adbd85fe4fc37f70f3602f754622",
+      "objectives": [
+        "stock_count"
+      ],
+      "verified_vectors": [
+        [
+          {
+            "key": "stock_count",
+            "value": 226,
+            "proven": false
+          }
+        ],
+        [
+          {
+            "key": "stock_count",
+            "value": 226,
+            "proven": false
+          }
+        ],
+        [
+          {
+            "key": "stock_count",
+            "value": 226,
+            "proven": false
+          }
+        ]
+      ],
+      "hub_s": {
+        "median": 10.7961,
+        "p95_nearest_rank": 11.7259,
+        "variance_population": 0.21575698666666668,
+        "n": 3
+      },
+      "wall_s": {
+        "median": 11.523866722999628,
+        "p95_nearest_rank": 13.002074877999803,
+        "variance_population": 0.4930158170235725,
+        "n": 3
+      },
+      "first_feasible_s": {
+        "median": 0.0088,
+        "p95_nearest_rank": 0.0172,
+        "variance_population": 2.7439999999999998e-05,
+        "n": 3
+      },
+      "native_cpu_s": {
+        "median": 19.003,
+        "p95_nearest_rank": 19.026000000000003,
+        "variance_population": 0.5757526666666671,
+        "n": 3
+      },
+      "states": [
+        "COMPLETED",
+        "COMPLETED",
+        "COMPLETED"
+      ],
+      "attempts": [
+        1,
+        1,
+        1
+      ],
+      "independent_bounds": [
+        {
+          "objective": "stock_count",
+          "upper": 226,
+          "lower": 225,
+          "normalization": "minimization_key",
+          "gap": 0.004425
+        },
+        {
+          "objective": "stock_count",
+          "upper": 226,
+          "lower": 225,
+          "normalization": "minimization_key",
+          "gap": 0.004425
+        },
+        {
+          "objective": "stock_count",
+          "upper": 226,
+          "lower": 225,
+          "normalization": "minimization_key",
+          "gap": 0.004425
+        }
+      ],
+      "proof_levels": [
+        [],
+        [],
+        []
+      ]
+    },
+    "stress_1635_stock_count_scrap_length": {
+      "canonical_hash": "5c0b6d42a0b79abae5b545ae7797445b57d19de10c7bff7ddd81914c711393eb",
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "verified_vectors": [
+        [
+          {
+            "key": "stock_count",
+            "value": 226,
+            "proven": false
+          },
+          {
+            "key": "scrap_length",
+            "value": 1266500,
+            "proven": false
+          }
+        ],
+        [
+          {
+            "key": "stock_count",
+            "value": 226,
+            "proven": false
+          },
+          {
+            "key": "scrap_length",
+            "value": 1166500,
+            "proven": false
+          }
+        ],
+        [
+          {
+            "key": "stock_count",
+            "value": 226,
+            "proven": false
+          },
+          {
+            "key": "scrap_length",
+            "value": 1266500,
+            "proven": false
+          }
+        ]
+      ],
+      "hub_s": {
+        "median": 11.4759,
+        "p95_nearest_rank": 12.4758,
+        "variance_population": 0.3381946288888884,
+        "n": 3
+      },
+      "wall_s": {
+        "median": 12.562689289000446,
+        "p95_nearest_rank": 13.59592360699935,
+        "variance_population": 0.501354508192239,
+        "n": 3
+      },
+      "first_feasible_s": {
+        "median": 0.0067,
+        "p95_nearest_rank": 0.0079,
+        "variance_population": 1.0422222222222226e-06,
+        "n": 3
+      },
+      "native_cpu_s": {
+        "median": 17.362,
+        "p95_nearest_rank": 17.736,
+        "variance_population": 0.3874015555555565,
+        "n": 3
+      },
+      "states": [
+        "COMPLETED",
+        "COMPLETED",
+        "COMPLETED"
+      ],
+      "attempts": [
+        1,
+        1,
+        1
+      ],
+      "independent_bounds": [
+        {
+          "objective": "stock_count",
+          "upper": 226,
+          "lower": 225,
+          "normalization": "minimization_key",
+          "gap": 0.004425
+        },
+        {
+          "objective": "stock_count",
+          "upper": 226,
+          "lower": 224,
+          "normalization": "minimization_key",
+          "gap": 0.00885
+        },
+        {
+          "objective": "stock_count",
+          "upper": 226,
+          "lower": 225,
+          "normalization": "minimization_key",
+          "gap": 0.004425
+        }
+      ],
+      "proof_levels": [
+        [],
+        [],
+        []
+      ]
+    }
+  }
+}

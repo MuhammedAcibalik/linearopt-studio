@@ -101,7 +101,7 @@ def run(args):
             poll(lambda:bool(query('linearopt_worker_job_duration_seconds_count')))
             report['scenarios'].append({'name':'real native proof distribution and job latency histograms','status':'PASS'})
             stop_worker(native)
-            r=client.post(url+'/api/jobs',headers=headers('T0-owner','T0'),json={'problem':SMALL})
+            r=client.post(url+'/api/jobs',headers=headers('T0-owner','T0'),json={'problem':SMALL,'solvers':['exact'],'time_limit_s':2})
             assert r.status_code==201
             next_id=r.json()['id'];old=store.claim(api.db.jobs.find_one({'id':next_id}),'old-observer')
             assert old
@@ -112,7 +112,7 @@ def run(args):
             poll(lambda:sum(query('linearopt_worker_events_total{event="fence_rejected"}'))>=1)
             report['scenarios'].append({'name':'real stale-generation publication rejected and exported','status':'PASS'})
             report['phase']='execution_crash_metrics'
-            r=client.post(url+'/api/jobs',headers=headers('T0-owner','T0'),json={'problem':SMALL})
+            r=client.post(url+'/api/jobs',headers=headers('T0-owner','T0'),json={'problem':SMALL,'solvers':['exact'],'time_limit_s':2})
             crash_id=r.json()['id']
             api.db.jobs.update_one({'id':crash_id},{'$set':{'inject_failures':{'test_action':'crash'}}})
             crashing=process(api,'worker-controlled',{'org_id':'T0','id':crash_id},gate.uri)

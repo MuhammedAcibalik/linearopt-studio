@@ -133,7 +133,7 @@ financial, tenant and proof protections. Sanitized evidence is in
 hosted authenticated execution**.
 
 The E2E synthetic recovery measured 16 collections / 53 documents: encrypted
-backup **0.6535 s**, authenticated restore **2.7150 s**, followed by successful
+backup **0.2223 s**, authenticated restore **1.0315 s**, followed by successful
 relational/index/intent recovery and four restored real-login journeys. These
 small-fixture measurements do not establish production RPO/RTO. The separate
 recovery regression suite also exercises accepted quota recovery.
@@ -280,3 +280,70 @@ POST's idempotency key for retry and never prints exception text, identifiers,
 bodies or bearer values. A new **full corrected one-hour run has NOT EXECUTED**.
 Fresh successful endurance and diagnosis of the recorded transport errors remain
 release blockers alongside the unexecuted hard-runtime hour.
+
+### Hosted resource-boundary diagnosis and correction
+
+[Run 42686405682](https://github.com/MuhammedAcibalik/linearopt-studio/actions/runs/42686405682),
+commit `e34db989ac8091bca350490ab41f8acdaaa53da1`, actually returned backend
+**10,660 passed / 5,942 skipped / 1 failed**, frontend **SUCCESS**. The newly
+retained diagnostic showed `execution_crash_metrics`, 2,000 CPU units, over
+4.1 GiB available memory, 71 capacity deferrals and no crash-job claim. The
+controlled crash request omitted `solvers`, requesting the default portfolio's
+CPU budget on a two-CPU runner. It was correctly deferred by the real Worker.
+The controlled fault now explicitly requests one `exact` solver, like the native
+proof case. No worker reservation, memory limit, health check, timeout, correctness
+assertion or mathematical solver policy is bypassed. The real collector regression
+now restricts CPU affinity to two CPUs before importing unchanged application code,
+so a larger local host cannot hide that mismatch.
+
+The soak timer now starts only after both APIs and both Workers are ready and
+records warmup and workload seconds separately. Startup no longer counts toward
+the requested workload duration. The original failed frozen run used the earlier
+wall-clock timer; it is not promoted to a successful full workload hour.
+
+### Latest real authenticated and recovery evidence
+
+The corrected committed browser command again passed **17+4** real Clerk
+Development scenarios with **4/4 accounts deleted**, both owned process/database
+cleanup checks true and **0** remaining browser descendants. The actual detached
+process regression also passed; a nonzero reaper count still fails closed.
+The updated profile records the latest 16-collection / 53-document encrypted
+backup at **0.2223 s** and authenticated restore at **1.0315 s**.
+
+### Matched industrial benchmark — executed
+
+Both backends used the identical current measurement driver, archived baseline
+`ddfcdfbfd0d308dc7e41e1dea62b35e6a1f386d4`, canonical inputs, two-CPU affinity
+`0,1`, 32-GiB observed memory boundary, one native thread per solver, compatible
+limited portfolio and **10-second solver budgets**. Both 1,635-piece cases were
+run three times per backend. Actual command for each source, from repository root:
+
+```bash
+LINEAROPT_BENCHMARK_BACKEND=/private/source/backend taskset -c 0,1 backend/.venv/bin/python backend/scripts/benchmark_industrial.py --output /private/industrial.json --label TASK005.1 --repeat 3 --limited-portfolio --cases stress_1635_stock_count stress_1635_stock_count_scrap_length
+```
+
+Native-thread environment variables were all 1; Clerk keys were blank and no
+customer data was used. **12/12 COMPLETED**, one attempt each, zero Worker retries
+or orphan processes. Canonical hashes, budgets, affinity and resource boundaries
+were programmatically compared and matched. Both sources returned independently
+verified **FEASIBLE_NOT_PROVEN** results: 226 stocks, independent lower bound 225,
+primary relative gap **0.4425%**, no time-to-proven-optimum claim.
+
+| Case | Baseline median wall s | Candidate median wall s | First feasible median s, baseline → candidate | Peak execution RSS bytes, baseline → candidate |
+|---|---:|---:|---|---|
+| stock count | 11.6586 | 11.5239 | 0.0058 → 0.0088 | 192167936 → 191823872 |
+| stock count then scrap | 11.8184 | 12.5627 | 0.0063 → 0.0067 | 185966592 → 185901056 |
+
+The lexicographic raw canonical vectors were baseline `[226,1266500]` in all
+three runs; candidate `[226,1266500]`, `[226,1166500]`, `[226,1266500]`. The second
+case's wall median is about 6.3% slower; one candidate incumbent is better on
+its secondary objective. With three time-limited samples and unchanged algorithm
+source, these observations establish neither universal speedup nor a generalized
+performance regression. Full timing/bound/proof/RSS records are preserved in the
+two `task0051-industrial-*.json` profiles. `backend/optimization/` remains byte-for-byte
+unchanged against the baseline.
+
+The corrected actual collector test passed with two-CPU affinity, and the full
+updated staging module returned **10 passed / 0 failed / 0 skipped**, 246.52 s.
+The measured smoke workload now lasts at least 75 seconds after readiness, and
+its required DB fault, worker restart and cleanup assertions remain enabled.

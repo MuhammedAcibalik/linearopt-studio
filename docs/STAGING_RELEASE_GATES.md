@@ -24,6 +24,11 @@ Recovery finishes the same accepted intent and only removes the exact outbox ite
 after the committed receipt. No historical organization or membership is rewritten.
 Receipts do not expire or silently become reusable.
 
+Clients must retain and resend `Idempotency-Key` for an uncertain HTTP outcome.
+The React creation form retains it for retries of the same trimmed name. For
+backward compatibility a request without a key creates a new request identity;
+identical organization names alone do not deduplicate independent requests.
+
 On rollback stop all writers first and retain a fresh authenticated checkpoint.
 Do not restart a baseline writer that bypasses user organization accounting.
 Prefer a compatible forward fix. Never unset authoritative protocol/counter fields
@@ -127,7 +132,9 @@ proof statuses/rechecks, worker RSS, cgroup usage, fencing rejection and resourc
 cleanup. It never pauses the shared MongoDB server or uses production identities.
 Its API sessions use isolated ephemeral RSA, explicitly distinct from the Clerk
 browser gate. Evidence is stored outside source and the fresh database is removed.
-The source digest must remain unchanged during a run; freeze the exact backend
+The duration starts after both API and Worker processes are ready; warmup,
+workload duration and total elapsed time are reported separately. The source
+digest must remain unchanged during a run; freeze the exact backend
 source outside the repository if other engineering work is concurrent.
 
 Short runs are labeled SMOKE_PASS, never a one-hour PASS. Development-only supervised

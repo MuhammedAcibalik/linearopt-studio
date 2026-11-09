@@ -17,6 +17,8 @@
       "hard_job_isolation_unavailable"
     ]
   },
+  "browser_orphans_remaining": 0,
+  "browser_cleanup_seconds": 0.011514614000589063,
   "journeys": {
     "status": "PASS",
     "browser": "Chromium",
@@ -26,87 +28,87 @@
       {
         "name": "owner password login and Development email verification",
         "status": "PASS",
-        "duration_ms": 8758
+        "duration_ms": 9641
       },
       {
         "name": "organization creation in React",
         "status": "PASS",
-        "duration_ms": 401
+        "duration_ms": 468
       },
       {
         "name": "organization invitations through React",
         "status": "PASS",
-        "duration_ms": 663
+        "duration_ms": 974
       },
       {
         "name": "planner real login and verified invitation acceptance",
         "status": "PASS",
-        "duration_ms": 7507
+        "duration_ms": 8730
       },
       {
         "name": "inventory_manager real login and verified invitation acceptance",
         "status": "PASS",
-        "duration_ms": 7559
+        "duration_ms": 17841
       },
       {
         "name": "viewer real login and verified invitation acceptance",
         "status": "PASS",
-        "duration_ms": 7136
+        "duration_ms": 6913
       },
       {
         "name": "project create edit duplicate and stale-version rejection",
         "status": "PASS",
-        "duration_ms": 1844
+        "duration_ms": 1746
       },
       {
         "name": "material creation and real inventory price preservation",
         "status": "PASS",
-        "duration_ms": 1334
+        "duration_ms": 1033
       },
       {
         "name": "real optimization and independently certified GLOBAL_OPTIMAL presentation",
         "status": "PASS",
-        "duration_ms": 4489
+        "duration_ms": 4135
       },
       {
         "name": "actual CSV download and formula safety",
         "status": "PASS",
-        "duration_ms": 131
+        "duration_ms": 58
       },
       {
         "name": "FEASIBLE_NOT_PROVEN stays distinct from global proof",
         "status": "PASS",
-        "duration_ms": 4240
+        "duration_ms": 4034
       },
       {
         "name": "invalid native result rejected while verified fallback remains feasible",
         "status": "PASS",
-        "duration_ms": 3602
+        "duration_ms": 4371
       },
       {
         "name": "reload during optimization progress cancellation and history",
         "status": "PASS",
-        "duration_ms": 4564
+        "duration_ms": 5749
       },
       {
         "name": "nonfinancial job JSON CSV UI and foreign-tenant denial",
         "status": "PASS",
-        "duration_ms": 2299
+        "duration_ms": 2126
       },
       {
         "name": "existing authenticated session loses revoked role and clears editor",
         "status": "PASS",
-        "duration_ms": 797
+        "duration_ms": 584
       },
       {
         "name": "real JWT expiry missing and invalid sessions return 401",
         "status": "PASS",
-        "duration_ms": 62800
+        "duration_ms": 62505
       },
       {
         "name": "logout removes access and protected reload redirects to login",
         "status": "PASS",
-        "duration_ms": 2121
+        "duration_ms": 757
       }
     ],
     "login_phase": "workspace_ready",
@@ -116,8 +118,8 @@
     "status": "encrypted",
     "collections": 16,
     "documents": 53,
-    "bytes": 76899,
-    "duration_s": 0.6535,
+    "bytes": 77961,
+    "duration_s": 0.2223,
     "consistency": "dedicated-standalone-fsyncLock",
     "algorithm": "AES-256-GCM"
   },
@@ -125,7 +127,7 @@
     "status": "restored",
     "collections": 16,
     "documents": 53,
-    "duration_s": 2.715,
+    "duration_s": 1.0315,
     "authenticated_before_writes": true
   },
   "recovery": {
@@ -150,22 +152,22 @@
       {
         "name": "owner password login and Development email verification",
         "status": "PASS",
-        "duration_ms": 14338
+        "duration_ms": 7131
       },
       {
         "name": "restored application real login project and certified job history",
         "status": "PASS",
-        "duration_ms": 3844
+        "duration_ms": 1559
       },
       {
         "name": "restored nonfinancial permissions and CSV access use real Clerk session",
         "status": "PASS",
-        "duration_ms": 11597
+        "duration_ms": 8024
       },
       {
         "name": "restored role revocation and foreign tenant isolation persist",
         "status": "PASS",
-        "duration_ms": 8760
+        "duration_ms": 7347
       }
     ],
     "login_phase": "workspace_ready"

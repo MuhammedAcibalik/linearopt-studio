@@ -80,6 +80,8 @@ def run(args):
             store=JobStore(api.db)
             servers=[start_api_process(api,mongo_uri=gate.uri),start_api_process(api,mongo_uri=gate.uri)]
             workers=[worker(api,gate.uri,args.require_hard),worker(api,gate.uri,args.require_hard)]
+            workload_started=time.monotonic()
+            report['warmup_seconds']=round(workload_started-started,3)
             def request(method,path,uid,org,body=None,key=None,replica=0,allowed=(200,201)):
                 h=headers(uid,org)
                 if key:h['Idempotency-Key']=key
@@ -100,7 +102,7 @@ def run(args):
                         if len(report['failure_samples'])<20:
                             report['failure_samples'].append(failure_detail(method,path,r.status_code,time.monotonic()-tick))
                 return r
-            deadline=started+args.duration
+            deadline=workload_started+args.duration
             while time.monotonic()<deadline:
                 cycle=time.monotonic();n=report['iterations']
                 def submit(i):
@@ -172,9 +174,11 @@ def run(args):
                 for p in workers:report['peak_worker_rss_bytes']=max(report['peak_worker_rss_bytes'],sample_process(p.pid))
                 report['peak_cgroup_usage_bytes']=max(report['peak_cgroup_usage_bytes'],capacity().current_bytes)
                 report['elapsed_seconds']=round(time.monotonic()-started,3)
+                report['workload_seconds']=round(time.monotonic()-workload_started,3)
                 save(args.output,report)
                 remaining=min(args.interval-(time.monotonic()-cycle),deadline-time.monotonic())
                 if remaining>0:time.sleep(remaining)  # bounded <= configured short sampling interval
+            report['workload_seconds']=round(time.monotonic()-workload_started,3)
             until=time.monotonic()+20
             while api.db.jobs.count_documents({'state':{'$nin':list(TERMINAL)}}) and time.monotonic()<until:time.sleep(.2)
             assert not api.db.jobs.count_documents({'state':{'$nin':list(TERMINAL)}}),'undrained_jobs'

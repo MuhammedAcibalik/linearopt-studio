@@ -57,7 +57,10 @@ def test_exporter_excludes_boolean_and_private_signal_values():
 def test_actual_prometheus_scrape_and_operational_fault_pipeline(tmp_path):
     report=tmp_path/'observability.json'
     env={**os.environ,'OPENBLAS_NUM_THREADS':'1','OMP_NUM_THREADS':'1','MKL_NUM_THREADS':'1','NUMEXPR_NUM_THREADS':'1'}
-    result=subprocess.run([sys.executable,str(ROOT/'scripts/staging_observability.py'),'--output',str(report)],
+    # Match the real hosted CPU boundary before importing the actual script.
+    # runpy reads committed code unchanged; resource checks remain enabled.
+    bootstrap='import os,sys,runpy;from pathlib import Path;os.sched_setaffinity(0,sorted(os.sched_getaffinity(0))[:2]);script=sys.argv[1];sys.argv=sys.argv[1:];sys.path.insert(0,str(Path(script).parent));runpy.run_path(script,run_name="__main__")'
+    result=subprocess.run([sys.executable,'-c',bootstrap,str(ROOT/'scripts/staging_observability.py'),'--output',str(report)],
         env=env,capture_output=True,text=True,timeout=300)
     assert result.returncode==0,result.stdout[-2000:]
     value=json.loads(report.read_text())
@@ -74,6 +77,7 @@ def test_actual_soak_smoke_does_not_claim_one_hour_evidence(tmp_path):
     assert result.returncode==0,result.stdout[-2000:]
     value=json.loads(report.read_text())
     assert value['status']=='SMOKE_PASS' and value['elapsed_seconds']>=75
+    assert value['workload_seconds']>=75 and value['warmup_seconds']>=0
     assert value['job_count']>0 and value['worker_restarts']>0 and value['database_interruptions']>0
     assert value['duplicate_jobs']==value['orphan_processes']==value['unreleased_admissions']==0
 
