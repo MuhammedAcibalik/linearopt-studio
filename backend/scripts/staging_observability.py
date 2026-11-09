@@ -57,6 +57,15 @@ def run(args):
                         if fn():return
                     except httpx.HTTPError:pass
                     time.sleep(.2)
+                from worker_resources import capacity
+                cap=capacity()
+                report['failure_capacity']={'memory_limit_bytes':cap.memory_bytes,'available_bytes':cap.available_bytes,
+                    'current_bytes':cap.current_bytes,'cpu_units':cap.cpu_units}
+                try:
+                    fields=('capacity_deferred','claim_success','running','processed')
+                    rows=list(api.db.worker_telemetry.find({}, {k:1 for k in fields}))
+                    report['worker_summary']={k:sum(r.get(k,0) for r in rows) for k in fields}
+                except Exception:report['worker_summary_unavailable']=True
                 raise AssertionError('collector_observation_timeout')
             def query(expression):
                 r=client.get(endpoint+'/api/v1/query',params={'query':expression});r.raise_for_status()

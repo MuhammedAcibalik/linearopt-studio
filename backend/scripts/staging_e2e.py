@@ -55,6 +55,14 @@ def check_loopback_ports(ports=(3005,8005)):
             probe.bind(('127.0.0.1',port))
 
 
+def reap_browser(execution,report):
+    metrics=terminate_execution(execution)
+    report['browser_orphans_remaining']=metrics['orphans_remaining']
+    report['browser_cleanup_seconds']=metrics['cleanup_s']
+    if metrics['orphans_remaining']:
+        raise RuntimeError('browser_descendant_cleanup_failed')
+
+
 def run(args):
     if ROOT.parent in args.output.resolve().parents:raise ValueError('report_must_be_outside_repository')
     report={'status':'BLOCKED','hosted':os.environ.get('GITHUB_ACTIONS')=='true',
@@ -171,9 +179,7 @@ ThreadingHTTPServer(('127.0.0.1',3005),SPA).serve_forever()
                     stop(browser_process)
                     # Playwright may create a detached Chromium session. The
                     # existing identity/start-time-safe reaper also covers it.
-                    remaining=terminate_execution(browser_execution)
-                    report['browser_orphans_remaining']=remaining
-                    if remaining:raise RuntimeError('browser_descendant_cleanup_failed')
+                    reap_browser(browser_execution,report)
                 raw=json.loads(output.read_text()) if output.exists() else {'status':'FAIL'}
                 # Retain only the helper's finite diagnostic fields on failure;
                 # raw browser logs/authentication artifacts are always deleted.

@@ -1,0 +1,52 @@
+{
+  "status": "FAIL",
+  "requested_seconds": 3600.0,
+  "authentication": "isolated ephemeral RSA, NOT real Clerk",
+  "execution_mode": "supervised Development fallback; NOT hard containment evidence",
+  "source_digest_start": "6bc7b75a4e536c839b01ee499d31a2e36b20d2c1bbcdd235a3d75cd484a12de4",
+  "requests": {
+    "201": 4084,
+    "404": 684,
+    "200": 226,
+    "503": 46,
+    "403": 46,
+    "429": 24,
+    "transport_error": 10
+  },
+  "proof_statuses": {
+    "GLOBAL_OPTIMAL": 1772,
+    "CANCELLED": 132,
+    "FEASIBLE_NOT_PROVEN": 134,
+    "FAILED": 11
+  },
+  "iterations": 692,
+  "worker_restarts": 46,
+  "database_interruptions": 46,
+  "authorization_changes": 92,
+  "rejected_fencing_writes": 23,
+  "duplicate_jobs": 0,
+  "orphan_processes": 0,
+  "unexpected_requests": 12,
+  "peak_worker_rss_bytes": 49385472,
+  "peak_cgroup_usage_bytes": 5260791808,
+  "elapsed_seconds": 3611.465,
+  "database_outage_seconds_last": 3.015698324999903,
+  "expected_backpressure": 24,
+  "job_count": 2049,
+  "job_retries": 114,
+  "unreleased_admissions": 0,
+  "unfinished_process_resources": 0,
+  "throughput_jobs_per_second": 0.567882,
+  "request_latency": {
+    "count": 5064,
+    "p50": 0.07117937800012442,
+    "p95": 0.3620929230000911,
+    "max": 8.15816549200008
+  },
+  "job_latency_seconds": {
+    "count": 1906,
+    "max": 72.626
+  },
+  "source_digest_end": "6bc7b75a4e536c839b01ee499d31a2e36b20d2c1bbcdd235a3d75cd484a12de4",
+  "failure": "soak_invariant_or_infrastructure_failure"
+}

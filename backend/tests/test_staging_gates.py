@@ -135,3 +135,41 @@ def test_e2e_port_preflight_rejects_live_listener_and_accepts_real_time_wait():
     with socket.socket() as naive:
         with pytest.raises(OSError):naive.bind(('127.0.0.1',port))
     check_loopback_ports((port,))
+
+
+def test_soak_failure_diagnostics_and_foreign_tenant_selection_are_private(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT/'scripts'))
+    from staging_soak import failure_detail,foreign_viewer
+    import httpx
+    private='private-financial-geometry-session'
+    result=failure_detail('POST','/api/jobs/'+private+'/cancel',httpx.ReadTimeout(private),10.1234)
+    assert result=={'method':'POST','route':'/api/jobs/{job_id}/cancel','failure':'ReadTimeout','duration_seconds':10.123}
+    assert private not in json.dumps(result)
+    assert failure_detail('GET','/api/jobs?token='+private,RuntimeError(private),1)['route']=='/unclassified'
+    for tenant in ('T0','T1','T2'):
+        assert foreign_viewer(tenant)!=tenant and foreign_viewer(tenant) in ('T0','T1')
+
+
+def test_browser_cleanup_reaps_real_detached_descendants_and_rejects_survivors(monkeypatch):
+    import time
+    from uuid import uuid4
+    from scripts import staging_e2e as gate
+    from worker_resources import marked_processes,terminate_execution
+    execution=str(uuid4());report={}
+    script='import subprocess,sys,time;subprocess.Popen([sys.executable,"-c","import time;time.sleep(60)"],start_new_session=True);print("READY",flush=True);time.sleep(60)'
+    child=subprocess.Popen([sys.executable,'-c',script],stdout=subprocess.PIPE,text=True,start_new_session=True,
+        env={'PATH':os.environ.get('PATH',''),'LINEAROPT_EXECUTION_ID':execution})
+    try:
+        assert child.stdout.readline().strip()=='READY'
+        deadline=time.monotonic()+3
+        while len(marked_processes(execution))<2 and time.monotonic()<deadline:time.sleep(.02)
+        assert len(marked_processes(execution))>=2
+        child.terminate();child.wait(timeout=3)
+        gate.reap_browser(execution,report)
+        assert report['browser_orphans_remaining']==0 and not marked_processes(execution)
+        monkeypatch.setattr(gate,'terminate_execution',lambda execution:{'cleanup_s':0,'orphans_remaining':1})
+        with pytest.raises(RuntimeError):gate.reap_browser(execution,report)
+        assert report['browser_orphans_remaining']==1
+    finally:
+        if child.poll() is None:child.kill();child.wait(timeout=3)
+        terminate_execution(execution)

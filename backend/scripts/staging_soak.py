@@ -26,6 +26,25 @@ SMALL={'stocks':[{'code':'S','length_mm':1000}], 'parts':[{'code':'P','length_mm
 MEDIUM={'stocks':[{'code':'S','length_mm':6000}],'parts':[{'code':'P'+str(i),'length_mm':257+i*43,'quantity':20} for i in range(10)],'objectives':['stock_count','scrap_length']}
 
 
+def failure_detail(method,path,cause,elapsed):
+    """Finite operational diagnostics; never exception text, IDs or bodies."""
+    route=path if path in ('/api/jobs','/api/health') else '/unclassified'
+    if path.startswith('/api/jobs/'):
+        route='/api/jobs/{job_id}/cancel' if path.endswith('/cancel') else '/api/jobs/{job_id}'
+    elif path.startswith('/api/team/'):route='/api/team/{member_id}'
+    allowed={'ConnectTimeout','ReadTimeout','WriteTimeout','PoolTimeout','ConnectError','ReadError','WriteError','RemoteProtocolError'}
+    code=cause if type(cause) is int and 100<=cause<=599 else type(cause).__name__
+    if not isinstance(code,int) and code not in allowed:code='HTTPError'
+    return {'method':method if method in ('GET','POST','PATCH') else 'other','route':route,
+            'failure':code,'duration_seconds':round(elapsed,3)}
+
+
+def foreign_viewer(org):
+    # Admission/backpressure may leave T1 as the first successful tenant.
+    # A T1 viewer then has legitimate access; select a different tenant explicitly.
+    return 'T0' if org=='T1' else 'T1'
+
+
 def source_digest():
     digest=hashlib.sha256()
     for file in sorted(ROOT.rglob('*.py')):
@@ -42,13 +61,18 @@ def run(args):
         os.environ['LINEAROPT_EXECUTION_MODE']='cgroup'
         containment.root()
         if os.geteuid()==0 or not containment.probe():raise RuntimeError('safe_delegated_staging_required')
-    if not cap.reliable or cap.available_bytes<3*1024**3:raise RuntimeError('insufficient_safe_soak_capacity')
+    if not cap.reliable or cap.available_bytes<3*1024**3:
+        blocked={'status':'BLOCKED — staging infrastructure required','reason':'insufficient_safe_soak_capacity',
+                 'memory_limit_bytes':cap.memory_bytes,'available_bytes':cap.available_bytes,
+                 'current_bytes':cap.current_bytes,'cpu_units':cap.cpu_units}
+        save(args.output,blocked);print(json.dumps(blocked))
+        raise RuntimeError('insufficient_safe_soak_capacity')
     report={'status':'RUNNING','requested_seconds':args.duration,'authentication':'isolated ephemeral RSA, NOT real Clerk',
         'execution_mode':'cgroup_v2' if args.require_hard else 'supervised Development fallback; NOT hard containment evidence',
         'source_digest_start':source_digest(),'requests':Counter(),'proof_statuses':Counter(),
         'iterations':0,'worker_restarts':0,'database_interruptions':0,'authorization_changes':0,
         'rejected_fencing_writes':0,'duplicate_jobs':0,'orphan_processes':0,'unexpected_requests':0,
-        'peak_worker_rss_bytes':0,'peak_cgroup_usage_bytes':0,'latency_seconds':[]}
+        'peak_worker_rss_bytes':0,'peak_cgroup_usage_bytes':0,'latency_seconds':[],'failure_samples':[]}
     started=time.monotonic();jobs=[];servers=[];workers=[];gate=TCPGate();deferred={}
     measurements=threading.Lock()
     try:
@@ -61,14 +85,20 @@ def run(args):
                 if key:h['Idempotency-Key']=key
                 tick=time.monotonic()
                 try:r=client.request(method,servers[replica%2][1]+path,headers=h,json=body)
-                except httpx.HTTPError:
+                except httpx.HTTPError as exc:
                     with measurements:
                         report['requests']['transport_error']+=1;report['unexpected_requests']+=1
+                        elapsed=time.monotonic()-tick;report['latency_seconds'].append(elapsed)
+                        if len(report['failure_samples'])<20:
+                            report['failure_samples'].append(failure_detail(method,path,exc,elapsed))
                     return None
                 with measurements:
                     report['latency_seconds'].append(time.monotonic()-tick)
                     report['requests'][str(r.status_code)]+=1
-                    if r.status_code not in allowed:report['unexpected_requests']+=1
+                    if r.status_code not in allowed:
+                        report['unexpected_requests']+=1
+                        if len(report['failure_samples'])<20:
+                            report['failure_samples'].append(failure_detail(method,path,r.status_code,time.monotonic()-tick))
                 return r
             deadline=started+args.duration
             while time.monotonic()<deadline:
@@ -82,7 +112,12 @@ def run(args):
                         deferred[i]=(key,body)
                         with measurements:report['expected_backpressure']=report.get('expected_backpressure',0)+1
                         return None
-                    if r is None or r.status_code!=201:return None
+                    if r is None:
+                        # Preserve uncertain HTTP identity for the next attempt.
+                        # The failed request STILL fails the strict soak gate.
+                        deferred[i]=(key,body)
+                        return None
+                    if r.status_code!=201:return None
                     deferred.pop(i,None)
                     job=r.json()['id']
                     again=request('POST','/api/jobs',org+'-owner',org,body,key,i+1,allowed=(201,429))
@@ -112,7 +147,7 @@ def run(args):
                         if current.get('execution_generation',0)>claim['execution_generation'] or current['state'] in TERMINAL:
                             assert not store.finish(claim,{'status':'UNKNOWN'})
                             report['rejected_fencing_writes']+=1
-                if n%15==10:
+                if n%15==2:
                     gate.interrupt()
                     try:
                         tick=time.monotonic()
@@ -124,14 +159,15 @@ def run(args):
                         report['database_outage_seconds_last']=time.monotonic()-tick
                     finally:gate.resume()
                     report['database_interruptions']+=1
-                if n%15==12:
+                if n%15==4:
                     request('PATCH','/api/team/member-T0-planner','T0-owner','T0',{'role':'viewer'})
                     request('POST','/api/jobs','T0-planner','T0',{'problem':SMALL},allowed=(403,))
                     request('PATCH','/api/team/member-T0-planner','T0-owner','T0',{'role':'planner'})
                     report['authorization_changes']+=2
                 if new:
                     org,jid=new[0]
-                    request('GET','/api/jobs/'+jid,'T1-viewer','T1',allowed=(404,))
+                    foreign=foreign_viewer(org)
+                    request('GET','/api/jobs/'+jid,foreign+'-viewer',foreign,allowed=(404,))
                 report['iterations']+=1
                 for p in workers:report['peak_worker_rss_bytes']=max(report['peak_worker_rss_bytes'],sample_process(p.pid))
                 report['peak_cgroup_usage_bytes']=max(report['peak_cgroup_usage_bytes'],capacity().current_bytes)

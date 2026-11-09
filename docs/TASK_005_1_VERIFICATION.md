@@ -215,3 +215,68 @@ root cause of the intermediate browser failure was not retained and remains
 unconfirmed; it is not silently reclassified as a pass. Browser cleanup now uses
 private sessions and the existing identity-safe execution reaper, including
 detached descendants.
+
+### Failed complete rerun and first hosted checkpoint
+
+The second complete local run at `c6a2748` returned **10,658 passed / 5,942
+skipped / 1 failed**, 487.87 seconds. Every maintained authorization, integrity,
+worker, oracle and optimization test passed; the 75-second soak smoke failed its
+required DB-interruption assertion because the iteration-10 injection had not
+been reached under concurrent load. The corrected harness injects DB interruption
+at iteration 2 and role changes at iteration 4; it retains the same coverage
+assertions and strict failure behavior.
+
+Hosted checkpoint [42683178262](https://github.com/MuhammedAcibalik/linearopt-studio/actions/runs/42683178262)
+actually **FAILED**: frontend SUCCESS, backend **10,657 passed / 5,942 skipped /
+2 failed / 0 errors**. All 28 organization tests, 111 worker tests and existing
+correctness/security suites passed. Both failures were in the staging module.
+Per-step annotation truncation hid their detailed messages; a separate bounded
+failed-test diagnostic step now preserves them without printing sessions/keys.
+This run is not claimed as a hosted success.
+
+The strengthened browser reaper initially treated the existing cleanup-result
+dictionary as a boolean instead of inspecting `orphans_remaining`. This incorrectly
+failed a run that had no surviving browser process. It now reads the explicit
+count, and a real detached-process regression checks actual reaping plus fail-closed
+behavior for a reported survivor.
+
+### Executed one-hour Development reliability run — FAIL
+
+The frozen interim Development candidate ran **3,611.465 seconds**, 692 cycles,
+three synthetic tenants, two actual APIs and two native Workers: **2,049 jobs**,
+46 worker restarts, 46 owned DB-transport interruptions, 92 authorization changes
+and 23 rejected old-generation publications. Results: 1,772 GLOBAL_OPTIMAL,
+134 FEASIBLE_NOT_PROVEN, 132 CANCELLED and 11 FAILED. Recognized receipts were
+independently rechecked. **0 duplicate jobs, 0 live orphan processes, 0 leaked
+admissions, 0 unfinished resource entries**; 114 job retries were recorded.
+
+The strict gate **FAILED** with 12 unexpected requests: 10 HTTP transport errors
+and two false cross-tenant expectations caused by the harness selecting T1's
+viewer when T1 became the first admitted tenant after T0 backpressure. The latter
+selection defect is fixed by always choosing a different tenant, with regression
+coverage; it is not an application authorization bypass. The root cause of the
+10 transport failures is **unconfirmed**. Pipe metadata ruled out full stderr
+channels (5,751 of 65,536 bytes on one API, zero on the others at the probe). No
+raw logs or credentials were printed. Earlier failures are not erased or relabeled.
+
+The completed-request latency sample was n=5,064: p50 0.07118 s, p95 0.36209 s,
+max 8.15817 s. Transport-error latency was omitted by that interim harness, so
+these are not all-request tail bounds. Peak sampled Worker RSS was 49,385,472 bytes;
+shared parent cgroup usage peaked at 5,260,791,808 bytes. Maximum measured job
+latency was 72.626 s; throughput 0.567882 jobs/s. This is synthetic low-rate
+Development evidence under concurrent regression activity, not a production SLA.
+
+The frozen backend SHA-256 matched before/after:
+`6bc7b75a4e536c839b01ee499d31a2e36b20d2c1bbcdd235a3d75cd484a12de4`.
+The manifest records the 81 frozen Python paths and their hashes plus files refined
+later. This candidate is **not the exact final commit**. Raw sanitized results,
+manifest and post-cleanup count are separate profile artifacts. A preliminary
+attempt was deliberately aborted when valid 429 backpressure had been classified
+as unexpected; that incomplete attempt is not one-hour PASS evidence.
+
+The corrected harness retains the strict failure assertion, adds bounded finite
+route/error-class diagnostics and failed-attempt latency, preserves an uncertain
+POST's idempotency key for retry and never prints exception text, identifiers,
+bodies or bearer values. A new **full corrected one-hour run has NOT EXECUTED**.
+Fresh successful endurance and diagnosis of the recorded transport errors remain
+release blockers alongside the unexecuted hard-runtime hour.

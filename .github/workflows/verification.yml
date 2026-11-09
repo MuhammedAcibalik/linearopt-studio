@@ -244,6 +244,30 @@ jobs:
                   stream.write("\nSynthetic resource probe (not a universal benchmark):\n\n```json\n" + metrics.read_text() + "\n```\n")
               stream.write("\nIndependent mathematical oracle and explicit adapter incompatibilities:\n\n```json\n" + json.dumps(oracle, indent=2) + "\n```\n")
           PYTHON
+      - name: Publish bounded failed-test diagnostics independently of suite notices
+        if: always()
+        run: |
+          python3 - <<'PYTHON'
+          import json, os, re
+          from pathlib import Path
+          from xml.etree import ElementTree
+          path=Path(os.environ['RUNNER_TEMP'])/'backend-results.xml'
+          if not path.exists():
+              raise SystemExit('No JUnit produced; inspect bootstrap diagnostics')
+          failed=[]
+          for case in ElementTree.parse(path).getroot().iter('testcase'):
+              error=case.find('failure')
+              if error is None: error=case.find('error')
+              if error is not None:
+                  detail={'suite':case.get('classname'),'test':case.get('name'),'detail':(error.text or error.get('message',''))[-4500:]}
+                  text=json.dumps(detail)
+                  text=re.sub(r'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+','[redacted session]',text)
+                  text=re.sub(r'(?:sk|pk)_(?:test|live)_[A-Za-z0-9_-]+','[redacted key]',text)
+                  failed.append(text)
+          for detail in failed[:8]:
+              print('::notice title=Failed committed test::'+detail.replace('%','%25'))
+          print('::notice title=Failed committed tests total::'+str(len(failed)))
+          PYTHON
       - name: Publish operational and oracle evidence without truncating per-step notices
         if: always()
         run: |
@@ -254,7 +278,7 @@ jobs:
           from xml.etree import ElementTree
           root = Path(os.environ["RUNNER_TEMP"])
           cases = list(ElementTree.parse(root / "backend-results.xml").getroot().iter("testcase"))
-          for module, minimum in (("test_operational_integrity", 44), ("test_operational_security", 17), ("test_disaster_recovery", 10), ("test_organization_entitlements", 28), ("test_staging_gates", 8)):
+          for module, minimum in (("test_operational_integrity", 44), ("test_operational_security", 17), ("test_disaster_recovery", 10), ("test_organization_entitlements", 28), ("test_staging_gates", 10)):
               subset = [c for c in cases if module in c.get("classname", "")]
               assert len(subset) >= minimum and all(not any(c.find(k) is not None for k in ("failure", "error", "skipped")) for c in subset), module
               print(f"::notice title=Verified {module}::passed={len(subset)} skipped=0 failed=0")
