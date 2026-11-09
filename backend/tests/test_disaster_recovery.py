@@ -204,3 +204,21 @@ def test_unknown_fsync_lock_ack_is_unlocked_without_silent_backup_success(rehear
     monkeypatch.setattr(Database,'command',uncertain)
     with pytest.raises(AutoReconnect):backup(URI,source.name,archive,key)
     assert hit and not client.admin.command('currentOp').get('fsyncLock') and not archive.exists()
+
+
+def test_encrypted_restore_recovers_organization_quota_intent(rehearsal):
+    client,source,target,key,archive=rehearsal
+    from organization_store import OrganizationStore
+    store=OrganizationStore(source)
+    op=store.prepare('owner','Interrupted organization','restore-organization')
+    store.reserve(op)
+    assert source.organizations.count_documents({'id':op['id']})==0
+    history=list(source.memberships.find({}))
+    backup(URI,source.name,archive,key);restore(URI,target,archive,key)
+    recover_restored(URI,target)
+    recovered=OrganizationStore(client[target])
+    actual=recovered.execute('owner','Interrupted organization','restore-organization')
+    assert actual['id']==op['id']
+    assert len(recovered.initialize('owner')['organization_ids'])==2
+    assert not recovered.initialize('owner')['organization_pending']
+    assert list(client[target].memberships.find({}))==history

@@ -46,6 +46,14 @@ def main():
                 original(self, *args, **kwargs)
                 os._exit(79)
             setattr(JobStore, method, crash_after_commit)
+        if fault in ('org_prepared','org_reserved','org_materialized'):
+            from organization_store import OrganizationStore
+            method={'org_prepared':'prepare','org_reserved':'reserve','org_materialized':'materialize'}[fault]
+            original=getattr(OrganizationStore,method)
+            def crash_organization(self,*args,**kwargs):
+                original(self,*args,**kwargs)
+                os._exit(79)
+            setattr(OrganizationStore,method,crash_organization)
         app = FastAPI(exception_handlers=server.app.exception_handlers)
         app.router.routes.extend(server.app.router.routes)
         app.middleware("http")(server.security_mw)
@@ -54,7 +62,7 @@ def main():
         uvicorn.Server(uvicorn.Config(server.app if startup else app, lifespan="on" if startup else "off", access_log=False, log_level="warning")).run(sockets=[listener])
         client.close()
         return
-    if mode in ("worker", "worker-controlled"):
+    if mode in ("worker", "worker-controlled", "worker-controlled-barrier"):
         import asyncio
         import signal
         import worker as worker_module
@@ -67,10 +75,12 @@ def main():
             task = asyncio.current_task()
             for sig in (signal.SIGTERM, signal.SIGINT):
                 loop.add_signal_handler(sig, task.cancel)
-            factory = partial(Execution, child_module="tests.worker_test_child") if mode == "worker-controlled" else Execution
+            factory = partial(Execution, child_module="tests.worker_test_child") if mode.startswith("worker-controlled") else Execution
             worker = Worker(client[name], worker_id="test-worker-process-" + str(__import__("os").getpid()),
                             lease_ms=3000, execution_factory=factory)
             print("READY", flush=True)
+            if mode == 'worker-controlled-barrier':
+                await asyncio.to_thread(input)
             await worker.run()
         try:
             asyncio.run(run())

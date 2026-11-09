@@ -1,0 +1,94 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 15s
+tests:
+  - interval: 30s
+    input_series: []
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: LinearOptExporterUnavailable
+        exp_alerts:
+          - exp_labels: {severity: critical, job: linearopt}
+            exp_annotations: {summary: Protected API metrics scrape unavailable}
+  - interval: 30s
+    input_series:
+      - series: up{job="linearopt"}
+        values: 0x6
+      - series: linearopt_oldest_queued_age_seconds
+        values: 180x6
+      - series: linearopt_workers_live
+        values: 0x6
+      - series: linearopt_worker_events_total{event="oom"}
+        values: 0 0 1 1 1 1 1
+      - series: linearopt_worker_events_total{event="worker_crash"}
+        values: 0 0 1 1 1 1 1
+      - series: linearopt_worker_events_total{event="fence_rejected"}
+        values: 0 0 1 1 1 1 1
+      - series: linearopt_events_total{event="database_failure"}
+        values: 0 0 1 1 1 1 1
+      - series: linearopt_worker_events_total{event="retention_failure"}
+        values: 0 0 1 1 1 1 1
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: LinearOptExporterUnavailable
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: Protected API metrics scrape unavailable}
+      - eval_time: 2m
+        alertname: LinearOptQueueOld
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: Queue age exceeds the operational target}
+      - eval_time: 2m
+        alertname: LinearOptWorkersUnavailable
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: No fresh worker heartbeat}
+      - eval_time: 2m
+        alertname: LinearOptOOM
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: Kernel OOM observed by an application worker}
+      - eval_time: 2m
+        alertname: LinearOptWorkerCrashes
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: Execution process crashed}
+      - eval_time: 2m
+        alertname: LinearOptRejectedFencing
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: Stale execution publication was rejected}
+      - eval_time: 2m
+        alertname: LinearOptDatabaseFailures
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: Database operations failed}
+      - eval_time: 2m
+        alertname: LinearOptAuditOrRetentionFailure
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: Durable audit retention or organization recovery needs attention}
+  - interval: 30s
+    input_series:
+      - series: up{job="linearopt"}
+        values: 1x6
+      - series: linearopt_oldest_queued_age_seconds
+        values: 120x6
+      - series: linearopt_workers_live
+        values: 1x6
+      - series: linearopt_worker_events_total{event="oom"}
+        values: 0x6
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: LinearOptExporterUnavailable
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: LinearOptQueueOld
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: LinearOptWorkersUnavailable
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: LinearOptOOM
+        exp_alerts: []

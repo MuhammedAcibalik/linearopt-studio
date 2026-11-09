@@ -10,7 +10,7 @@ anything. Never aim the rehearsal commands at customer databases or live account
    head. Preserve JUnit and environment artifacts. Check the independent mathematical
    verifier and unchanged canonical model/solver source against the baseline.
 2. Stop **all** legacy API, worker, maintenance and direct database writers before
-   roster/admission/project initialization. Disable external traffic in staging.
+   roster/admission/project/user-organization initialization. Disable external traffic in staging.
    Drain executions or record durable accepted jobs; verify their process trees
    have stopped. Never kill or reuse an unproven PID from a restored database.
 3. Take and authenticate a consistent backup checkpoint. Standalone MongoDB cannot
@@ -24,7 +24,9 @@ anything. Never aim the rehearsal commands at customer databases or live account
 5. Install the complete additive `storage_schema.INDEXES`: existing unique keys,
    `organizations.project_recovery` partial index, unique project-operation identity,
    unique throttle identity and TTL, unique audit identity, and hard-worker readiness
-   lookup index. Audit duplicate IDs
+   lookup index; TASK 005.1 also requires `organization_creator`, unique
+   `organization_operations(user_id,id)` and partial `users.organization_recovery`.
+   Audit duplicate IDs
    before creating uniqueness; any failure blocks startup. Do not delete rows to
    make an index succeed.
 6. Run `JobStore.reconcile()` and initialize `ProjectStore.initialize(org_id)` for
@@ -32,6 +34,11 @@ anything. Never aim the rehearsal commands at customer databases or live account
    indexed active-project counts and recover every pending operation. Initial
    counters must not be recomputed while current writers are running. Never reset
    an authoritative roster, counter, admission map or generation to legacy state.
+   Initialize `OrganizationStore.initialize(user_id)` for existing users with all
+   legacy organization writers still stopped. Verify imported creator-owned IDs,
+   preserve over-limit accounts and recover accepted user intents. Never infer a
+   reservation refund from a failed/unknown MongoDB acknowledgement. See
+   [the staging gates](STAGING_RELEASE_GATES.md) for identity and rollback policy.
 7. Start the API with `WORKER_ENABLED=false`. Production-shaped staging requires
    separate workers and `LINEAROPT_EXECUTION_MODE=cgroup`. Keep Clerk Development
    and live environments separate. Validate matching key types without printing

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errMsg, setActiveOrg } from "../lib/api";
 import { useI18n } from "../lib/i18n";
@@ -11,9 +11,12 @@ export default function Settings() {
   const { org, refresh, can } = useWorkspace();
   const [name, setName] = useState(org.org.name);
   const [newOrg, setNewOrg] = useState("");
+  const pendingOrg = useRef(null);
   const rename = async () => { try { await api.patch("/orgs/current", { name }); toast.success("OK"); refresh(); } catch (e) { toast.error(errMsg(e)); } };
   const create = async () => {
-    try { const { data } = await api.post("/orgs", { name: newOrg }); setActiveOrg(data.id); setNewOrg(""); refresh(); } catch (e) { toast.error(errMsg(e)); }
+    const name=newOrg.trim();
+    if(pendingOrg.current?.name!==name)pendingOrg.current={name,key:crypto.randomUUID()};
+    try { const { data } = await api.post("/orgs", { name }, {headers:{'Idempotency-Key':pendingOrg.current.key}}); pendingOrg.current=null; setActiveOrg(data.id); setNewOrg(""); refresh(); } catch (e) { toast.error(errMsg(e)); }
   };
   return (
     <div>

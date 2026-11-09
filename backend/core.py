@@ -64,7 +64,10 @@ def _clerk_user(uid: str):
     return email, verified, name
 
 
-async def create_org(name: str, kind: str, user: dict) -> dict:
+async def create_org(name: str, kind: str, user: dict, idempotency_key=None) -> dict:
+    if kind == 'organization':
+        from organization_store import OrganizationStore
+        return await run_in_threadpool(OrganizationStore(db.delegate).execute, user['user_id'], name, idempotency_key)
     org = {"id": new_id(), "name": name, "kind": kind, "plan": "personal" if kind == "personal" else "professional",
            "created_by": user["user_id"], "created_at": now_iso()}
     owner = {"id": new_id(), "org_id": org["id"], "user_id": user["user_id"],

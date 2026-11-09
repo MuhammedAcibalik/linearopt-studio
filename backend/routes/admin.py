@@ -20,8 +20,8 @@ async def metrics(_: dict = Depends(require_platform_admin)):
             {'_id':0,'resource_pressure':1,'hard_isolation_available':1,'queue_depth':1,'oldest_queued_age_s':1}):
         workers+=1
         hard_workers+=int(row.get('hard_isolation_available') is True)
-        if type(row.get('queue_depth')) is int:queue_depth=max(queue_depth,row['queue_depth'])
-        if type(row.get('oldest_queued_age_s')) is int:queue_age=max(queue_age,row['oldest_queued_age_s'])
+        if isinstance(row.get('queue_depth'),int) and not isinstance(row['queue_depth'],bool):queue_depth=max(queue_depth,row['queue_depth'])
+        if isinstance(row.get('oldest_queued_age_s'),int) and not isinstance(row['oldest_queued_age_s'],bool):queue_age=max(queue_age,row['oldest_queued_age_s'])
         for resource in pressure:
             value=row.get('resource_pressure',{}).get(resource+'_pressure_avg10')
             if isinstance(value,(float,int)) and 0<=value<=100:pressure[resource].append(value)

@@ -7,6 +7,11 @@ on:
     branches: [main, dev/phase-1-1-hardening]
   workflow_dispatch:
     inputs:
+      staging:
+        description: Require the separately authorized delegated staging runner and real Clerk Development gate
+        required: false
+        default: false
+        type: boolean
       performance:
         description: Run the separate three-repeat synthetic performance lane after mandatory correctness gates
         required: false
@@ -40,6 +45,7 @@ jobs:
       RUN_PERF_BENCHMARK: ${{ inputs.performance && '1' || '0' }}
       MONGO_IMAGE: mongo@sha256:b9924c330a8bbc5800fe9c69f04a84e221eca7b28fd049a0354147d9908fa142
       PYTHON_IMAGE: python@sha256:18d373e126e39c29c6d38e71e2f19ca66636568318fc95c7849c462b7f9d3d64
+      PROMETHEUS_IMAGE: prom/prometheus@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
       MONGODB_CONTAINER: linearopt-ci-mongodb
       MONGO_TEST_PORT: '27018'
       AUTHZ_TEST_MONGO_URL: mongodb://127.0.0.1:27018
@@ -145,6 +151,17 @@ jobs:
           assert sys.version_info[:3] == (3, 11, 17), sys.version
           print("::notice title=Pinned Python runtime::" + sys.version)
           ' | tee -a "$RUNNER_TEMP/backend-environment.txt"
+      - name: Extract immutable isolated collector and validate executable alert rules
+        run: |
+          docker pull "$PROMETHEUS_IMAGE"
+          prometheus_container="$(docker create "$PROMETHEUS_IMAGE")"
+          trap 'docker rm "$prometheus_container" >/dev/null' EXIT
+          mkdir -p "$RUNNER_TEMP/prometheus-tools"
+          docker cp "$prometheus_container:/bin/prometheus" "$RUNNER_TEMP/prometheus-tools/prometheus"
+          docker cp "$prometheus_container:/bin/promtool" "$RUNNER_TEMP/prometheus-tools/promtool"
+          "$RUNNER_TEMP/prometheus-tools/prometheus" --version >> "$RUNNER_TEMP/backend-environment.txt" 2>&1
+          "$RUNNER_TEMP/prometheus-tools/promtool" check rules ops/observability/alerts.yml
+          "$RUNNER_TEMP/prometheus-tools/promtool" test rules ops/observability/alerts.test.yml
       - name: Verify kernel OOM containment and process-tree cleanup without privileges
         run: python3 backend/scripts/rehearse_kernel_oom.py --output "$RUNNER_TEMP/kernel-oom.json"
       - name: Publish bounded kernel evidence through the GitHub API
@@ -186,7 +203,7 @@ jobs:
               print("::notice title=Backend bootstrap failure context::" + json.dumps(detail).replace("%", "%25"))
               raise SystemExit("Backend JUnit evidence missing; inspect the failed prerequisite/test step")
           cases = list(ElementTree.parse(path).getroot().iter("testcase"))
-          required = ("test_authorization", "test_data_integrity", "test_optimization", "test_worker_reliability", "test_mathematical_oracle", "test_proof_adversarial", "test_performance_algorithms", "test_operational_integrity", "test_operational_security", "test_disaster_recovery")
+          required = ("test_authorization", "test_data_integrity", "test_optimization", "test_worker_reliability", "test_mathematical_oracle", "test_proof_adversarial", "test_performance_algorithms", "test_operational_integrity", "test_operational_security", "test_disaster_recovery", "test_organization_entitlements", "test_staging_gates")
           if not cases or not all(any(module in c.get("classname", "") for c in cases) for module in required):
               raise SystemExit("Required backend suites are missing from JUnit evidence")
           counts = {"passed": 0, "skipped": 0, "failed": 0, "errors": 0}
@@ -237,10 +254,13 @@ jobs:
           from xml.etree import ElementTree
           root = Path(os.environ["RUNNER_TEMP"])
           cases = list(ElementTree.parse(root / "backend-results.xml").getroot().iter("testcase"))
-          for module, minimum in (("test_operational_integrity", 44), ("test_operational_security", 17), ("test_disaster_recovery", 9)):
+          for module, minimum in (("test_operational_integrity", 44), ("test_operational_security", 17), ("test_disaster_recovery", 10), ("test_organization_entitlements", 28), ("test_staging_gates", 8)):
               subset = [c for c in cases if module in c.get("classname", "")]
               assert len(subset) >= minimum and all(not any(c.find(k) is not None for k in ("failure", "error", "skipped")) for c in subset), module
               print(f"::notice title=Verified {module}::passed={len(subset)} skipped=0 failed=0")
+          races = sum(int(p.get("value", "0")) for c in cases if "test_organization_entitlements" in c.get("classname", "") for p in c.iter("property") if p.get("name") == "real_multi_process_race_iterations")
+          assert races >= 100, "Required real organization quota race repetitions missing"
+          print(f"::notice title=Organization race iterations::{races}")
           oracle = json.loads((root / "math-oracle.json").read_text())
           fields = ("instances", "objective_sequences", "feasible_instances", "infeasible_instances")
           print("::notice title=Verified independent oracle::" + json.dumps({k: oracle[k] for k in fields}, sort_keys=True))
@@ -330,6 +350,63 @@ jobs:
           retention-days: 7
       - name: Verify built source is unchanged
         run: git diff --exit-code HEAD && test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+
+  staging-release:
+    # No production deployment. Never receives live credentials or runs on PRs.
+    if: github.event_name == 'workflow_dispatch' && inputs.staging
+    runs-on: [self-hosted, linux, linearopt-staging]
+    environment: linearopt-staging-validation
+    timeout-minutes: 90
+    env:
+      LINEAROPT_CGROUP_ROOT: ${{ vars.LINEAROPT_CGROUP_ROOT }}
+      LINEAROPT_EXECUTION_MODE: cgroup
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      NUMEXPR_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.EXPECTED_COMMIT }}
+          persist-credentials: false
+      - name: Verify authorized development branch and immutable source
+        env:
+          STAGING_VALIDATION_AUTHORIZED: ${{ vars.STAGING_VALIDATION_AUTHORIZED }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/dev/phase-1-1-hardening
+          test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+          test "$STAGING_VALIDATION_AUTHORIZED" = linearopt-development-only
+          test "$(id -u)" != 0
+      - name: Verify delegated application execution before accepting staging evidence
+        run: |
+          backend/.venv/bin/python backend/scripts/staging_containment.py --output "$RUNNER_TEMP/application-containment.json"
+      - name: Run protected real Clerk Development browser journeys and cleanup
+        env:
+          STAGING_VALIDATION_AUTHORIZED: ${{ vars.STAGING_VALIDATION_AUTHORIZED }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_DEVELOPMENT_SECRET_KEY }}
+          CLERK_PUBLISHABLE_KEY: ${{ secrets.CLERK_DEVELOPMENT_PUBLISHABLE_KEY }}
+          E2E_CHROMIUM: ${{ vars.E2E_CHROMIUM }}
+        run: |
+          backend/.venv/bin/python backend/scripts/staging_e2e.py --output "$RUNNER_TEMP/staging-authenticated.json"
+      - name: Validate actual protected collector
+        run: |
+          backend/.venv/bin/python backend/scripts/staging_observability.py --output "$RUNNER_TEMP/staging-observability.json"
+      - name: Execute actual one-hour isolated reliability gate
+        run: |
+          backend/.venv/bin/python backend/scripts/staging_soak.py --duration 3600 --interval 5 --require-hard --output "$RUNNER_TEMP/staging-soak.json"
+      - name: Verify source remained unchanged
+        run: git diff --exit-code HEAD && test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: staging-operational-evidence
+          path: |
+            ${{ runner.temp }}/application-containment.json
+            ${{ runner.temp }}/staging-authenticated.json
+            ${{ runner.temp }}/staging-observability.json
+            ${{ runner.temp }}/staging-soak.json
+          if-no-files-found: warn
+          retention-days: 7
 
   prior-evidence:
     # Diagnostic only; backend/frontend verification remains mandatory and unchanged.

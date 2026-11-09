@@ -1,0 +1,193 @@
+"""Actual multi-tenant API/Worker/MongoDB soak; synthetic loopback data only.
+
+Default duration is one hour. Short runs are SMOKE, never an hour-soak PASS.
+No production credentials, raw datasets, JWTs or resource identifiers are logged.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from collections import Counter
+from copy import deepcopy
+import hashlib
+import json
+import os
+from pathlib import Path
+import signal
+import sys
+import threading
+import time
+
+from staging_support import database,TCPGate,worker,start_api_process,stop_worker,headers,save,sample_process,ROOT
+import httpx
+from job_store import JobStore,TERMINAL
+from worker_resources import capacity,marked_processes,terminate_execution
+from optimization.certification import verify_result
+
+SMALL={'stocks':[{'code':'S','length_mm':1000}], 'parts':[{'code':'P','length_mm':400,'quantity':2}], 'objectives':['stock_count']}
+MEDIUM={'stocks':[{'code':'S','length_mm':6000}],'parts':[{'code':'P'+str(i),'length_mm':257+i*43,'quantity':20} for i in range(10)],'objectives':['stock_count','scrap_length']}
+
+
+def source_digest():
+    digest=hashlib.sha256()
+    for file in sorted(ROOT.rglob('*.py')):
+        if not any(p in ('.venv','__pycache__') for p in file.parts):
+            digest.update(str(file.relative_to(ROOT)).encode());digest.update(file.read_bytes())
+    return digest.hexdigest()
+
+
+def run(args):
+    if args.duration<10 or args.interval<2 or not 2<=args.tenants<=4:raise ValueError('unsafe_soak_configuration')
+    cap=capacity()
+    if args.require_hard:
+        import containment
+        os.environ['LINEAROPT_EXECUTION_MODE']='cgroup'
+        containment.root()
+        if os.geteuid()==0 or not containment.probe():raise RuntimeError('safe_delegated_staging_required')
+    if not cap.reliable or cap.available_bytes<3*1024**3:raise RuntimeError('insufficient_safe_soak_capacity')
+    report={'status':'RUNNING','requested_seconds':args.duration,'authentication':'isolated ephemeral RSA, NOT real Clerk',
+        'execution_mode':'cgroup_v2' if args.require_hard else 'supervised Development fallback; NOT hard containment evidence',
+        'source_digest_start':source_digest(),'requests':Counter(),'proof_statuses':Counter(),
+        'iterations':0,'worker_restarts':0,'database_interruptions':0,'authorization_changes':0,
+        'rejected_fencing_writes':0,'duplicate_jobs':0,'orphan_processes':0,'unexpected_requests':0,
+        'peak_worker_rss_bytes':0,'peak_cgroup_usage_bytes':0,'latency_seconds':[]}
+    started=time.monotonic();jobs=[];servers=[];workers=[];gate=TCPGate();deferred={}
+    measurements=threading.Lock()
+    try:
+        with database(args.tenants) as api,httpx.Client(timeout=10) as client,ThreadPoolExecutor(args.tenants) as pool:
+            store=JobStore(api.db)
+            servers=[start_api_process(api,mongo_uri=gate.uri),start_api_process(api,mongo_uri=gate.uri)]
+            workers=[worker(api,gate.uri,args.require_hard),worker(api,gate.uri,args.require_hard)]
+            def request(method,path,uid,org,body=None,key=None,replica=0,allowed=(200,201)):
+                h=headers(uid,org)
+                if key:h['Idempotency-Key']=key
+                tick=time.monotonic()
+                try:r=client.request(method,servers[replica%2][1]+path,headers=h,json=body)
+                except httpx.HTTPError:
+                    with measurements:
+                        report['requests']['transport_error']+=1;report['unexpected_requests']+=1
+                    return None
+                with measurements:
+                    report['latency_seconds'].append(time.monotonic()-tick)
+                    report['requests'][str(r.status_code)]+=1
+                    if r.status_code not in allowed:report['unexpected_requests']+=1
+                return r
+            deadline=started+args.duration
+            while time.monotonic()<deadline:
+                cycle=time.monotonic();n=report['iterations']
+                def submit(i):
+                    org='T'+str(i);key='soak-'+str(n)+'-'+str(i)
+                    body={'problem':deepcopy(MEDIUM if n%15 in (3,7) else SMALL),'solvers':['exact'],'time_limit_s':2}
+                    if i in deferred:key,body=deferred[i]
+                    r=request('POST','/api/jobs',org+'-owner',org,body,key,i,allowed=(201,429))
+                    if r is not None and r.status_code==429:
+                        deferred[i]=(key,body)
+                        with measurements:report['expected_backpressure']=report.get('expected_backpressure',0)+1
+                        return None
+                    if r is None or r.status_code!=201:return None
+                    deferred.pop(i,None)
+                    job=r.json()['id']
+                    again=request('POST','/api/jobs',org+'-owner',org,body,key,i+1,allowed=(201,429))
+                    if again is not None and again.status_code==201 and again.json()['id']!=job:report['duplicate_jobs']+=1
+                    return (org,job)
+                new=[j for j in pool.map(submit,range(args.tenants)) if j];jobs.extend(new)
+                if n%15==3:
+                    for org,jid in new:request('POST','/api/jobs/'+jid+'/cancel',org+'-owner',org)
+                if n%15==7 and new:
+                    org,jid=new[0];until=time.monotonic()+3
+                    claim=None
+                    while time.monotonic()<until:
+                        current=api.db.jobs.find_one({'id':jid})
+                        if current['state'] in ('RUNNING','VERIFYING'):claim=current;break
+                        if current['state'] in TERMINAL:break
+                        time.sleep(.03)
+                    index=next((i for i,p in enumerate(workers) if claim and claim['worker_id'].endswith(str(p.pid))),0)
+                    victim=workers[index];victim.kill();victim.wait(timeout=5)
+                    workers[index]=worker(api,gate.uri,args.require_hard);report['worker_restarts']+=1
+                    if claim:
+                        until=time.monotonic()+8
+                        while time.monotonic()<until:
+                            current=api.db.jobs.find_one({'id':jid})
+                            if current.get('execution_generation',0)>claim['execution_generation'] or current['state'] in TERMINAL:break
+                            time.sleep(.1)
+                        # A dead owner's result is checked only after replacement/expiry.
+                        if current.get('execution_generation',0)>claim['execution_generation'] or current['state'] in TERMINAL:
+                            assert not store.finish(claim,{'status':'UNKNOWN'})
+                            report['rejected_fencing_writes']+=1
+                if n%15==10:
+                    gate.interrupt()
+                    try:
+                        tick=time.monotonic()
+                        try:
+                            r=client.get(servers[0][1]+'/api/health',timeout=8)
+                            report['requests'][str(r.status_code)]+=1
+                            if r.status_code!=503:report['unexpected_requests']+=1
+                        except httpx.HTTPError:report['requests']['expected_database_transport_failure']+=1
+                        report['database_outage_seconds_last']=time.monotonic()-tick
+                    finally:gate.resume()
+                    report['database_interruptions']+=1
+                if n%15==12:
+                    request('PATCH','/api/team/member-T0-planner','T0-owner','T0',{'role':'viewer'})
+                    request('POST','/api/jobs','T0-planner','T0',{'problem':SMALL},allowed=(403,))
+                    request('PATCH','/api/team/member-T0-planner','T0-owner','T0',{'role':'planner'})
+                    report['authorization_changes']+=2
+                if new:
+                    org,jid=new[0]
+                    request('GET','/api/jobs/'+jid,'T1-viewer','T1',allowed=(404,))
+                report['iterations']+=1
+                for p in workers:report['peak_worker_rss_bytes']=max(report['peak_worker_rss_bytes'],sample_process(p.pid))
+                report['peak_cgroup_usage_bytes']=max(report['peak_cgroup_usage_bytes'],capacity().current_bytes)
+                report['elapsed_seconds']=round(time.monotonic()-started,3)
+                save(args.output,report)
+                remaining=min(args.interval-(time.monotonic()-cycle),deadline-time.monotonic())
+                if remaining>0:time.sleep(remaining)  # bounded <= configured short sampling interval
+            until=time.monotonic()+20
+            while api.db.jobs.count_documents({'state':{'$nin':list(TERMINAL)}}) and time.monotonic()<until:time.sleep(.2)
+            assert not api.db.jobs.count_documents({'state':{'$nin':list(TERMINAL)}}),'undrained_jobs'
+            until=time.monotonic()+5
+            while time.monotonic()<until and any(d.get('entries') for d in api.db.worker_resources.find({})):
+                time.sleep(.1)
+            for job in api.db.jobs.find({}):
+                result=job.get('result',{})
+                if args.require_hard and job.get('execution_metrics',{}).get('duration_s') is not None:
+                    assert job['execution_metrics']['hard_memory_enforced'] is True
+                if result.get('certification'):assert verify_result(job['canonical'],result)
+                report['proof_statuses'][job.get('result_status','UNKNOWN')]+=1
+                if job.get('execution_id'):report['orphan_processes']+=len(marked_processes(job['execution_id']))
+            report['job_count']=api.db.jobs.count_documents({})
+            report['job_retries']=sum(max(0,j.get('attempt',0)-1) for j in api.db.jobs.find({}, {'attempt':1}))
+            report['unreleased_admissions']=sum(len(o.get('job_admissions',{})) for o in api.db.organizations.find({}))
+            report['unfinished_process_resources']=sum(len(d.get('entries',{})) for d in api.db.worker_resources.find({}))
+            report['elapsed_seconds']=round(time.monotonic()-started,3)
+            report['throughput_jobs_per_second']=round(report['job_count']/report['elapsed_seconds'],6)
+            latencies=sorted(report.pop('latency_seconds'));report['request_latency']={'count':len(latencies),'p50':latencies[len(latencies)//2] if latencies else None,'p95':latencies[min(len(latencies)-1,int(len(latencies)*.95))] if latencies else None,'max':max(latencies,default=0)}
+            joblat=[d['completion_latency_ms']/1000 for d in api.db.jobs.find({'completion_latency_ms':{'$type':'number'}})]
+            report['job_latency_seconds']={'count':len(joblat),'max':max(joblat,default=0)}
+            report['source_digest_end']=source_digest()
+            assert not report['duplicate_jobs'] and not report['orphan_processes'] and not report['unreleased_admissions'] and not report['unexpected_requests'] and not report['unfinished_process_resources']
+            assert report['source_digest_start']==report['source_digest_end'],'source_changed_during_soak'
+            report['status']='PASS' if args.duration>=3600 else 'SMOKE_PASS'
+    except KeyboardInterrupt:
+        report['status']='ABORTED';report['failure']='operator_interrupted_rehearsal'
+        raise
+    except Exception:
+        report['status']='FAIL';report['failure']='soak_invariant_or_infrastructure_failure'
+        raise
+    finally:
+        gate.resume()
+        for p in workers:stop_worker(p)
+        for p,_ in servers:stop_worker(p)
+        gate.close()
+        report['elapsed_seconds']=round(time.monotonic()-started,3);save(args.output,report)
+        print(json.dumps({k:report.get(k) for k in ('status','elapsed_seconds','iterations','job_count','worker_restarts','database_interruptions','orphan_processes','unexpected_requests')}))
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--duration',type=float,default=3600)
+    p.add_argument('--interval',type=float,default=5)
+    p.add_argument('--tenants',type=int,default=3)
+    p.add_argument('--require-hard',action='store_true')
+    p.add_argument('--output',type=Path,required=True)
+    args=p.parse_args()
+    if args.interval>30:p.error('sampling interval must be <=30 seconds')
+    try:run(args)
+    except Exception:raise SystemExit(1)

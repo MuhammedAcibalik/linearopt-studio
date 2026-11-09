@@ -1,12 +1,14 @@
 """Shared additive MongoDB index contract; safe to import in offline tools."""
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
-VERSION = "linearopt-storage/5"
+VERSION = "linearopt-storage/5.1"
 
 INDEXES = {
-    "users": [IndexModel([("user_id", ASCENDING)], name="user_id", unique=True), IndexModel([("email", ASCENDING)], name="email")],
+    "users": [IndexModel([("user_id", ASCENDING)], name="user_id", unique=True), IndexModel([("email", ASCENDING)], name="email"),
+              IndexModel([('user_id',ASCENDING)],name='organization_recovery',partialFilterExpression={'organization_pending_count':{'$gt':0}})],
     "organizations": [IndexModel([("id", ASCENDING)], name="id", unique=True),
                       IndexModel([("members.user_id", ASCENDING)], name="members_user"),
+                      IndexModel([('created_by',ASCENDING),('kind',ASCENDING)],name='organization_creator'),
                       IndexModel([("id", ASCENDING)], name="project_recovery",
                                  partialFilterExpression={"project_pending_count": {"$gt": 0}})],
     "memberships": [IndexModel([("org_id", ASCENDING), ("user_id", ASCENDING)], name="org_user", unique=True),
@@ -33,6 +35,7 @@ INDEXES = {
                         partialFilterExpression={"idempotency_key": {"$type": "string"}})],
     "job_submissions": [IndexModel([("org_id", ASCENDING), ("id", ASCENDING)], name="org_submission", unique=True)],
     "project_operations": [IndexModel([("org_id", ASCENDING), ("id", ASCENDING)], name="org_project_operation", unique=True)],
+    "organization_operations": [IndexModel([('user_id',ASCENDING),('id',ASCENDING)],name='user_organization_operation',unique=True)],
     "submission_throttles": [IndexModel([("id", ASCENDING)], name="throttle_identity", unique=True),
                              IndexModel([("expires_at", ASCENDING)], name="throttle_expiry", expireAfterSeconds=0)],
     "worker_resources": [IndexModel([("id", ASCENDING)], name="resource_domain", unique=True)],

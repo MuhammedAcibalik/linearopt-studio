@@ -32,10 +32,12 @@ fi
   --network "container:$MONGODB_CONTAINER" \
   --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" --volume "$RUNNER_TEMP:$RUNNER_TEMP:rw" \
   --mount "type=bind,src=$RUNNER_TEMP/mongodb-tools,dst=/run/mongodb-tools,readonly" \
+  --mount "type=bind,src=$RUNNER_TEMP/prometheus-tools,dst=/run/prometheus-tools,readonly" \
   --workdir "$GITHUB_WORKSPACE/backend" \
   --env RUNNER_TEMP --env RUN_PERF_BENCHMARK --env PYTHONDONTWRITEBYTECODE=1 \
   --env AUTHZ_TEST_MONGO_URL=mongodb://127.0.0.1:27018 --env MONGO_URL=mongodb://127.0.0.1:27018 \
   --env RECOVERY_TEST_MONGO_URL=mongodb://127.0.0.1:27019 \
+  --env PROMETHEUS_BIN=/run/prometheus-tools/prometheus --env PROMTOOL_BIN=/run/prometheus-tools/promtool \
   --env DB_NAME=linearopt_ci_unused --env CORS_ORIGINS=http://127.0.0.1:3000 \
   --env CLERK_SECRET_KEY= --env CLERK_PUBLISHABLE_KEY= \
   --env OPENBLAS_NUM_THREADS=1 --env OMP_NUM_THREADS=1 --env MKL_NUM_THREADS=1 --env NUMEXPR_NUM_THREADS=1 \
@@ -52,6 +54,7 @@ fi
       tests/test_optimization.py tests/test_worker_reliability.py tests/test_mathematical_oracle.py \
       tests/test_proof_adversarial.py tests/test_performance_algorithms.py \
       tests/test_operational_integrity.py tests/test_operational_security.py tests/test_disaster_recovery.py \
+      tests/test_organization_entitlements.py tests/test_staging_gates.py \
       -q --tb=short -o cache_dir=/tmp/linearopt-pytest-cache \
       --junitxml="$RUNNER_TEMP/backend-results.xml"
     if [ "${RUN_PERF_BENCHMARK:-0}" = 1 ]; then

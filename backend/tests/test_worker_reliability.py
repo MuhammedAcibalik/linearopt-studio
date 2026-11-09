@@ -38,10 +38,13 @@ def expire(store, claim):
                            [{"$set": {"lease_until": {"$dateSubtract": {"startDate": "$$NOW", "unit": "millisecond", "amount": 1}}}}])
 
 
-def process(api, mode, job, uri=TEST_URI):
+def process(api, mode, job, uri=TEST_URI, execution_env=None):
     env = {"PATH": os.environ.get("PATH", ""), "OPENBLAS_NUM_THREADS": "1", "CLERK_SECRET_KEY": "",
            "CLERK_PUBLISHABLE_KEY": "", "MONGO_URL": uri, "DB_NAME": api.db.name,
            "CORS_ORIGINS": "http://127.0.0.1:3000"}
+    if execution_env:
+        assert set(execution_env)<={'LINEAROPT_EXECUTION_MODE','LINEAROPT_CGROUP_ROOT','LINEAROPT_JOB_MEMORY_MB'}
+        env.update(execution_env)
     return subprocess.Popen([sys.executable, str(Path(__file__).with_name("worker_process_tools.py")),
                              mode, uri, api.db.name, job["org_id"], job["id"]],
                             env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -510,7 +513,8 @@ def test_actual_memory_error_does_not_leak_slot_or_stop_other_jobs(store, api):
             stop_worker(good_worker)
 
 
-def test_two_independent_workers_execute_simultaneously_without_changing_completed_results(store, api):
+@pytest.mark.parametrize('iteration',range(3))
+def test_two_independent_workers_execute_simultaneously_without_changing_completed_results(store, api,iteration):
     first = seed(store, api)
     p1 = process(api, "worker", first)
     p2 = None
@@ -520,18 +524,30 @@ def test_two_independent_workers_execute_simultaneously_without_changing_complet
         stop_worker(p1)
         a = seed(store, api, time_limit_s=20, inject_failures={"test_stage": "RUNNING"})
         b = seed(store, api, time_limit_s=20, inject_failures={"test_stage": "RUNNING"})
-        p1 = process(api, "worker-controlled", a)
-        p2 = process(api, "worker-controlled", b)
+        p1 = process(api, "worker-controlled-barrier", a)
+        p2 = process(api, "worker-controlled-barrier", b)
         assert p1.stdout.readline().strip() == p2.stdout.readline().strip() == "READY"
-        ra = wait_for(store, a["id"], lambda j: bool(j.get("events")))
-        rb = wait_for(store, b["id"], lambda j: bool(j.get("events")))
-        assert ra["worker_id"] != rb["worker_id"]
+        for process_ in (p1,p2):
+            process_.stdin.write('\n');process_.stdin.flush()
+        from worker_resources import marked_processes
+        import time
+        deadline=time.monotonic()+20
+        while time.monotonic()<deadline:
+            current=list(store.jobs.find({'id':{'$in':[a['id'],b['id']]}}))
+            # Past-attempt events do not establish concurrent current ownership.
+            if len(current)==2 and len({j.get('worker_id') for j in current})==2 and all(
+                j['state']=='RUNNING' and any(e.get('execution_id')==j.get('execution_id') for e in j.get('events',[]))
+                and marked_processes(j['execution_id']) for j in current):
+                break
+            time.sleep(.05)
+        else:raise AssertionError('Two independent live execution owners were not observed together')
         assert store.jobs.count_documents({"state": {"$in": ACTIVE}}) == 2
         p1.kill(); p1.wait(timeout=5)
         assert store.jobs.find_one({"id": first["id"]}) == complete
         store.cancel("A", a["id"])
         store.cancel("A", b["id"])
-        wait_for(store, b["id"], lambda j: j["state"] == "CANCELLED")
+        for job in (a,b):wait_for(store, job["id"], lambda j: j["state"] == "CANCELLED")
+        assert store.jobs.find_one({"id":first["id"]})==complete
     finally:
         stop_worker(p1)
         if p2:
@@ -665,7 +681,7 @@ def test_financial_projection_and_tenant_authorization_survive_real_recovery(sto
             stop_worker(new)
 
 
-def start_api_process(api, failpoint=None, mongo_uri=None, startup=False):
+def start_api_process(api, failpoint=None, mongo_uri=None, startup=False, platform_admin=None):
     import socket
     import time
     import httpx
@@ -683,6 +699,9 @@ def start_api_process(api, failpoint=None, mongo_uri=None, startup=False):
     if startup:
         env["LINEAROPT_TEST_STARTUP"] = "true"
         env["WORKER_ENABLED"] = "false"
+    if platform_admin:
+        env['PLATFORM_ADMIN_USER_IDS']=platform_admin
+        env['REQUIRE_ADMIN_MFA']='true'
     p = subprocess.Popen([sys.executable, str(Path(__file__).with_name("worker_process_tools.py")),
                          "api", mongo_uri, api.db.name, "A", "unused"], env=env, pass_fds=(listener.fileno(),),
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

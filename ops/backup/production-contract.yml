@@ -1,0 +1,42 @@
+# Design inputs only: this file provisions nothing and contains no credentials.
+contract: linearopt-production-backup/1
+production_enabled: false
+supported_current_database: MongoDB 8.0.34 standalone
+consistency:
+  standalone: stop all writers, acquire bounded fsyncLock, snapshot all database collections and indexes, confirm unlock
+  replica_set_future: approved replica-set-consistent snapshot plus continuous oplog capture; not the standalone rehearsal tool
+targets:
+  rpo_seconds: 3600
+  rto_seconds: 1800
+  maximum_snapshot_lock_seconds: 120
+retention_targets:
+  hourly_checkpoints: 24
+  daily_checkpoints: 30
+  monthly_checkpoints: 12
+offsite:
+  provider: REQUIRED_OPERATOR_SELECTION
+  region: REQUIRED_SEPARATE_FAILURE_DOMAIN
+  immutable_bucket: REQUIRED_NOT_CONFIGURED
+  replication_verification: REQUIRED_NOT_CONFIGURED
+encryption:
+  data: AES-256-GCM authenticated envelope
+  kms_key_id: REQUIRED_NOT_CONFIGURED
+  plaintext_data_key: memory only; never CLI, ordinary logs, artifacts or persistent storage
+  rotation: provider-managed master-key rotation plus a fresh data key per checkpoint
+  old_key_decrypt: retained until the last dependent checkpoint expires and a restore is verified
+access:
+  backup_role: snapshot/write-only object permissions and GenerateDataKey, no object deletion or restore authority
+  restore_role: separately approved break-glass read and context-bound KMS decrypt
+  runtime_application_role: no backup or KMS administration
+notification:
+  failed_attempt: required authenticated operational counter and external staffed receiver
+  maximum_success_age_seconds: 4500
+  external_receiver: REQUIRED_NOT_CONFIGURED
+verification:
+  authenticated_manifest: topology, server version, schema protocols, timestamp, collections and index digest
+  fresh_restore_namespace: mandatory
+  relational_and_independent_proof_checks: mandatory
+  source_lease_invalidation: mandatory
+  application_startup_and_tenant_checks: mandatory
+  drill_schedule: at least monthly and after schema or key-policy changes
+release_gate: NO_GO until operator infrastructure, restore-scale evidence and alert routing are independently verified

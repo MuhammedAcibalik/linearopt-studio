@@ -1,5 +1,10 @@
 # TASK 005 — executed verification and delivery
 
+Historical TASK 005 evidence below is retained. TASK 005.1 commands, current
+results and remaining gates are recorded separately in
+[TASK_005_1_VERIFICATION.md](TASK_005_1_VERIFICATION.md) and
+[STAGING_RELEASE_GATES.md](STAGING_RELEASE_GATES.md).
+
 Production release is **BLOCKED** by unavailable safe cgroup delegation in the
 managed cloud and missing positive app-level hard-containment staging evidence.
 This report distinguishes implemented controls from measured enforcement.

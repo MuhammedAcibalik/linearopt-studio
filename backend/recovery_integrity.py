@@ -9,6 +9,7 @@ from policy import ROLES, PLANS
 from storage_schema import INDEXES
 from job_store import JobStore, ACTIVE, PROTOCOL, lease_deadline
 from project_store import ProjectStore
+from organization_store import OrganizationStore, valid_account, valid_intent
 
 
 def validate(database):
@@ -17,6 +18,25 @@ def validate(database):
     def defect(kind): issues[kind] = issues.get(kind, 0) + 1
     orgs = {o["id"] for o in database.organizations.find({}, {"id": 1})}
     users = {u["user_id"] for u in database.users.find({}, {"user_id": 1})}
+    accounting_fields=('organization_protocol','organization_revision','organization_ids',
+                       'organization_pending','organization_pending_count')
+    for user in database.users.find({'$or':[{field:{'$exists':True}} for field in accounting_fields]}):
+        if not valid_account(user):
+            defect('organization_entitlement_protocol')
+            continue
+        pending=user.get('organization_pending',{})
+        if user.get('organization_pending_count')!=len(pending):defect('organization_pending_count')
+        for oid in pending:
+            if not database.organization_operations.find_one({'user_id':user['user_id'],'id':oid}):defect('missing_organization_intent')
+        for oid in user.get('organization_ids',[]):
+            if oid not in pending and not database.organizations.find_one({'id':oid,'created_by':user['user_id'],'kind':'organization'}):
+                defect('organization_ownership')
+    for op in database.organization_operations.find({}):
+        if op.get('user_id') not in users or not valid_intent(op):
+            defect('organization_intent_identity')
+        elif op['status']=='committed' and not database.users.find_one({
+                'user_id':op['user_id'],'organization_ids':op['id']}):
+            defect('organization_committed_accounting')
     for org in database.organizations.find({}):
         if org.get('plan') not in PLANS:defect('unknown_plan')
         if org.get('admission_protocol',PROTOCOL)!=PROTOCOL:defect('admission_protocol')
@@ -75,6 +95,11 @@ def recover_restored(uri,name):
         if validate(db):raise RecoveryError("restore_relational_integrity_failed")
         db["_linearopt_recovery"].update_one({"_id":"restore"},{"$set":{"state":"recovering"}})
         for collection, models in INDEXES.items():db[collection].create_indexes(models)
+        organizations=OrganizationStore(db,maintenance=True)
+        for _ in range(10000):
+            if not db.users.count_documents({'organization_pending_count':{'$gt':0}}):break
+            organizations.recover()
+        else:raise RecoveryError('organization_recovery_not_converging')
         # Source leases are never authority in a recovered namespace. No terminal
         # job/input/result or historical membership is rewritten.
         db.jobs.update_many({"state":{"$in":ACTIVE}},[{"$set":{"lease_until":lease_deadline(-1)}}])

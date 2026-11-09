@@ -1,0 +1,7 @@
+{
+  "status": "BLOCKED \u2014 staging infrastructure required",
+  "gate": "actual application cgroup v2",
+  "scenarios": [],
+  "solver_launched": false,
+  "reason": "cgroup_delegation_missing"
+}

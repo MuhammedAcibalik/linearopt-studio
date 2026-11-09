@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
+from typing import Optional
 from pydantic import BaseModel, Field
 
 from core import PLANS, ROLES, Principal, audit, create_org, current_user, db, get_principal, require
@@ -22,11 +23,9 @@ async def me(u: dict = Depends(current_user)):
 
 
 @router.post("/orgs", status_code=201)
-async def create_organization(body: OrgIn, u: dict = Depends(current_user)):
-    owned = await db.organizations.count_documents({"created_by": u["user_id"], "kind": "organization"})
-    if owned >= 10:
-        raise HTTPException(status_code=409, detail="Organization limit reached")
-    org = await create_org(body.name.strip(), "organization", u)
+async def create_organization(body: OrgIn, u: dict = Depends(current_user),
+                              idempotency_key: Optional[str] = Header(default=None, min_length=1, max_length=100)):
+    org = await create_org(body.name, "organization", u, idempotency_key)
     return presentation.organization(org)
 
 

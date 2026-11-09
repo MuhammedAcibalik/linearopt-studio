@@ -189,6 +189,8 @@ async def startup():
     await ensure_worker_storage()
     from project_store import ProjectStore
     await asyncio.to_thread(ProjectStore(db.delegate).recover)
+    from organization_store import OrganizationStore
+    await asyncio.to_thread(OrganizationStore(db.delegate).recover)
     app.state.storage_ready = True
     from clerk_auth import probe_instance
     app.state.identity_ready = await asyncio.to_thread(probe_instance)
@@ -199,12 +201,14 @@ async def startup():
     app.state.worker_task = asyncio.create_task(worker_loop()) if enabled else None
     app.state.history_task = asyncio.create_task(recovery_loop(db))
     app.state.project_task = asyncio.create_task(project_recovery_loop(db))
+    from organization_store import recovery_loop as organization_recovery_loop
+    app.state.organization_task = asyncio.create_task(organization_recovery_loop(db))
 
 
 @app.on_event("shutdown")
 async def shutdown():
     for t in (getattr(app.state, "worker_task", None), getattr(app.state, "history_task", None),
-              getattr(app.state, "project_task", None)):
+              getattr(app.state, "project_task", None), getattr(app.state, "organization_task", None)):
         if t is None:
             continue
         t.cancel()

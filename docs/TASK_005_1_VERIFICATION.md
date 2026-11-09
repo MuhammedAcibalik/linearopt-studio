@@ -1,0 +1,217 @@
+# TASK 005.1 — operational remediation and release gates
+
+Baseline `ddfcdfbfd0d308dc7e41e1dea62b35e6a1f386d4`; branch
+`dev/phase-1-1-hardening`. No production deployment, production account, customer
+database, main-branch mutation or mathematical-engine change is authorized or made.
+
+## Decision
+
+**NO-GO for production.** The local correctness and Development rehearsals below
+do not establish delegated kernel containment, an authorized hosted Clerk gate,
+hard-runtime endurance, staffed alert routing or production backup/KMS readiness.
+
+## Confirmed defects and changes
+
+1. `POST /api/orgs` counted existing organizations and inserted separately. Two
+   API replicas could exceed ten creator-owned organizations, and retries had no
+   durable identity. `organization_store.py` introduces protocol 1: an indexed
+   immutable user/request receipt, journaled primary/majority user-document CAS,
+   accepted-ID set and bounded pending outbox. Materialization never guesses that
+   a failed acknowledgement means a write did not happen. Terminal receipt precedes
+   exact outbox cleanup. Reading the user snapshot before the terminal receipt and
+   incrementing its revision on admission/cleanup prevents stale re-admission.
+   Recovery completes accepted intents after API death. Malformed accounting or
+   intent is a repair condition, not free quota. Old organizations, personal
+   workspaces, ownership and historical memberships remain intact, including legacy
+   accounts already above ten. New organizations keep the existing professional
+   plan and authenticated owner; caller-supplied plan/members remain ineffective.
+2. The protected exporter used `type(value) is int`. Actual MongoDB BSON `Int64`
+   queue-age values were excluded and reported as zero. A real Prometheus rehearsal
+   detected the defect. The exporter now accepts integer subclasses while rejecting
+   booleans; the same correction covers large persisted counters and histogram
+   counts. Regression tests use actual BSON values, including counters above 2^33.
+3. The Docker memory primitive did not verify the actual application gate.
+   `staging_containment.py`, `staging_worker.py` and `staging_fault_child.py` provide
+   a non-root actual Worker/Execution cgroup gate, attachment-before-release
+   observation, descendant membership sampling, kernel OOM/timeout/cancel/crash and
+   old-generation rejection scenarios. They are separate staging executables;
+   application requests cannot select their fault child. The current runtime
+   cannot execute their positive path and is explicitly blocked.
+4. Collector/alert checks, real-login journeys and the multi-tenant soak lacked
+   standalone operational commands. New staging scripts use actual APIs, Worker,
+   native optimization and isolated MongoDB. Their reports distinguish real Clerk
+   login from ephemeral signed test sessions and supervised Development operation
+   from kernel containment. Database interruptions affect only an owned TCP fault
+   proxy, never the shared server. E2E identities are automatically deleted,
+   including uncertain account-creation outcomes. Cleanup failure fails the gate.
+5. Production backup prerequisites were not an executable readiness contract.
+   The existing synthetic AES-256-GCM implementation is preserved. A separate
+   topology-specific design specifies standalone snapshot quiescence, future
+   replica-set requirements, offsite immutability, KMS/key rotation, separated
+   operator permissions, failed/overdue notifications and RPO/RTO targets. It
+   provisions nothing and keeps every missing external dependency as a blocker.
+
+## Reproducible local commands
+
+Python 3.11.17; locked backend/frontend dependencies; MongoDB 8.0.34 standalone
+test instances on loopback 27018 and dedicated recovery 27019; Database Tools
+100.20.0. Every native test sets `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1`. Evidence paths below are outside source.
+Prometheus/promtool 3.16.0 are extracted from immutable image
+`prom/prometheus@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06`.
+
+From `backend`, with the test MongoDB URI and Prometheus/tool paths configured:
+
+```bash
+.venv/bin/python -m pytest tests/test_authorization.py tests/test_data_integrity.py tests/test_optimization.py tests/test_worker_reliability.py tests/test_mathematical_oracle.py tests/test_proof_adversarial.py tests/test_performance_algorithms.py tests/test_operational_integrity.py tests/test_operational_security.py tests/test_disaster_recovery.py tests/test_organization_entitlements.py tests/test_staging_gates.py -q --tb=short --junitxml=/private/backend-final.xml
+```
+
+The twelve maintained isolated modules above are the mandatory full regression
+catalog. The three legacy `/app/...` deployment scripts (`test_api_e2e.py`,
+`test_fixes_iter2.py`, `test_failure_injection_e2e.py`) require an old external
+application fixture; they are not relabeled as executed. Actual real-login browser
+coverage is the separate existing 17+4 journey gate below.
+
+```bash
+backend/.venv/bin/python -m pytest backend/tests/test_organization_entitlements.py -q --tb=short --junitxml=/private/organizations-final.xml
+backend/.venv/bin/python -m pytest backend/tests/test_staging_gates.py -q --tb=short --junitxml=/private/staging-gates-full.xml
+backend/.venv/bin/python -m pytest backend/tests/test_disaster_recovery.py -q --tb=short --junitxml=/private/recovery-new.xml
+PROMETHEUS_BIN=/private/tools/prometheus backend/.venv/bin/python backend/scripts/staging_observability.py --output /private/observability.json
+/private/tools/promtool check rules ops/observability/alerts.yml
+/private/tools/promtool test rules ops/observability/alerts.test.yml
+backend/.venv/bin/python backend/scripts/staging_e2e.py --output /private/staging-authenticated.json
+backend/.venv/bin/python backend/scripts/staging_containment.py --output /private/application-containment.json
+```
+
+From `frontend`:
+
+```bash
+yarn test --watchAll=false --runInBand --json --outputFile=/private/frontend-tests.json
+yarn build
+```
+
+Executed focused results at the first checkpoint: **27 organization tests passed**, including four cases
+with 25 independently reset real-Mongo races each across two real API processes
+and six simultaneous clients (**100 total iterations**). Cases cover distinct
+requests at the ceiling, identical-key replay, conflicting-body identity and two
+users. Twelve deterministic write-failure/unknown-ACK points cover initialize,
+prepare, reserve, organization write, receipt and cleanup before/after commit.
+Three additional API-process crash/restart points cover prepared, reserved and
+materialized stages. Negative cases cover missing session, changed request,
+normalized whitespace, legacy over-limit preservation, stale admission, malformed
+accounting and damaged accepted intents retaining their reservation. Historical
+membership rows are checked unchanged after every race iteration.
+
+**6 staging-gate tests passed**, including both fail-closed cgroup preflights,
+actual BSON exporter protection, privacy, a real collector/fault pipeline and a
+75-second actual topology smoke run. **10 recovery tests passed**, including an
+encrypted restore that recovers an accepted organization intent. Frontend unit
+tests: **5 passed**, no failures/skips. Production frontend build: **PASS**.
+Full-suite final counts are recorded after actual execution, below.
+
+## Actual operational evidence and limitations
+
+The protected real Prometheus collector passed **7/7** scenarios: real MFA/admin
+scrape and unauthorized denial; server-time queue age and an actual firing alert;
+native proof distribution/job latency; actual stale-generation publication
+rejection; execution-process crash; owned DB-transport outage and scrape recovery;
+and exported-data privacy. `promtool` validated **14 rules** and their positive
+and negative series. OOM rule evaluation uses synthetic series. **Application
+kernel OOM is not established**. External alert delivery is **NOT CONFIGURED**.
+The first collector attempt found the BSON integer defect; a subsequent harness
+correction refreshed the real worker heartbeat while waiting for the rule's
+one-minute duration. Only the completed seven-scenario run is reported as PASS.
+
+The reproducible real Clerk Development command executed all existing **17+4**
+browser scenarios against the actual React production bundle, FastAPI, Worker,
+MongoDB, native solvers and independent result checker. Chromium sandbox and TLS
+validation stayed enabled; no mocked login, stored session, screenshot or auth
+trace was used. Four task-owned Development identities were created and deleted.
+The restored application used the same real Clerk sessions and retained role,
+financial, tenant and proof protections. Sanitized evidence is in
+`profiles/task0051-clerk-e2e.json`. This is local authenticated execution, **not
+hosted authenticated execution**.
+
+The E2E synthetic recovery measured 16 collections / 53 documents: encrypted
+backup **0.6535 s**, authenticated restore **2.7150 s**, followed by successful
+relational/index/intent recovery and four restored real-login journeys. These
+small-fixture measurements do not establish production RPO/RTO. The separate
+recovery regression suite also exercises accepted quota recovery.
+
+Actual containment command: exit **2**, **BLOCKED — staging infrastructure
+required**, reason `cgroup_delegation_missing`, zero scenarios and no solver
+launched. Root/non-cgroup filesystems also fail before workload creation. Safe
+prerequisites are specified in `STAGING_RELEASE_GATES.md`: non-root owned cgroup-v2
+delegation, enabled memory/cpu/pids controllers, finite visible ancestors, adequate
+capacity and API/worker separation. No privileged container, host-wide permission
+change or fabricated successful domain is used. The positive cgroup scenarios
+remain **NOT EXECUTED** until that infrastructure is supplied.
+
+GitHub environment lookup for `linearopt-staging-validation` returned **404**.
+Authorization/availability could not be established. No environment, self-hosted
+runner or GitHub secret was created, and no Codex credential was copied into
+GitHub. The hosted real-authenticated staging gate is **NOT EXECUTED**.
+
+## CI policy
+
+Existing mandatory backend/frontend jobs retain read-only repository permissions,
+immutable action/runtime/image pins, exact checked-out commit verification,
+kernel compatibility guard, isolated MongoDB databases and unchanged solver tests.
+The backend now also extracts pinned Prometheus tools, evaluates alert rules,
+executes both new test modules and asserts their JUnit presence/counts plus at
+least 100 actual race iterations. It mounts the committed source read-only and
+prints real per-suite counts rather than substituting local results.
+
+Manual `staging=true` additionally requires the protected Development-only
+environment, a separately provisioned `linearopt-staging` non-root runner and
+delegated root. It runs actual containment, Clerk journeys/cleanup, real collector
+and a full hour with `--require-hard`. Only explicitly named sanitized JSON reports
+are artifact candidates; no credentials, manifests, browser profiles or database
+archives are uploaded. This job is not a production deployment.
+
+## Outstanding release blockers
+
+- Actual delegated application containment and kernel OOM/cleanup evidence.
+- A full one-hour soak under that hard-runtime topology; supervised Development
+  endurance is separate evidence.
+- Authorized hosted real Clerk environment/runner/Development credentials and a
+  successful real authenticated staging dispatch.
+- Staffed external alert routing with tested delivery/acknowledgement.
+- Provisioned consistent production snapshots, offsite immutable ciphertext,
+  KMS/rotation/operator boundaries and a production-scale restore drill. Contract
+  targets RPO ≤1 hour / RTO ≤30 minutes are assumptions, not achieved service levels.
+
+See `STAGING_RELEASE_GATES.md`, `BACKUP_OPERATIONAL_CONTRACT.md` and
+`ops/backup/production-contract.yml` for safe prerequisites and migration/rollback.
+
+## Final execution record
+
+The first full twelve-module run actually returned **10,653 passed / 5,942 skipped /
+1 failed**, 484.94 seconds. The failure was the existing two-worker simultaneity
+assertion: it read historical events from two separate snapshots and observed the
+same worker ID. The test fixture now gates both real worker starts and requires
+two distinct live owners with events matching their current execution IDs in the
+same observation. Both cancellations and unchanged prior terminal results are
+checked. The strengthened scenario passed once, then **3/3** fresh repetitions
+passed. No production Worker, lease duration or solver was altered to make it pass.
+The final complete rerun, matched benchmark, hour endurance and hosted results
+are appended only after they actually finish.
+
+The next focused checkpoint passed **32/32**: all **28** organization tests
+(including 100 repeated real API/Mongo races), **3** independent live-worker
+concurrency repetitions, and the identity-cleanup failure unit test. The missing
+accounting-revision regression confirms accepted capacity cannot be reinitialized
+as legacy state. Full accounts reject new unaccepted identities without creating
+unbounded denied receipts.
+
+One intermediate real-login repeat failed without a retained scenario diagnostic;
+all four accounts and owned databases were cleaned. A subsequent attempt exited
+before the old port preflight produced a report. The command now retains only
+allowlisted scenario/status diagnostics (including browser deadlines), reports
+occupied ports explicitly and accepts real TIME_WAIT without displacing a live
+listener. An actual socket regression verifies both behaviors. Another full
+real-login run passed **21/21** with verified account/database cleanup. The precise
+root cause of the intermediate browser failure was not retained and remains
+unconfirmed; it is not silently reclassified as a pass. Browser cleanup now uses
+private sessions and the existing identity-safe execution reaper, including
+detached descendants.

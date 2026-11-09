@@ -1,0 +1,37 @@
+{
+  "status": "PASS",
+  "collector": "real Prometheus",
+  "external_alert_routing": "NOT CONFIGURED",
+  "application_kernel_oom": "BLOCKED \u2014 staging infrastructure required",
+  "scenarios": [
+    {
+      "name": "real collector scrapes MFA-protected API",
+      "status": "PASS"
+    },
+    {
+      "name": "server-time queue age and actual firing alert",
+      "status": "PASS"
+    },
+    {
+      "name": "real native proof distribution and job latency histograms",
+      "status": "PASS"
+    },
+    {
+      "name": "real stale-generation publication rejected and exported",
+      "status": "PASS"
+    },
+    {
+      "name": "actual execution process crash exported",
+      "status": "PASS"
+    },
+    {
+      "name": "database transport outage detected and scrape recovered",
+      "status": "PASS"
+    },
+    {
+      "name": "exported telemetry contains no fixture identity price geometry or credential",
+      "status": "PASS"
+    }
+  ],
+  "phase": "real_database_outage"
+}

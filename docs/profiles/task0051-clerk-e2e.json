@@ -1,0 +1,177 @@
+{
+  "status": "PASS",
+  "hosted": false,
+  "authentication": "real Clerk Development",
+  "production_deployment": false,
+  "external_alert_routing": "NOT CONFIGURED",
+  "accounts_created": 4,
+  "accounts_deleted": 4,
+  "phase": "completed",
+  "readiness": {
+    "status": "ready",
+    "database": "ready",
+    "identity": "ready",
+    "storage": "ready",
+    "production_ready": false,
+    "release_blockers": [
+      "hard_job_isolation_unavailable"
+    ]
+  },
+  "journeys": {
+    "status": "PASS",
+    "browser": "Chromium",
+    "sandbox": true,
+    "authentication": "real Clerk Development password + email verification",
+    "scenarios": [
+      {
+        "name": "owner password login and Development email verification",
+        "status": "PASS",
+        "duration_ms": 8758
+      },
+      {
+        "name": "organization creation in React",
+        "status": "PASS",
+        "duration_ms": 401
+      },
+      {
+        "name": "organization invitations through React",
+        "status": "PASS",
+        "duration_ms": 663
+      },
+      {
+        "name": "planner real login and verified invitation acceptance",
+        "status": "PASS",
+        "duration_ms": 7507
+      },
+      {
+        "name": "inventory_manager real login and verified invitation acceptance",
+        "status": "PASS",
+        "duration_ms": 7559
+      },
+      {
+        "name": "viewer real login and verified invitation acceptance",
+        "status": "PASS",
+        "duration_ms": 7136
+      },
+      {
+        "name": "project create edit duplicate and stale-version rejection",
+        "status": "PASS",
+        "duration_ms": 1844
+      },
+      {
+        "name": "material creation and real inventory price preservation",
+        "status": "PASS",
+        "duration_ms": 1334
+      },
+      {
+        "name": "real optimization and independently certified GLOBAL_OPTIMAL presentation",
+        "status": "PASS",
+        "duration_ms": 4489
+      },
+      {
+        "name": "actual CSV download and formula safety",
+        "status": "PASS",
+        "duration_ms": 131
+      },
+      {
+        "name": "FEASIBLE_NOT_PROVEN stays distinct from global proof",
+        "status": "PASS",
+        "duration_ms": 4240
+      },
+      {
+        "name": "invalid native result rejected while verified fallback remains feasible",
+        "status": "PASS",
+        "duration_ms": 3602
+      },
+      {
+        "name": "reload during optimization progress cancellation and history",
+        "status": "PASS",
+        "duration_ms": 4564
+      },
+      {
+        "name": "nonfinancial job JSON CSV UI and foreign-tenant denial",
+        "status": "PASS",
+        "duration_ms": 2299
+      },
+      {
+        "name": "existing authenticated session loses revoked role and clears editor",
+        "status": "PASS",
+        "duration_ms": 797
+      },
+      {
+        "name": "real JWT expiry missing and invalid sessions return 401",
+        "status": "PASS",
+        "duration_ms": 62800
+      },
+      {
+        "name": "logout removes access and protected reload redirects to login",
+        "status": "PASS",
+        "duration_ms": 2121
+      }
+    ],
+    "login_phase": "workspace_ready",
+    "journey_step": "viewer_denial"
+  },
+  "backup": {
+    "status": "encrypted",
+    "collections": 16,
+    "documents": 53,
+    "bytes": 76899,
+    "duration_s": 0.6535,
+    "consistency": "dedicated-standalone-fsyncLock",
+    "algorithm": "AES-256-GCM"
+  },
+  "restore": {
+    "status": "restored",
+    "collections": 16,
+    "documents": 53,
+    "duration_s": 2.715,
+    "authenticated_before_writes": true
+  },
+  "recovery": {
+    "status": "ready",
+    "jobs_recovered": {
+      "recovered": 0,
+      "retry_exhausted": 0,
+      "cancelled": 0
+    },
+    "material_outboxes_recovered": 0,
+    "relational_integrity": "verified",
+    "indexes": "verified",
+    "source_leases": "invalidated",
+    "resource_domain": "new_restore_generation"
+  },
+  "restored_journeys": {
+    "status": "PASS",
+    "browser": "Chromium",
+    "sandbox": true,
+    "authentication": "real Clerk Development password + email verification",
+    "scenarios": [
+      {
+        "name": "owner password login and Development email verification",
+        "status": "PASS",
+        "duration_ms": 14338
+      },
+      {
+        "name": "restored application real login project and certified job history",
+        "status": "PASS",
+        "duration_ms": 3844
+      },
+      {
+        "name": "restored nonfinancial permissions and CSV access use real Clerk session",
+        "status": "PASS",
+        "duration_ms": 11597
+      },
+      {
+        "name": "restored role revocation and foreign tenant isolation persist",
+        "status": "PASS",
+        "duration_ms": 8760
+      }
+    ],
+    "login_phase": "workspace_ready"
+  },
+  "cleanup": {
+    "synthetic_identities": true,
+    "owned_processes_and_databases": true
+  }
+}

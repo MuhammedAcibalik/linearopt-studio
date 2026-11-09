@@ -8,7 +8,7 @@ import time
 
 EVENTS = frozenset({"auth_missing", "auth_invalid", "identity_provider_unavailable", "quota_conflict", "rate_limited",
     "worker_crash", "worker_recovered", "lease_lost", "fence_rejected", "memory_pressure", "oom", "execution_timeout",
-    "audit_failure", "retention_failure", "project_recovery_failure", "material_recovery_failure", "database_failure"})
+    "audit_failure", "retention_failure", "project_recovery_failure", "material_recovery_failure", "database_failure", "organization_recovery_failure"})
 HTTP_BUCKETS = (.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 30, float("inf"))
 JOB_BUCKETS = (1, 2, 5, 10, 30, 60, 120, 300, 900, 3600, 7200, float("inf"))
 STATUSES = frozenset({"GLOBAL_OPTIMAL", "FEASIBLE_NOT_PROVEN", "PROVEN_INFEASIBLE", "UNKNOWN", "FAILED", "CANCELLED"})
@@ -18,7 +18,7 @@ _job_latencies, _queue = Counter(), Counter()
 _sums = Counter()
 _routes = frozenset()
 LOG_EVENTS = frozenset({'http_failure','database_unavailable','internal_failure','execution_supervision_error',
-    'worker_database_unavailable','worker_tick_failed','project_recovery_pending','material_history_recovery_pending'})
+    'worker_database_unavailable','worker_tick_failed','project_recovery_pending','material_history_recovery_pending','organization_recovery_pending'})
 
 
 def register_routes(routes):
@@ -136,14 +136,14 @@ def worker_prometheus(records):
     for record in records:
         for kind,allow in (('events',EVENTS),('completions',STATUSES)):
             for key,value in record.get(kind,{}).items():
-                if key in allow and type(value) is int and value>=0:totals[kind][key]+=value
+                if key in allow and isinstance(value,int) and not isinstance(value,bool) and value>=0:totals[kind][key]+=value
         for kind in hist:
             for row in record.get(kind+'_histogram',[]):
                 bucket=row.get('le_seconds');value=row.get('count')
-                if bucket in allowed_buckets and type(value) is int and value>=0:hist[kind][bucket]+=value
+                if bucket in allowed_buckets and isinstance(value,int) and not isinstance(value,bool) and value>=0:hist[kind][bucket]+=value
         for row in record.get('sums',[]):
             value=row.get('value');kind=row.get('kind')
-            if kind in hist and isinstance(value,(float,int)) and math.isfinite(value) and value>=0:sums[kind]+=value
+            if kind in hist and isinstance(value,(float,int)) and not isinstance(value,bool) and math.isfinite(value) and value>=0:sums[kind]+=value
     for kind in hist:
         totals[kind+'_histogram']=[{'le_seconds':b,'count':n} for b,n in hist[kind].items()]
         totals['sums'].append({'kind':kind,'route':'all','value':sums[kind]})

@@ -1,5 +1,9 @@
 # TASK 005 — operational integrity and release evidence
 
+For subsequent organization-quota remediation and explicit operational blockers,
+see [TASK_005_1_VERIFICATION.md](TASK_005_1_VERIFICATION.md). This document retains
+the original TASK 005 findings and does not grant production approval.
+
 Baseline: `207e3ef85324981cf96431fffe3893f762817668`; development branch only.
 No production deployment, customer data, payment configuration or solver changes.
 

@@ -1,0 +1,77 @@
+groups:
+  - name: linearopt_operational
+    interval: 15s
+    rules:
+      - alert: LinearOptExporterUnavailable
+        expr: absent(up{job="linearopt"}) or sum(up{job="linearopt"}) == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Protected API metrics scrape unavailable
+      - alert: LinearOptQueueOld
+        expr: max(linearopt_oldest_queued_age_seconds) > 120
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Queue age exceeds the operational target
+      - alert: LinearOptWorkersUnavailable
+        expr: max(linearopt_workers_live) < 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: No fresh worker heartbeat
+      - alert: LinearOptDatabaseFailures
+        expr: sum(increase({__name__=~"linearopt(_worker)?_events_total",event="database_failure"}[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Database operations failed
+      - alert: LinearOptOOM
+        expr: sum(increase(linearopt_worker_events_total{event="oom"}[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Kernel OOM observed by an application worker
+      - alert: LinearOptWorkerCrashes
+        expr: sum(increase(linearopt_worker_events_total{event="worker_crash"}[5m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Execution process crashed
+      - alert: LinearOptRejectedFencing
+        expr: sum(increase(linearopt_worker_events_total{event="fence_rejected"}[5m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Stale execution publication was rejected
+      - alert: LinearOptAuditOrRetentionFailure
+        expr: sum(increase({__name__=~"linearopt(_worker)?_events_total",event=~"audit_failure|retention_failure|organization_recovery_failure"}[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Durable audit retention or organization recovery needs attention
+      - record: linearopt:request_p95_seconds:15m
+        expr: histogram_quantile(0.95, sum by (le) (rate(linearopt_request_duration_seconds_bucket[15m])))
+      - record: linearopt:job_p95_seconds:15m
+        expr: histogram_quantile(0.95, sum by (le) (rate(linearopt_worker_job_duration_seconds_bucket[15m])))
+      - record: linearopt:queue_p95_seconds:15m
+        expr: histogram_quantile(0.95, sum by (le) (rate(linearopt_worker_queue_duration_seconds_bucket[15m])))
+      - record: linearopt:independent_global_ratio:30m
+        expr: sum(rate(linearopt_worker_completions_total{status="GLOBAL_OPTIMAL"}[30m])) / sum(rate(linearopt_worker_completions_total[30m]))
+      - alert: LinearOptRequestLatency
+        expr: linearopt:request_p95_seconds:15m > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: API p95 request latency exceeds one second
+      - alert: LinearOptJobLatency
+        expr: linearopt:job_p95_seconds:15m > 3600
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Job p95 latency exceeds the budget envelope
