@@ -1,0 +1,56 @@
+{
+  "implementation_commit": "062daebe062d7b99aed529b8fc1a2a6bb9935042",
+  "run_id": 42689248626,
+  "url": "https://github.com/MuhammedAcibalik/linearopt-studio/actions/runs/42689248626",
+  "conclusion": "success",
+  "backend": {
+    "status": "success",
+    "passed": 10661,
+    "skipped": 5942,
+    "failed": 0,
+    "errors": 0,
+    "race_iterations": 100
+  },
+  "frontend": {
+    "status": "success",
+    "passed": 5,
+    "failed": 0,
+    "skipped": 0,
+    "production_build": "PASS"
+  },
+  "counts_source": "Actual GitHub check-run annotations emitted after committed JUnit parsing",
+  "kernel_primitive": {
+    "boundary": "Docker cgroup v2; app delegation remains separately unverified",
+    "hard_limit_bytes": 134217728,
+    "kernel": "6.8.0-1070-azure",
+    "kernel_oom_kills": 1,
+    "peak_bytes": 134217728,
+    "privileged": false,
+    "remaining_descendants": 0,
+    "status": "PASS",
+    "unrelated_container_healthy": true
+  },
+  "artifacts": [
+    {
+      "digest": "sha256:7c4e7fc65bd7f889ef7750a735cb35de2792e9a51cdbd61a9c73376c8caf04a1",
+      "expired": false,
+      "id": 13707551087,
+      "name": "synthetic-backend-results",
+      "size_in_bytes": 463023
+    },
+    {
+      "digest": "sha256:31c62ec96519384da97ebef0d0add2cb59e23d125b0b19c3a9db76237cd63061",
+      "expired": false,
+      "id": 13706865339,
+      "name": "frontend-proof-results",
+      "size_in_bytes": 710
+    }
+  ],
+  "raw_hosted_junit_downloaded": false,
+  "artifact_verification": "GitHub API metadata; JUnit preserved by workflow",
+  "application_containment": "BLOCKED \u2014 staging infrastructure required",
+  "hosted_authenticated_staging": "NOT EXECUTED",
+  "corrected_full_workload_hour": "NOT EXECUTED",
+  "recorded_frozen_hour": "FAIL",
+  "production_recommendation": "NO-GO"
+}

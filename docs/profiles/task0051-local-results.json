@@ -1,0 +1,101 @@
+{
+  "source_commit": "062daebe062d7b99aed529b8fc1a2a6bb9935042",
+  "backend": {
+    "passed": 10661,
+    "skipped": 5942,
+    "failed": 0,
+    "errors": 0
+  },
+  "suites": {
+    "tests.test_authorization": {
+      "passed": 384
+    },
+    "tests.test_data_integrity": {
+      "passed": 64
+    },
+    "tests.test_disaster_recovery": {
+      "passed": 10
+    },
+    "tests.test_mathematical_oracle": {
+      "passed": 9426,
+      "skipped": 5934
+    },
+    "tests.test_operational_integrity": {
+      "passed": 44
+    },
+    "tests.test_operational_security": {
+      "passed": 17
+    },
+    "tests.test_optimization": {
+      "passed": 77,
+      "skipped": 8
+    },
+    "tests.test_organization_entitlements": {
+      "passed": 28
+    },
+    "tests.test_performance_algorithms": {
+      "passed": 413
+    },
+    "tests.test_proof_adversarial": {
+      "passed": 77
+    },
+    "tests.test_staging_gates": {
+      "passed": 10
+    },
+    "tests.test_worker_reliability": {
+      "passed": 111
+    }
+  },
+  "race_iterations": 100,
+  "junit_sha256": "3fbe0b1e26de211bc114850259aee808c1246e510617a1ecca0e39cb2e608aed",
+  "duration_seconds": 436.45,
+  "frontend": {
+    "passed": 5,
+    "failed": 0,
+    "skipped": 0,
+    "production_build": "PASS"
+  },
+  "oracle": {
+    "instances": 3072,
+    "objective_sequences": 1956,
+    "feasible_instances": 1540,
+    "infeasible_instances": 1532,
+    "adapter_outcomes": {
+      "exact:optimal": 651,
+      "ortools:optimal": 504,
+      "highs:optimal": 1540,
+      "cg:incompatible": 2200,
+      "cg:feasible": 422,
+      "exact:infeasible": 719,
+      "ortools:incompatible": 2032,
+      "highs:infeasible": 1532,
+      "cg:unknown": 450,
+      "exact:incompatible": 1702,
+      "ortools:infeasible": 536
+    },
+    "isolated_adapter_resources": {
+      "exact": {
+        "peak_rss_bytes": 136601600,
+        "cpu_s": 1.50406
+      },
+      "ortools": {
+        "peak_rss_bytes": 136601600,
+        "cpu_s": 3.797224
+      },
+      "highs": {
+        "peak_rss_bytes": 136601600,
+        "cpu_s": 14.20655
+      },
+      "cg": {
+        "peak_rss_bytes": 136601600,
+        "cpu_s": 3.809692
+      }
+    }
+  },
+  "real_clerk_profile": "task0051-clerk-e2e.json",
+  "failed_hour_profile": "task0051-soak-hour.json",
+  "corrected_full_hour": "NOT EXECUTED",
+  "hard_containment": "BLOCKED \u2014 staging infrastructure required",
+  "hosted_authenticated_gate": "NOT EXECUTED",
+  "optimization_source_comparison": "unchanged against ddfcdfbfd0d308dc7e41e1dea62b35e6a1f386d4"
+}

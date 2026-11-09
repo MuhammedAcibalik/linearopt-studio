@@ -10,6 +10,65 @@ database, main-branch mutation or mathematical-engine change is authorized or ma
 do not establish delegated kernel containment, an authorized hosted Clerk gate,
 hard-runtime endurance, staffed alert routing or production backup/KMS readiness.
 
+## Final local verification
+
+Verified implementation commit: `062daebe062d7b99aed529b8fc1a2a6bb9935042`.
+The final full twelve-module local run actually returned **10,661 passed /
+5,942 skipped / 0 failed / 0 errors**, **436.45 seconds**. JUnit confirms **100**
+real organization race iterations. `profiles/task0051-local-results.json` preserves
+module counts, oracle coverage and the original JUnit SHA-256. The skips remain
+5,934 explicit oracle/adapter incompatibilities and eight optional solver cases;
+no new skip or nonblocking correctness gate is introduced.
+
+| Maintained module | PASS | SKIP |
+|---|---:|---:|
+| Authorization | 384 | 0 |
+| Data integrity | 64 | 0 |
+| Optimization | 77 | 8 |
+| Worker reliability | 111 | 0 |
+| Mathematical oracle | 9426 | 5934 |
+| Adversarial proofs | 77 | 0 |
+| Performance algorithms | 413 | 0 |
+| Operational integrity | 44 | 0 |
+| Operational security | 17 | 0 |
+| Disaster recovery | 10 | 0 |
+| Organization entitlements | 28 | 0 |
+| Staging gates, including actual collector under two CPUs | 10 | 0 |
+
+Frontend: **5 passed**, production build **PASS**. Live Clerk: **21/21 passed**,
+4/4 test identities deleted, owned databases/processes cleaned and zero remaining
+browser descendants. Matched benchmark: **12/12 completed**, no retries/orphans,
+FEASIBLE_NOT_PROVEN on both industrial cases. The frozen interim long run remains
+**FAIL**, and the corrected full workload hour and hard-runtime hour remain
+**NOT EXECUTED**. Production recommendation stays **NO-GO**.
+
+## Verified hosted source run
+
+[GitHub Actions run 42689248626](https://github.com/MuhammedAcibalik/linearopt-studio/actions/runs/42689248626),
+source commit `062daebe062d7b99aed529b8fc1a2a6bb9935042`: **SUCCESS**.
+Backend: **10,661 passed / 5,942 skipped / 0 failed / 0 errors**; frontend: **5
+passed**, actual production build **SUCCESS**. The GitHub API annotations confirm
+100 organization race iterations, all 28 organization and all 10 staging tests,
+and 3,072 independent oracle instances / 1,956 objective sequences. These are
+actual hosted observations, not local results substituted for hosted execution.
+
+Immutable source checkout and read-only mounts remained enforced. Runner kernel
+was **6.8.0-1070-azure**. The separate 128-MiB Docker primitive passed with one
+kernel OOM and no live descendants; it still does not satisfy the blocked actual
+application-delegation gate.
+
+GitHub preserved `synthetic-backend-results` (artifact **13707551087**,
+463,023 bytes) and `frontend-proof-results` (artifact **13706865339**, 710 bytes),
+both unexpired when inspected. Metadata/digests and API-derived counts are in
+`profiles/task0051-hosted-results.json`; raw hosted JUnit was not downloaded
+into this workspace. The two earlier failed hosted runs remain documented below.
+The authenticated staging job was **SKIPPED / NOT EXECUTED** on this normal push;
+its protected environment remains unverified. **NO-GO is unchanged.**
+
+This final documentation/evidence delivery adds no implementation change to the
+verified source commit. Its own exact-commit workflow must still be observed after
+push; this report does not invent a result for an unobserved future run.
+
 ## Confirmed defects and changes
 
 1. `POST /api/orgs` counted existing organizations and inserted separately. Two
@@ -172,7 +231,9 @@ archives are uploaded. This job is not a production deployment.
 ## Outstanding release blockers
 
 - Actual delegated application containment and kernel OOM/cleanup evidence.
-- A full one-hour soak under that hard-runtime topology; supervised Development
+- A successful corrected full Development workload hour and diagnosis/recovery of
+  the ten recorded transport failures; the frozen interim run FAILED.
+- A full one-hour soak under the hard-runtime topology; supervised Development
   endurance is separate evidence.
 - Authorized hosted real Clerk environment/runner/Development credentials and a
   successful real authenticated staging dispatch.
@@ -347,3 +408,51 @@ The corrected actual collector test passed with two-CPU affinity, and the full
 updated staging module returned **10 passed / 0 failed / 0 skipped**, 246.52 s.
 The measured smoke workload now lasts at least 75 seconds after readiness, and
 its required DB fault, worker restart and cleanup assertions remain enabled.
+
+## Exact changed files against the baseline
+
+```text
+.github/actionlint.yaml
+.github/workflows/verification.yml
+backend/core.py
+backend/organization_store.py
+backend/recovery_integrity.py
+backend/routes/account.py
+backend/routes/admin.py
+backend/scripts/ci_backend.sh
+backend/scripts/staging_containment.py
+backend/scripts/staging_e2e.py
+backend/scripts/staging_fault_child.py
+backend/scripts/staging_observability.py
+backend/scripts/staging_soak.py
+backend/scripts/staging_support.py
+backend/scripts/staging_worker.py
+backend/server.py
+backend/storage_schema.py
+backend/telemetry.py
+backend/tests/test_disaster_recovery.py
+backend/tests/test_organization_entitlements.py
+backend/tests/test_staging_gates.py
+backend/tests/test_worker_reliability.py
+backend/tests/worker_process_tools.py
+docs/BACKUP_OPERATIONAL_CONTRACT.md
+docs/OPERATIONS_RUNBOOK.md
+docs/STAGING_RELEASE_GATES.md
+docs/TASK_005_1_VERIFICATION.md
+docs/TASK_005_PRODUCTION_READINESS.md
+docs/TASK_005_VERIFICATION.md
+docs/profiles/task0051-application-containment.json
+docs/profiles/task0051-clerk-e2e.json
+docs/profiles/task0051-hosted-results.json
+docs/profiles/task0051-industrial-baseline.json
+docs/profiles/task0051-industrial-candidate.json
+docs/profiles/task0051-local-results.json
+docs/profiles/task0051-observability.json
+docs/profiles/task0051-soak-hour.json
+docs/profiles/task0051-soak-post-cleanup.json
+docs/profiles/task0051-soak-source-manifest.json
+frontend/src/pages/Settings.jsx
+ops/backup/production-contract.yml
+ops/observability/alerts.test.yml
+ops/observability/alerts.yml
+```
