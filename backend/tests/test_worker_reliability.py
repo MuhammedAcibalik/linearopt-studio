@@ -681,7 +681,7 @@ def test_financial_projection_and_tenant_authorization_survive_real_recovery(sto
             stop_worker(new)
 
 
-def start_api_process(api, failpoint=None, mongo_uri=None, startup=False, platform_admin=None):
+def start_api_process(api, failpoint=None, mongo_uri=None, startup=False, platform_admin=None, diagnostics=None, keepalive=None):
     import socket
     import time
     import httpx
@@ -702,6 +702,10 @@ def start_api_process(api, failpoint=None, mongo_uri=None, startup=False, platfo
     if platform_admin:
         env['PLATFORM_ADMIN_USER_IDS']=platform_admin
         env['REQUIRE_ADMIN_MFA']='true'
+    if diagnostics is not None:
+        env['LINEAROPT_TEST_DIAGNOSTIC_PATH']=str(diagnostics)
+    if keepalive is not None:
+        env['LINEAROPT_TEST_KEEPALIVE_SECONDS']=str(keepalive)
     p = subprocess.Popen([sys.executable, str(Path(__file__).with_name("worker_process_tools.py")),
                          "api", mongo_uri, api.db.name, "A", "unused"], env=env, pass_fds=(listener.fileno(),),
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

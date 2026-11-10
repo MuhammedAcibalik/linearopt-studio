@@ -21,10 +21,20 @@ def main():
         from types import SimpleNamespace
         from cryptography.hazmat.primitives.serialization import load_pem_public_key
         import uvicorn
+        journal = None
+        if os.environ.get('LINEAROPT_TEST_DIAGNOSTIC_PATH'):
+            from soak_diagnostics import ApiJournal
+            journal = ApiJournal(os.environ['LINEAROPT_TEST_DIAGNOSTIC_PATH'], observe_pools=True)
         from fastapi import FastAPI
         import jwt
         import clerk_auth
         import server
+        if journal:
+            pool = server.client.delegate.options.pool_options
+            journal.settings = {'pool_max':pool.max_pool_size, 'pool_min':pool.min_pool_size,
+                'pool_max_connecting':pool.max_connecting,'wait_queue_timeout_seconds':pool.wait_queue_timeout,
+                'connect_timeout_seconds':pool.connect_timeout,'socket_timeout_seconds':pool.socket_timeout,
+                'http_keepalive_seconds':float(os.environ.get('LINEAROPT_TEST_KEEPALIVE_SECONDS','5'))}
         public_key = load_pem_public_key(json.loads(input())["public_key"].encode())
         class TestJWKS:
             def get_signing_key_from_jwt(self, token):
@@ -57,9 +67,22 @@ def main():
         app = FastAPI(exception_handlers=server.app.exception_handlers)
         app.router.routes.extend(server.app.router.routes)
         app.middleware("http")(server.security_mw)
+        if journal:
+            app.middleware('http')(journal.middleware())
         listener = socket.socket(fileno=int(os.environ["LINEAROPT_TEST_LISTEN_FD"]))
         startup = os.environ.get("LINEAROPT_TEST_STARTUP") == "true"
-        uvicorn.Server(uvicorn.Config(server.app if startup else app, lifespan="on" if startup else "off", access_log=False, log_level="warning")).run(sockets=[listener])
+        options = {}
+        if journal:
+            from uvicorn.protocols.http.auto import AutoHTTPProtocol
+            options['http'] = journal.protocol(AutoHTTPProtocol)
+        if os.environ.get('LINEAROPT_TEST_KEEPALIVE_SECONDS'):
+            timeout = float(os.environ['LINEAROPT_TEST_KEEPALIVE_SECONDS'])
+            assert .01 <= timeout <= 5
+            options['timeout_keep_alive'] = timeout
+        try:
+            uvicorn.Server(uvicorn.Config(server.app if startup else app, lifespan="on" if startup else "off", access_log=False, log_level="warning", **options)).run(sockets=[listener])
+        finally:
+            if journal: journal.close()
         client.close()
         return
     if mode in ("worker", "worker-controlled", "worker-controlled-barrier"):

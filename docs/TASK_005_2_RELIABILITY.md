@@ -1,0 +1,145 @@
+# TASK 005.2 — transport diagnosis and workload certification
+
+Baseline: `f3ce1eecae1ccf4e0c615d5ca8945ad64b5b46c4` on
+`dev/phase-1-1-hardening`. No production deployment, main-branch change,
+production identity or customer dataset is involved.
+
+## Confirmed diagnosis
+
+The TASK 005.1 report, failed 3,611-second profile, source manifest and all 81
+historical frozen Python files were inspected. All 81 file hashes still match.
+That historical profile recorded ten transport errors without exception classes
+or per-request connection observations. They cannot be attributed individually
+after the fact. It remains FAIL; no old error is erased or relabeled.
+
+Current actual-library versions are HTTPX 0.28.1, httpcore 1.0.9 and Uvicorn
+0.25.0 using H11Protocol. Both the previous HTTPX pool and Uvicorn defaulted to a
+five-second idle lease. A client can check out an apparently live pooled socket
+while the server's independent keep-alive timer closes it before new headers
+arrive. This produces ReadError or RemoteProtocolError, with the API alive and
+the database pool healthy. This is a demonstrated harness transport-policy
+defect, not evidence that MongoDB, authorization or the cutting engines failed.
+
+An initial unforced accelerated real-API comparison used a 40-ms server lease:
+the old client had 332 HTTP 200 responses, ten RemoteProtocolError and eight
+ReadError across 350 trials. A client lease of 10 ms returned 350/350 HTTP 200.
+Server-side timer/connection events, API liveness and unchanged healthy pool
+counters correlate with the failures. No exception text, headers, bodies, URLs,
+credentials, tenant IDs, geometry or prices are serialized.
+
+The committed reproducer also tests the unchanged real five-second server
+default. A bounded pause after connection checkout crosses the server deadline:
+the old client fails while the corrected client has already retired its idle
+socket and uses a fresh connection. It also exercises two real APIs, two actual
+Workers, three synthetic tenants, native independently verified optimization and
+same-key replay. Complete sanitized per-failure context is in
+`profiles/task0052-controlled-transport.json`.
+
+Two other deliberate controls are distinguished from this race:
+
+- Breaking only MongoDB transport must produce a real HTTP 503 from the still-live
+  API, observed pool clearing/reconnection, then HTTP 200 after restoration. An
+  HTTP disconnect in the ordinary soak is a failure even during this DB fault.
+- Dropping a committed 201 response produces a real transport error with the API
+  alive. Replaying the SAME key to the second API returns the one accepted job;
+  its native result is independently verified. Deliberately killing an API instead
+  produces ConnectError with a dead process; the ordinary soak rejects it as FAIL.
+
+These controls explain each reproducible failure category. They do not invent
+missing diagnostics for the historical ten errors. The fresh complete hour is
+the required evidence for the corrected source.
+
+## Corrections and observation boundaries
+
+`soak_diagnostics.http_client()` retires idle connections after at most one second,
+strictly before the default five-second server lease. Max connections (100),
+keep-alive pool size (20), ten-second request timeout and automatic retries (zero)
+are preserved. No transport failure is ignored, whitelisted or downgraded.
+Uncertain job submissions retain the original key and still fail the strict
+transport assertion if an error occurs.
+
+The isolated API test executable optionally observes the actual existing Uvicorn
+protocol, ASGI request start/completion, finite operational counters and PyMongo
+CMAP pool events. It adds no production endpoint or authentication bypass. MongoDB
+commands/documents and HTTP headers/body/exception text are never recorded.
+Numeric attempt correlation and finite route/event categories are validated.
+
+The workload records per-failure HTTP trace categories, exact transport class,
+duration excluding diagnostic flush, API/Worker liveness, controlled restart
+events, DB proxy state and pool timeouts/counters. A read-only 500-ms sampler
+records RSS, finite cgroup memory/CPU limits, CPU consumption and pressure.
+Request and completed-job latency use nearest-rank p50/p95/p99.
+
+Assertions remain strict for every unexplained transport/status/job failure,
+duplicate identity, leaked admission/resource entry, live orphan across observed
+execution generations, invalid mathematical receipt, unplanned API/Worker exit
+and changed source. A known infrastructure job failure is classified only when
+its own job was observed in an explicitly injected DB/worker fault and its finite
+failure code matches that fault; other job failures fail the gate.
+
+Diagnostic directories now outlive API shutdown. Normal API/Worker cleanup must
+exit zero; cleanup failure cannot leave a PASS result. Deliberate process-death
+controls remain explicitly failed/negative scenarios.
+
+No changes are made to application request handling, authentication, MongoDB
+timeout settings, worker recovery/fencing or optimization algorithms: controlled
+evidence did not demonstrate a defect in those production components.
+
+## Reproduction and regression commands
+
+Use locked dependencies and isolated MongoDB 8.0.34 standalone on loopback 27018;
+recovery tests additionally require the dedicated standalone on 27019 and the
+matching Database Tools. Set `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1`. Automated tests clear Clerk keys and use
+ephemeral signed test sessions; they do not claim real Clerk login coverage.
+
+```bash
+backend/.venv/bin/python backend/scripts/reproduce_soak_transport.py --trials 80 --output /private/reproduction.json
+backend/.venv/bin/python -m pytest backend/tests/test_soak_reliability.py -q --tb=short --junitxml=/private/focused.xml
+```
+
+Executed focused module: **12 passed**, including real idle-close and lost-ACK
+controls, real API-death rejection, privacy rejection, unchanged connection limits,
+p99 calculations, and a real scratch-SCM test rejecting changed/untracked source.
+The existing staging module also passed **10/10**. The final precommit focused
+module plus actual 75-second workload test passed **13/13**, 84.32 seconds.
+The whole maintained regression catalog and hosted CI results are recorded only
+after actual execution.
+
+## Exact-source full-hour contract
+
+After verified implementation is committed, create a detached, read-only test
+worktree from that exact development SHA. This is a frozen test checkout, not a
+new application or a new development branch. Use the existing locked interpreter
+to launch its script; put all reports and private diagnostics outside source.
+
+```bash
+/private/locked-python /private/frozen-source/backend/scripts/staging_soak.py --duration 3600 --interval 5 --tenants 3 --output /private/hour.json
+```
+
+Both actual APIs and both actual Workers must be ready BEFORE the 3,600-second
+workload clock starts. Warmup and bounded final drain are separate. The script
+records/compares clean committed SHA/tree and backend source digest before/after;
+any source change, failed invariant or missing evidence prevents PASS. Short runs
+are SMOKE_PASS only. The final row must include duration, p50/p95/p99, throughput,
+expected fault categories, strict unexpected-error counts, restarts, fencing,
+independent result verification, resources and cleanup.
+
+One exploratory 90-second diagnostic run detected a concurrent source edit and
+correctly returned FAIL despite zero transport errors. It is negative source-guard
+evidence, never an hour or smoke PASS. The exact-source hour will not reuse it.
+
+## Separate infrastructure gates
+
+Supervised Development results establish neither application cgroup delegation
+nor a hard-containment soak. Preserve the independent non-root
+`staging_containment.py` gate. Missing safe delegation remains BLOCKED; no
+privileged container, host-cgroup modification or production deployment is used.
+Existing external backup/KMS/offsite, staffed alert routing and authorized hosted
+real-Clerk staging prerequisites remain separate release blockers.
+
+## Execution record
+
+The exact committed hour, final regression and final-commit hosted results will be
+added after they finish. At this implementation checkpoint no new full-hour PASS
+or production readiness is claimed.

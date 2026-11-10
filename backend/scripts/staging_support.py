@@ -63,16 +63,20 @@ def database(tenants=3):
 
 class TCPGate:
     """Break only this rehearsal's DB transport, never the MongoDB server."""
-    def __init__(self):
+    def __init__(self,target=('127.0.0.1',27018)):
+        if target[0]!='127.0.0.1' or not 1<=target[1]<=65535:raise ValueError('loopback_target_required')
         self.enabled=threading.Event();self.enabled.set()
         self.lock=threading.Lock();self.connections=set()
+        self.interruptions=0;self.resumptions=0;self.accepted=0;self.closed=0
+        self.response_drops=0;self.drop_next_response=False
         gate=self
         class Handler(socketserver.BaseRequestHandler):
             def handle(self):
                 if not gate.enabled.is_set():return
-                upstream=socket.create_connection(('127.0.0.1',27018),timeout=3)
+                upstream=socket.create_connection(target,timeout=3)
                 pair=(self.request,upstream)
-                with gate.lock:gate.connections.update(pair)
+                with gate.lock:
+                    gate.connections.update(pair);gate.accepted+=1
                 selector=selectors.DefaultSelector()
                 try:
                     for sock in pair:selector.register(sock,selectors.EVENT_READ)
@@ -80,11 +84,19 @@ class TCPGate:
                         for key,_ in selector.select(.2):
                             block=key.fileobj.recv(65536)
                             if not block:return
+                            with gate.lock:
+                                drop=key.fileobj is upstream and gate.drop_next_response
+                                if drop:
+                                    gate.drop_next_response=False;gate.response_drops+=1
+                            if drop:
+                                self.request.shutdown(socket.SHUT_RDWR)
+                                return
                             (upstream if key.fileobj is self.request else self.request).sendall(block)
                 except (OSError,ValueError):pass
                 finally:
                     selector.close();upstream.close()
-                    with gate.lock:gate.connections.difference_update(pair)
+                    with gate.lock:
+                        gate.connections.difference_update(pair);gate.closed+=1
         class Server(socketserver.ThreadingTCPServer):
             allow_reuse_address=True;daemon_threads=True
             def handle_error(self,request,client_address):pass
@@ -95,11 +107,24 @@ class TCPGate:
     def interrupt(self):
         self.enabled.clear()
         with self.lock:
+            self.interruptions+=1
             for sock in list(self.connections):
                 try:sock.shutdown(socket.SHUT_RDWR)
                 except OSError:pass
 
-    def resume(self):self.enabled.set()
+    def resume(self):
+        with self.lock:self.resumptions+=1
+        self.enabled.set()
+
+    def snapshot(self):
+        with self.lock:
+            return {'enabled':self.enabled.is_set(),'interruptions':self.interruptions,
+                    'resumptions':self.resumptions,'open_pairs':len(self.connections)//2,
+                    'accepted':self.accepted,'closed':self.closed,'response_drops':self.response_drops}
+
+    def lose_next_response(self):
+        """Explicit test fault: drop bytes without inspecting or storing them."""
+        with self.lock:self.drop_next_response=True
 
     def close(self):
         self.interrupt();self.server.shutdown();self.server.server_close();self.thread.join(timeout=3)

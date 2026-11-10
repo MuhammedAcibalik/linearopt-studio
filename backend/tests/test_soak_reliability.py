@@ -1,0 +1,130 @@
+"""Real transport failures, exact-source guards and privacy-safe observation."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+sys.path.insert(0,str(ROOT/'scripts'))
+from soak_diagnostics import ApiJournal,client_policy,quantiles,route_category
+
+
+@pytest.mark.parametrize('event,fields',[
+    ('private-data',{}),('request_started',{'body':'private-price'}),
+    ('request_failed',{'failure':'private-session'}),('request_completed',{'route':'/api/jobs/private'}),
+])
+def test_diagnostic_journal_rejects_private_fields(tmp_path,event,fields):
+    journal=ApiJournal(tmp_path/'journal.json')
+    try:
+        with pytest.raises(ValueError):journal.event(event,**fields)
+        assert journal.snapshot()['recent_events']==[]
+    finally:journal.close()
+
+
+def test_only_route_categories_and_numeric_correlation_survive(tmp_path):
+    secret='private-price-geometry-credential'
+    journal=ApiJournal(tmp_path/'journal.json')
+    try:
+        journal.event('request_completed',route=route_category('/api/jobs/'+secret),method='GET',
+                      status=200,attempt=7,connection=1,duration_seconds=.01)
+        result=journal.snapshot()
+        assert secret not in json.dumps(result)
+        assert result['recent_events'][0]['route']=='/api/jobs/{job_id}'
+    finally:journal.close()
+
+
+@pytest.mark.parametrize('lease',[.04,1,5])
+def test_client_lease_is_shorter_without_changing_limits_or_retrying(lease):
+    policy=client_policy(lease)
+    assert policy['keepalive_expiry_seconds']<lease
+    assert policy['timeout_seconds']==10 and policy['max_connections']==100
+    assert policy['max_keepalive_connections']==20 and policy['automatic_transport_retries']==0
+
+
+def test_quantiles_include_p99_and_empty_samples():
+    result=quantiles(list(range(100,0,-1)))
+    assert result=={'count':100,'p50':50,'p95':95,'p99':99,'max':100}
+    assert quantiles([])=={'count':0,'p50':None,'p95':None,'p99':None,'max':None}
+
+
+def test_clean_committed_source_guard_rejects_changes_and_untracked_code(tmp_path,monkeypatch):
+    # Scratch SCM fixture only; the application checkout and its branch stay untouched.
+    repo=tmp_path/'source';repo.mkdir();(repo/'backend').mkdir()
+    def git(*args):return subprocess.check_output(['git',*args],cwd=repo,text=True)
+    git('init','-q');(repo/'tracked.txt').write_text('stable\n');git('add','tracked.txt')
+    git('-c','user.name=Synthetic test','-c','user.email=synthetic@invalid','commit','-qm','fixture')
+    import staging_soak
+    monkeypatch.setattr(staging_soak,'ROOT',repo/'backend')
+    original=staging_soak.committed_source()
+    (repo/'tracked.txt').write_text('changed\n')
+    with pytest.raises(RuntimeError):staging_soak.committed_source()
+    (repo/'tracked.txt').write_text('stable\n');(repo/'backend/untracked.py').write_text('pass\n')
+    with pytest.raises(RuntimeError):staging_soak.committed_source()
+    (repo/'backend/untracked.py').unlink()
+    assert staging_soak.committed_source()==original
+
+
+def test_actual_idle_close_race_fixed_and_other_faults_remain_visible(tmp_path):
+    output=tmp_path/'reproduction.json'
+    env={**os.environ,'OPENBLAS_NUM_THREADS':'1','OMP_NUM_THREADS':'1','MKL_NUM_THREADS':'1','NUMEXPR_NUM_THREADS':'1',
+         'CLERK_SECRET_KEY':'','CLERK_PUBLISHABLE_KEY':''}
+    run=subprocess.run([sys.executable,str(ROOT/'scripts/reproduce_soak_transport.py'),'--trials','24',
+                        '--output',str(output)],env=env,capture_output=True,text=True,timeout=90)
+    assert run.returncode==0,run.stdout[-1500:]
+    data=json.loads(output.read_text());old,new=data['comparisons']
+    assert data['status']=='REPRODUCED' and old['forced_failures']>=1 and old['failures']
+    assert new['outcomes']=={'200':24} and not new['failures']
+    boundary=data['default_lease_boundary']
+    assert boundary[0]['outcome']['failure'] in ('RemoteProtocolError','ReadError','WriteError')
+    assert boundary[1]['outcome']['status']==200
+    for error in old['failures']:
+        assert error['failure'] in ('RemoteProtocolError','ReadError','WriteError')
+        assert error['method']=='GET' and error['route']=='/api/health'
+        assert error['database_proxy']['enabled'] is True
+        assert all(p['alive'] for p in error['processes_and_resources']['api'])
+        assert all(p['alive'] for p in error['processes_and_resources']['worker'])
+        assert error['trace'] and error['api_journals'][0]['counters'].get('http_keepalive_expired',0)>0
+    assert data['controlled_database_outage']['status']==503 and data['database_recovered']
+    assert data['actual_optimization_and_replay']=={'independently_verified':True,'job_count':1}
+    ack=data['controlled_ack_loss']
+    assert ack['single_job_for_key'] and ack['independently_verified'] and ack['replay_status']==201
+    assert ack['proxy']['response_drops']==1
+    assert ack['failure']['method']=='POST' and ack['failure']['route']=='/api/jobs'
+    assert ack['failure']['processes_and_resources']['api'][0]['alive']
+    error=data['controlled_api_exit']
+    assert error['failure']=='ConnectError' and not error['processes_and_resources']['api'][0]['alive']
+    assert sum(e['event']=='connection.connect_tcp.started' for e in error['trace'])==1
+
+
+def test_unexpected_real_api_exit_fails_ordinary_soak(tmp_path):
+    output=tmp_path/'negative.json'
+    bootstrap='''import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+import staging_soak
+from types import SimpleNamespace
+from soak_diagnostics import HttpObserver
+original=HttpObserver.request
+killed=False
+def fail(self,*args,**kwargs):
+ global killed
+ if not killed:
+  killed=True;self.servers[0][0].kill();self.servers[0][0].wait(timeout=5)
+ return original(self,*args,**kwargs)
+HttpObserver.request=fail
+try:staging_soak.run(SimpleNamespace(duration=10,interval=2,tenants=3,require_hard=False,output=Path(sys.argv[2])))
+except Exception:raise SystemExit(1)
+'''
+    env={**os.environ,'OPENBLAS_NUM_THREADS':'1','OMP_NUM_THREADS':'1','MKL_NUM_THREADS':'1','NUMEXPR_NUM_THREADS':'1',
+         'CLERK_SECRET_KEY':'','CLERK_PUBLISHABLE_KEY':''}
+    result=subprocess.run([sys.executable,'-c',bootstrap,str(ROOT/'scripts'),str(output)],
+        env=env,capture_output=True,text=True,timeout=45)
+    assert result.returncode==1
+    value=json.loads(output.read_text())
+    assert value['status']=='FAIL' and value['unexpected_requests']>0
+    assert value['error_categories'].get('ConnectError',0)>0
+    assert any(not e['processes_and_resources']['api'][0]['alive'] for e in value['failure_samples'])
