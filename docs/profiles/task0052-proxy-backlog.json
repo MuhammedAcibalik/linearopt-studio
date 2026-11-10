@@ -1,0 +1,286 @@
+{
+  "scenario": "isolated 32-client real MongoDB TCP connection burst; server unchanged",
+  "mongodb_version": "8.0.34",
+  "server_selection_timeout_ms": 3000,
+  "connect_timeout_ms": 3000,
+  "socket_timeout_ms": 5000,
+  "host_kernel_settings_changed": false,
+  "comparisons": [
+    {
+      "backlog": 5,
+      "outcomes": [
+        {
+          "outcome": "ok",
+          "duration": 2.0906181450000076
+        },
+        {
+          "outcome": "ok",
+          "duration": 2.086043779000647
+        },
+        {
+          "outcome": "ok",
+          "duration": 1.2876015559995722
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.08485235600073793
+        },
+        {
+          "outcome": "ok",
+          "duration": 1.2900836709995929
+        },
+        {
+          "outcome": "ok",
+          "duration": 2.2862124299999778
+        },
+        {
+          "outcome": "ok",
+          "duration": 2.284876644999713
+        },
+        {
+          "outcome": "ok",
+          "duration": 2.1089742820004176
+        },
+        {
+          "outcome": "ok",
+          "duration": 2.0976122769998256
+        },
+        {
+          "outcome": "ok",
+          "duration": 1.2716160529998888
+        },
+        {
+          "outcome": "ok",
+          "duration": 2.075285330999577
+        },
+        {
+          "outcome": "ok",
+          "duration": 1.2839218589997472
+        },
+        {
+          "outcome": "ok",
+          "duration": 1.0846880399994916
+        },
+        {
+          "outcome": "ok",
+          "duration": 1.2708467780003048
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.07003739599986147
+        },
+        {
+          "outcome": "ok",
+          "duration": 1.0674622440001258
+        },
+        {
+          "outcome": "ok",
+          "duration": 2.075678806000724
+        },
+        {
+          "outcome": "ok",
+          "duration": 1.0693839569994452
+        },
+        {
+          "outcome": "ok",
+          "duration": 1.0758320470004037
+        },
+        {
+          "outcome": "ok",
+          "duration": 1.2894081580006969
+        },
+        {
+          "outcome": "ok",
+          "duration": 2.0828138549995856
+        },
+        {
+          "outcome": "ok",
+          "duration": 2.2844171709994043
+        },
+        {
+          "outcome": "ok",
+          "duration": 1.261833782999929
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.07744997899953887
+        },
+        {
+          "outcome": "ok",
+          "duration": 1.0732596990001184
+        },
+        {
+          "outcome": "ok",
+          "duration": 1.0527866679994986
+        },
+        {
+          "outcome": "ok",
+          "duration": 2.1054896619998544
+        },
+        {
+          "outcome": "ok",
+          "duration": 1.0767975030003072
+        },
+        {
+          "outcome": "ok",
+          "duration": 2.279232941999908
+        },
+        {
+          "outcome": "ok",
+          "duration": 2.0901180479995674
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.07919910200052982
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.09003729600044608
+        }
+      ],
+      "tcp_delta": {
+        "ListenOverflows": 86,
+        "ListenDrops": 86,
+        "TCPTimeouts": 54
+      }
+    },
+    {
+      "backlog": 128,
+      "outcomes": [
+        {
+          "outcome": "ok",
+          "duration": 0.21308772599968506
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.127998621000188
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.23061276799944608
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.18240965099994355
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.2239997790002235
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.19790414399994916
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.24481339600060892
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.23754173499946774
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.19236347999958525
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.27247300899944094
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.26933644699965953
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.17782805700062454
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.13645115500003158
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.2360841130002882
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.2711210719999144
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.21333963699999003
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.18713904100059153
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.1921188420001272
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.12574748899987753
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.1316061070001524
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.14220302200010337
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.21887789300035365
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.2728488990005644
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.2315213470001254
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.21926659699965967
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.2137627660004
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.17392921299961017
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.1517086889998609
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.17622048199973506
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.15232086299965886
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.18665709200013225
+        },
+        {
+          "outcome": "ok",
+          "duration": 0.14463946399973793
+        }
+      ],
+      "tcp_delta": {
+        "ListenOverflows": 0,
+        "ListenDrops": 0,
+        "TCPTimeouts": 0
+      }
+    }
+  ]
+}

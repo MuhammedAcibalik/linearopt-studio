@@ -64,6 +64,9 @@ class ApiJournal:
         self.events, self.counters = deque(maxlen=128), Counter()
         self.peers, self.connection_sequence = {}, 0
         self.settings = {}
+        self.loop_handle = None
+        self.loop_max_delay = 0.0
+        self.loop_samples = 0
         self.stop_event = threading.Event()
         self.started = time.monotonic()
         self.thread = threading.Thread(target=self._writer, daemon=True)
@@ -121,6 +124,9 @@ class ApiJournal:
     def middleware(self):
         journal = self
         async def observe(request, call_next):
+            if journal.loop_handle is None:
+                import asyncio
+                journal.monitor_loop(asyncio.get_running_loop())
             raw = request.headers.get('x-soak-attempt', '')
             attempt = int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= 10 else None
             peer = (request.client.host, request.client.port) if request.client else None
@@ -141,11 +147,27 @@ class ApiJournal:
             return response
         return observe
 
+    def monitor_loop(self, loop, interval=.1):
+        """Read-only scheduler evidence; no request timeout or retry changes."""
+        if not .01<=interval<=1:raise ValueError('invalid_observation_interval')
+        expected=time.monotonic()+interval
+        def beat():
+            nonlocal expected
+            now=time.monotonic()
+            with self.lock:
+                self.loop_samples+=1
+                self.loop_max_delay=max(self.loop_max_delay,max(0,now-expected))
+            expected=now+interval
+            if not self.stop_event.is_set():self.loop_handle=loop.call_later(interval,beat)
+        self.loop_handle=loop.call_later(interval,beat)
+
     def snapshot(self):
         import telemetry
         with self.lock:
             value = {'counters': dict(self.counters), 'recent_events': list(self.events),
-                     'open_http_connections': len(self.peers)}
+                     'open_http_connections': len(self.peers),
+                     'event_loop_samples':self.loop_samples,
+                     'event_loop_max_delay_seconds':round(self.loop_max_delay,6)}
         value.update(monotonic_seconds=round(time.monotonic(), 6),
                      uptime_seconds=round(time.monotonic() - self.started, 6),
                      operational_events=telemetry.snapshot()['events'])
@@ -165,6 +187,7 @@ class ApiJournal:
 
     def close(self):
         self.stop_event.set()
+        if self.loop_handle is not None:self.loop_handle.cancel()
         self.thread.join(timeout=2)
         self._save()
 
@@ -195,6 +218,7 @@ class ResourceSampler:
         self.lock=threading.Lock();self.stop_event=threading.Event()
         self.started=time.monotonic();self.last={};self.first_cpu=None;self.last_cpu=None
         self.peaks=Counter();self.samples=0
+        self.previous_sample=None
         self.sample()
         self.thread=threading.Thread(target=self._run,daemon=True);self.thread.start()
 
@@ -211,6 +235,10 @@ class ResourceSampler:
                'api':[process_snapshot(p) for p,_ in list(self.servers)],
                'worker':[process_snapshot(p) for p in list(self.workers)]}
         with self.lock:
+            if self.previous_sample is not None:
+                self.peaks['sampler_gap_seconds']=max(self.peaks['sampler_gap_seconds'],
+                    round(value['monotonic_seconds']-self.previous_sample,6))
+            self.previous_sample=value['monotonic_seconds']
             self.samples+=1;self.last=value
             self.peaks['cgroup_memory_bytes']=max(self.peaks['cgroup_memory_bytes'],cap.current_bytes)
             for kind in ('api','worker'):

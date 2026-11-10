@@ -99,6 +99,10 @@ class TCPGate:
                         gate.connections.difference_update(pair);gate.closed+=1
         class Server(socketserver.ThreadingTCPServer):
             allow_reuse_address=True;daemon_threads=True
+            # Four independent clients rebuild monitor/data connections after a
+            # cut. socketserver's default backlog of five drops that burst and
+            # injects unrelated SYN timeouts into the intended DB fault.
+            request_queue_size=128
             def handle_error(self,request,client_address):pass
         self.server=Server(('127.0.0.1',0),Handler)
         self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()
@@ -120,7 +124,8 @@ class TCPGate:
         with self.lock:
             return {'enabled':self.enabled.is_set(),'interruptions':self.interruptions,
                     'resumptions':self.resumptions,'open_pairs':len(self.connections)//2,
-                    'accepted':self.accepted,'closed':self.closed,'response_drops':self.response_drops}
+                    'accepted':self.accepted,'closed':self.closed,'response_drops':self.response_drops,
+                    'listen_backlog':self.server.request_queue_size}
 
     def lose_next_response(self):
         """Explicit test fault: drop bytes without inspecting or storing them."""

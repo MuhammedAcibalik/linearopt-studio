@@ -51,6 +51,66 @@ def test_quantiles_include_p99_and_empty_samples():
     assert quantiles([])=={'count':0,'p50':None,'p95':None,'p99':None,'max':None}
 
 
+def test_journal_measures_event_loop_stall_without_request_changes(tmp_path):
+    import asyncio
+    import time
+    journal=ApiJournal(tmp_path/'lag.json')
+    async def run():
+        journal.monitor_loop(asyncio.get_running_loop(),interval=.01)
+        await asyncio.sleep(.03)
+        time.sleep(.06)  # deliberately block only this synthetic event loop
+        await asyncio.sleep(.03)
+        value=journal.snapshot()
+        assert value['event_loop_samples']>=2
+        assert value['event_loop_max_delay_seconds']>=.04
+    try:asyncio.run(run())
+    finally:journal.close()
+
+
+def test_fault_proxy_accepts_real_mongo_reconnection_burst():
+    """Monitors plus pool connections exceed socketserver's old backlog of five."""
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    from pymongo import MongoClient
+    from staging_support import TCPGate
+    gate=TCPGate()
+    try:
+        assert gate.snapshot()['listen_backlog']==128
+        for _ in range(2):
+            barrier=threading.Barrier(32)
+            def ping(_):
+                with MongoClient(gate.uri,connect=False,serverSelectionTimeoutMS=3000,
+                                 connectTimeoutMS=3000,socketTimeoutMS=5000) as client:
+                    barrier.wait(timeout=10)
+                    return client.admin.command('ping')['ok']
+            with ThreadPoolExecutor(32) as pool:
+                assert list(pool.map(ping,range(32)))==[1.0]*32
+            gate.interrupt();gate.resume()
+        assert gate.snapshot()['interruptions']==gate.snapshot()['resumptions']==2
+    finally:gate.close()
+
+
+def test_database_fault_association_includes_claim_at_cut_without_marking_queued_jobs():
+    from staging_support import database,TCPGate
+    from staging_soak import interrupt_database
+    from test_worker_reliability import seed
+    from job_store import JobStore
+    with database() as api:
+        store=JobStore(api.db)
+        racing=seed(store,api,org='T0');unrelated=seed(store,api,org='T1')
+        gate=TCPGate()
+        class Cut:
+            def interrupt(self):
+                assert store.claim(api.db.jobs.find_one({'id':racing['id']}),'controlled-race')
+                gate.interrupt()
+            def resume(self):gate.resume()
+        try:
+            affected=interrupt_database(Cut(),api.db)
+            assert racing['id'] in affected and unrelated['id'] not in affected
+            assert not gate.snapshot()['enabled']
+        finally:gate.close()
+
+
 def test_clean_committed_source_guard_rejects_changes_and_untracked_code(tmp_path,monkeypatch):
     # Scratch SCM fixture only; the application checkout and its branch stay untouched.
     repo=tmp_path/'source';repo.mkdir();(repo/'backend').mkdir()

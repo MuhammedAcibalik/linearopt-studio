@@ -278,7 +278,7 @@ jobs:
           from xml.etree import ElementTree
           root = Path(os.environ["RUNNER_TEMP"])
           cases = list(ElementTree.parse(root / "backend-results.xml").getroot().iter("testcase"))
-          for module, minimum in (("test_operational_integrity", 44), ("test_operational_security", 17), ("test_disaster_recovery", 10), ("test_organization_entitlements", 28), ("test_staging_gates", 10), ("test_soak_reliability", 12)):
+          for module, minimum in (("test_operational_integrity", 44), ("test_operational_security", 17), ("test_disaster_recovery", 10), ("test_organization_entitlements", 28), ("test_staging_gates", 10), ("test_soak_reliability", 15)):
               subset = [c for c in cases if module in c.get("classname", "")]
               assert len(subset) >= minimum and all(not any(c.find(k) is not None for k in ("failure", "error", "skipped")) for c in subset), module
               print(f"::notice title=Verified {module}::passed={len(subset)} skipped=0 failed=0")

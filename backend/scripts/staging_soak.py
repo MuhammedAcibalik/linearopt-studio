@@ -48,6 +48,20 @@ def foreign_viewer(org):
     return 'T0' if org=='T1' else 'T1'
 
 
+def interrupt_database(gate,db):
+    # A worker may acquire a queued row between the pre-fault read and the cut.
+    # Read both sides through the independent control connection; only observed
+    # active rows are associated with the actual cut, never every queued row.
+    def active():
+        return {d['id'] for d in db.jobs.find({'state':{'$in':['RUNNING','VERIFYING']}},{'id':1})}
+    affected=active()
+    gate.interrupt()
+    try:return affected|active()
+    except Exception:
+        gate.resume()
+        raise
+
+
 def source_digest():
     digest=hashlib.sha256()
     for file in sorted(ROOT.rglob('*.py')):
@@ -177,15 +191,19 @@ def run(args):
                             assert not store.finish(claim,{'status':'UNKNOWN'})
                             report['rejected_fencing_writes']+=1
                 if n%15==2:
-                    controlled_jobs.update(d['id'] for d in api.db.jobs.find({'state':{'$in':['RUNNING','VERIFYING']}},{'id':1}))
-                    gate.interrupt()
+                    controlled_jobs.update(interrupt_database(gate,api.db))
+                    report['process_events'].append({'kind':'database_proxy','event':'controlled_interrupt',
+                        'workload_seconds':round(time.monotonic()-workload_started,3)})
                     try:
                         tick=time.monotonic()
                         # MongoDB transport is broken, NOT HTTP. The live API must
                         # return its real 503; an HTTP disconnect still fails.
                         request('GET','/api/health','T0-owner','T0',allowed=(503,),phase='database_outage')
                         report['database_outage_seconds_last']=time.monotonic()-tick
-                    finally:gate.resume()
+                    finally:
+                        gate.resume()
+                        report['process_events'].append({'kind':'database_proxy','event':'resume',
+                            'workload_seconds':round(time.monotonic()-workload_started,3)})
                     report['database_interruptions']+=1
                 if n%15==4:
                     request('PATCH','/api/team/member-T0-planner','T0-owner','T0',{'role':'viewer'},phase='authorization_change')
@@ -215,6 +233,7 @@ def run(args):
             while time.monotonic()<until and any(d.get('entries') for d in api.db.worker_resources.find({})):
                 time.sleep(.1)
             report['expected_fault_job_failures']=Counter();report['unexpected_job_failures']=Counter()
+            report['job_failure_samples']=[]
             report['certified_results_verified']=0
             for job in api.db.jobs.find({}):
                 result=job.get('result',{})
@@ -227,6 +246,14 @@ def run(args):
                     code=job.get('failure_code','unknown')
                     expected=job['id'] in controlled_jobs and code in {'lease_retry_exhausted','database_unavailable','execution_process_exit','worker_shutdown'}
                     report['expected_fault_job_failures' if expected else 'unexpected_job_failures'][code]+=1
+                    if len(report['job_failure_samples'])<32:
+                        # Deliberately omit document IDs, payloads, results and
+                        # arbitrary stored strings. Keep evidence even on FAIL.
+                        known={'lease_retry_exhausted','database_unavailable','execution_process_exit',
+                            'worker_shutdown','execution_timeout','ownership_lost','execution_supervision_error'}
+                        report['job_failure_samples'].append({'failure':code if code in known else 'other',
+                            'attempt':job.get('attempt',0),'touched_controlled_fault':job['id'] in controlled_jobs,
+                            'expected_fault':expected})
                 report['proof_statuses'][job.get('result_status','UNKNOWN')]+=1
                 if job.get('execution_id'):observed_executions.add(job['execution_id'])
                 observed_executions.update(e['execution_id'] for e in job.get('events',[]) if e.get('execution_id'))

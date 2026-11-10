@@ -45,7 +45,7 @@ Two other deliberate controls are distinguished from this race:
   its native result is independently verified. Deliberately killing an API instead
   produces ConnectError with a dead process; the ordinary soak rejects it as FAIL.
 
-These controls explain each reproducible failure category. They do not invent
+These controls distinguish the demonstrated failure categories. They do not invent
 missing diagnostics for the historical ten errors. The fresh complete hour is
 the required evidence for the corrected source.
 
@@ -140,6 +140,72 @@ real-Clerk staging prerequisites remain separate release blockers.
 
 ## Execution record
 
-The exact committed hour, final regression and final-commit hosted results will be
-added after they finish. At this implementation checkpoint no new full-hour PASS
-or production readiness is claimed.
+The first committed candidate `3480c8523e05725aefc25a649425136bba2b5b0d`
+passed hosted verification: run `42888344288`, backend **10,673 passed / 5,942
+skipped / zero failed**, frontend SUCCESS. This is CI evidence, not an hour PASS.
+
+Its fresh hourly attempt was stopped after 709.640 seconds because it had already
+recorded **eight ReadTimeout and one unexpected HTTP 503**. Its original status is
+ABORTED; its certification result is FAIL. Both APIs and both Workers shut down
+with exit zero. Unlike the idle-socket race, these timeout traces include fresh
+TCP connections, completed request writes and live API/Worker processes. Pool
+clears/reconnection and shared-cgroup CPU throttling overlapped the errors. The
+full regression suite was running concurrently in that same resource domain;
+it was interrupted and has no valid final JUnit count. Neither overlap is proof
+of the individual timeout's cause. The failed candidate is preserved rather than
+reclassified. A later isolated run must not erase this evidence.
+
+A second controlled infrastructure defect was demonstrated in the DB fault
+proxy: socketserver's default TCP listen backlog is only five. Thirty-two real
+MongoDB clients connecting simultaneously generated **80 ListenOverflows / 80
+ListenDrops / 55 TCPTimeouts**, with maximum ping duration 3.142 seconds. Repeating
+the same workload with backlog 128 generated **zero** of those counters, with
+maximum duration 0.290 seconds. All 32 pings eventually succeeded in both cases;
+this comparison demonstrates unintended connection loss/delay, not attribution
+of all eight HTTP timeouts to that queue. Only the rehearsal-owned listener is
+changed; host TCP settings, MongoDB timeouts and production code are untouched.
+
+The proxy now uses backlog 128. Its regression opens two real 32-client bursts
+separated by an actual proxy cut. Additional finite diagnostics measure event-loop
+wakeup delay and resource-sampler gaps, without adjusting request deadlines.
+The isolated focused module with these corrections passed **14/14**, 56.13 seconds.
+A concurrent diagnostic run had 13 PASS / one negative-test subprocess timeout;
+that failed execution is retained, not described as a successful regression run.
+
+The same proxy comparison was repeated AFTER all other test workloads stopped:
+backlog five produced **86 ListenOverflows / 86 ListenDrops / 54 TCPTimeouts**,
+maximum ping 2.286 seconds; backlog 128 produced **zero**, maximum ping 0.273
+seconds. All 32 pings in each arm succeeded. Full individual sanitized timings and
+counter deltas are preserved in `profiles/task0052-proxy-backlog.json`.
+
+The three-minute queue diagnostic had zero HTTP errors but correctly returned
+FAIL for an unassociated `database_unavailable` job failure. Its source also
+changed during observation; it is not frozen-source certification. The harness
+must preserve failures it cannot associate with an actual controlled fault.
+
+The pre-cut active-job snapshot had a separate race: a Worker may claim a queued
+job between that read and `gate.interrupt()`. The corrected harness observes active
+rows immediately before AND after the actual cut using its independent control
+connection. It never marks every queued job as affected. A real-Mongo regression
+forces a claim exactly in that interval and also verifies that an unrelated queued
+row is excluded. This demonstrates the association race; it does not prove the
+cause of the already-cleaned-up job in the earlier diagnostic. Unexpected HTTP
+errors still always fail. Explicit proxy cut/resume times and bounded sanitized
+job-failure summaries are retained in the new evidence.
+
+The isolated full maintained 13-module catalog with the queue and scheduling
+diagnostics corrections actually completed: **10,675 PASS / 5,942 SKIP / zero
+failures**, 456.02 seconds. Skips are explicit adapter objective/constraint
+incompatibilities (5,934 oracle combinations and eight optimizer cases), not
+authorization, integrity, worker or staging tests. The final cut-association change
+is additionally exercised by its focused regression and committed-code hosted CI.
+
+Final focused module plus actual smoke workload: **16/16 PASS**, 85.67 seconds
+(15 focused cases plus the existing 75-second soak smoke). Frontend proof-contract
+unit tests: **5/5 PASS**. Frontend production build: **PASS**, 49.36 seconds. No
+frontend source changed after those local checks. `actionlint` and `git diff
+--check` also passed. Application cgroup gate was actually run and remains BLOCKED
+(`cgroup_delegation_missing`), exit 2, zero solvers launched.
+
+Fresh complete-hour and final-commit verification results will be recorded after
+execution. No full-hour PASS or production readiness is claimed at this checkpoint.
