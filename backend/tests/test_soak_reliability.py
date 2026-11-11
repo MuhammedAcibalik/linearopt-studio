@@ -67,6 +67,29 @@ def test_journal_measures_event_loop_stall_without_request_changes(tmp_path):
     finally:journal.close()
 
 
+def test_independent_scheduler_witness_observes_suspend_and_excludes_credentials(tmp_path,monkeypatch):
+    import signal
+    import time
+    from soak_scheduler import SchedulerCanary
+    monkeypatch.setenv('CLERK_SECRET_KEY','private-synthetic-fixture')
+    witness=SchedulerCanary(tmp_path/'scheduler.json')
+    try:
+        names={v.split(b'=',1)[0] for v in Path(f'/proc/{witness.process.pid}/environ').read_bytes().split(b'\0')}
+        assert b'CLERK_SECRET_KEY' not in names and b'GITHUB_TOKEN' not in names
+        witness.process.send_signal(signal.SIGSTOP)
+        time.sleep(.4)
+        witness.process.send_signal(signal.SIGCONT)
+        deadline=time.monotonic()+3
+        while witness.snapshot().get('max_wakeup_delay_seconds',0)<.25 and time.monotonic()<deadline:time.sleep(.05)
+        data=witness.snapshot()
+        assert data['max_wakeup_delay_seconds']>=.25 and data['recent_delays']
+        assert data['observation_only'] is True
+        assert 'private-synthetic-fixture' not in json.dumps(data)
+    finally:
+        witness.process.send_signal(signal.SIGCONT)
+        assert witness.close()==0
+
+
 def test_fault_proxy_accepts_real_mongo_reconnection_burst():
     """Monitors plus pool connections exceed socketserver's old backlog of five."""
     from concurrent.futures import ThreadPoolExecutor
@@ -188,3 +211,43 @@ except Exception:raise SystemExit(1)
     assert value['status']=='FAIL' and value['unexpected_requests']>0
     assert value['error_categories'].get('ConnectError',0)>0
     assert any(not e['processes_and_resources']['api'][0]['alive'] for e in value['failure_samples'])
+
+
+def test_real_read_timeout_remains_failure_with_scheduler_diagnostics(tmp_path):
+    output=tmp_path/'timeout.json'
+    bootstrap='''import sys,signal,threading
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+import staging_soak
+from types import SimpleNamespace
+from soak_diagnostics import HttpObserver
+original=HttpObserver.request
+stopped=False
+victim=None
+timer=None
+def resume():
+ if victim is not None and victim.poll() is None:victim.send_signal(signal.SIGCONT)
+def fail(self,*args,**kwargs):
+ global stopped,victim,timer
+ if not stopped:
+  stopped=True;victim=self.servers[0][0];victim.send_signal(signal.SIGSTOP)
+  timer=threading.Timer(12,resume);timer.start()
+ return original(self,*args,**kwargs)
+HttpObserver.request=fail
+try:staging_soak.run(SimpleNamespace(duration=10,interval=2,tenants=3,require_hard=False,output=Path(sys.argv[2])))
+except Exception:raise SystemExit(1)
+finally:
+ resume()
+ if timer is not None:timer.cancel();timer.join(timeout=2)
+'''
+    env={**os.environ,'OPENBLAS_NUM_THREADS':'1','OMP_NUM_THREADS':'1','MKL_NUM_THREADS':'1','NUMEXPR_NUM_THREADS':'1',
+         'CLERK_SECRET_KEY':'','CLERK_PUBLISHABLE_KEY':''}
+    result=subprocess.run([sys.executable,'-c',bootstrap,str(ROOT/'scripts'),str(output)],
+        env=env,capture_output=True,text=True,timeout=50)
+    assert result.returncode==1
+    value=json.loads(output.read_text())
+    assert value['status']=='FAIL' and value['error_categories'].get('ReadTimeout',0)>0
+    assert value['scheduler_witness']['samples']>0 and value['scheduler_exit_code']==0
+    assert value['process_cleanup']=={'api_exit_codes':[0,0],'worker_exit_codes':[0,0]}
+    errors=[e for e in value['failure_samples'] if e.get('failure')=='ReadTimeout']
+    assert errors and all(e['scheduler_witness']['observation_only'] for e in errors)

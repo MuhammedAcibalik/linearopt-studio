@@ -24,6 +24,7 @@ from job_store import JobStore,TERMINAL
 from worker_resources import capacity,marked_processes,terminate_execution
 from optimization.certification import verify_result
 from soak_diagnostics import HttpObserver,ResourceSampler,http_client,client_policy,quantiles,read_journal
+from soak_scheduler import SchedulerCanary
 
 SMALL={'stocks':[{'code':'S','length_mm':1000}], 'parts':[{'code':'P','length_mm':400,'quantity':2}], 'objectives':['stock_count']}
 MEDIUM={'stocks':[{'code':'S','length_mm':6000}],'parts':[{'code':'P'+str(i),'length_mm':257+i*43,'quantity':20} for i in range(10)],'objectives':['stock_count','scrap_length']}
@@ -102,7 +103,7 @@ def run(args):
         'client_policy':client_policy(),'error_categories':Counter(),'api_restarts':0,'process_events':[]}
     if args.duration>=3600:report['committed_source_start']=committed_source()
     started=time.monotonic();jobs=[];servers=[];workers=[];gate=TCPGate();deferred={}
-    sampler=None;observer=None;observed_executions=set();controlled_jobs=set()
+    sampler=None;observer=None;scheduler=None;observed_executions=set();controlled_jobs=set()
     measurements=threading.Lock()
     try:
         with tempfile.TemporaryDirectory(prefix='linearopt-soak-observe-') as td,database(args.tenants) as api,http_client() as client,ThreadPoolExecutor(args.tenants) as pool:
@@ -110,9 +111,12 @@ def run(args):
             journals=[Path(td)/('api-'+str(i)+'.json') for i in range(2)]
             servers=[start_api_process(api,mongo_uri=gate.uri,diagnostics=journals[i]) for i in range(2)]
             workers=[worker(api,gate.uri,args.require_hard),worker(api,gate.uri,args.require_hard)]
+            scheduler=SchedulerCanary(Path(td)/'scheduler.json')
+            api.cleanup.append(scheduler.close)
             sampler=ResourceSampler(servers,workers)
-            observer=HttpObserver(client,servers,workers,gate,journals,sampler,api.db)
+            observer=HttpObserver(client,servers,workers,gate,journals,sampler,api.db,scheduler)
             workload_started=time.monotonic()
+            last_progress=workload_started
             report['warmup_seconds']=round(workload_started-started,3)
             report['process_events']=[{'kind':kind,'slot':i,'event':'ready','workload_seconds':0}
                 for kind in ('api','worker') for i in range(2)]
@@ -219,10 +223,14 @@ def run(args):
                 report['peak_cgroup_usage_bytes']=max(report['peak_cgroup_usage_bytes'],capacity().current_bytes)
                 report['elapsed_seconds']=round(time.monotonic()-started,3)
                 report['workload_seconds']=round(time.monotonic()-workload_started,3)
-                if any(p.poll() is not None for p,_ in servers) or any(p.poll() is not None for p in workers):
+                if any(p.poll() is not None for p,_ in servers) or any(p.poll() is not None for p in workers) or scheduler.process.poll() is not None:
                     report['liveness_failure']=observer.context();raise RuntimeError('unplanned_process_exit')
                 if report['unexpected_requests']>=32:raise RuntimeError('bounded_failure_evidence_limit_reached')
                 save(args.output,report)
+                if time.monotonic()-last_progress>=30:
+                    print(json.dumps({k:report[k] for k in ('status','workload_seconds','iterations',
+                        'unexpected_requests','worker_restarts','database_interruptions')}),flush=True)
+                    last_progress=time.monotonic()
                 remaining=min(args.interval-(time.monotonic()-cycle),deadline-time.monotonic())
                 if remaining>0:time.sleep(remaining)  # bounded <= configured short sampling interval
             report['workload_seconds']=round(time.monotonic()-workload_started,3)
@@ -281,6 +289,8 @@ def run(args):
             report['job_latency_seconds']=quantiles(joblat)
             report['resources']=sampler.summary()
             report['api_diagnostics']=[read_journal(p) for p in journals]
+            report['scheduler_witness']=scheduler.snapshot()
+            assert report['scheduler_witness'].get('samples',0)>0,'missing_independent_scheduler_evidence'
             report['database_proxy']=gate.snapshot()
             report['source_digest_end']=source_digest()
             assert not report['duplicate_jobs'] and not report['orphan_processes'] and not report['unreleased_admissions'] and not report['unexpected_requests'] and not report['unfinished_process_resources']
@@ -302,6 +312,9 @@ def run(args):
         raise
     finally:
         if sampler:sampler.close()
+        if scheduler:
+            report['scheduler_exit_code']=scheduler.close()
+            report['scheduler_witness']=scheduler.snapshot()
         gate.resume()
         for p in workers:stop_worker(p)
         for p,_ in servers:stop_worker(p)
@@ -309,6 +322,8 @@ def run(args):
                                    'worker_exit_codes':[p.returncode for p in workers]}
         if report['status'] in ('PASS','SMOKE_PASS') and any(p.returncode!=0 for p in [*[p for p,_ in servers],*workers]):
             report['status']='FAIL';report['failure']='process_cleanup_did_not_exit_cleanly'
+        if report['status'] in ('PASS','SMOKE_PASS') and report.get('scheduler_exit_code')!=0:
+            report['status']='FAIL';report['failure']='scheduler_witness_cleanup_failed'
         gate.close()
         report['elapsed_seconds']=round(time.monotonic()-started,3);save(args.output,report)
         print(json.dumps({k:report.get(k) for k in ('status','elapsed_seconds','iterations','job_count','worker_restarts','database_interruptions','orphan_processes','unexpected_requests')}))

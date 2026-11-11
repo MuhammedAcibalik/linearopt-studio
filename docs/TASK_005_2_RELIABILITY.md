@@ -209,3 +209,55 @@ frontend source changed after those local checks. `actionlint` and `git diff
 
 Fresh complete-hour and final-commit verification results will be recorded after
 execution. No full-hour PASS or production readiness is claimed at this checkpoint.
+
+## Independent scheduling witness and hosted Development hour
+
+The `659cefd511f53e826d1b4da243c59c2dead8c5c4` candidate also passed actual
+GitHub verification, run `42893688539`: backend **10,676 PASS / 5,942 SKIP / zero
+failures**, frontend **5/5 PASS** and production build SUCCESS. The backend JUnit
+artifact is `synthetic-backend-results` (artifact `13800407345`).
+
+Its isolated local hour candidate nevertheless encountered **three ReadTimeout**
+outcomes. Both APIs remained alive, the proxy was enabled at backlog 128, and both
+API event loops recorded a simultaneous delay exceeding **13 seconds**. A separate
+shell/Python status-read command also stalled during this interval. The run was
+aborted at workload 1,133.681 seconds with both APIs and both Workers exiting zero.
+It is **FAIL**, never an hour PASS. Complete sanitized failure context is in
+`profiles/task0052-second-failed-candidate.json`. The backlog correction is therefore
+not presented as a demonstrated cure for these timeouts.
+
+This is evidence of a shared scheduling/availability gap, but does not identify
+the particular host/runtime component responsible. No production timeout,
+authentication, worker fencing or mathematical implementation is changed on the
+basis of that inference. The new independent stdlib-only scheduler witness records
+wakeup delays, prior report-write duration and cgroup CPU/throttling deltas. Its
+process inherits no identity credentials and imports neither application nor DB
+code. These measurements are observational: **every HTTP timeout still fails**.
+
+Focused regressions plus the real smoke: **18/18 PASS**, 85.93 seconds. New cases
+actually suspend/resume the independent witness and verify credential exclusion;
+another suspends a real API for 12 seconds and confirms real ReadTimeout outcomes
+still produce ordinary-soak FAIL with clean process cleanup. The required hosted
+focused count increases to 17; no maintained suite or assertion is removed.
+
+The existing verification workflow now has an opt-in `development_soak` input:
+
+```bash
+gh workflow run verification.yml --ref dev/phase-1-1-hardening -f development_soak=true
+```
+
+The backend first executes ALL maintained tests, then the exact committed strict
+3,600-second workload in the same read-only source container. Source checkout
+verification, pinned Mongo/Python images, actual kernel compatibility/readiness
+checks, isolated databases, frontend build, read-only repository permissions and
+all blocking assertions are retained. Only this opt-in lane gets a 90-minute job
+budget; ordinary checks retain 15 minutes. Separate concurrency groups prevent a
+later evidence-only push from canceling the running hour. Finite progress messages
+are emitted every 30 seconds. The full JSON is uploaded even on failure, and a
+blocking post-step publishes bounded measurements through GitHub annotations and
+checks actual duration, exact SHA/tree, zero unexplained failures and cleanup.
+
+This hosted lane is explicitly **supervised Development**, not delegated
+application cgroup evidence or a production deployment. The separate hard gate
+remains BLOCKED. A fresh local frozen-source run and the hosted lane still require
+actual execution before a long-running result can be claimed.

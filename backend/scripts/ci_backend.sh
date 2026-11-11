@@ -34,7 +34,7 @@ fi
   --mount "type=bind,src=$RUNNER_TEMP/mongodb-tools,dst=/run/mongodb-tools,readonly" \
   --mount "type=bind,src=$RUNNER_TEMP/prometheus-tools,dst=/run/prometheus-tools,readonly" \
   --workdir "$GITHUB_WORKSPACE/backend" \
-  --env RUNNER_TEMP --env RUN_PERF_BENCHMARK --env PYTHONDONTWRITEBYTECODE=1 \
+  --env RUNNER_TEMP --env RUN_PERF_BENCHMARK --env RUN_DEVELOPMENT_SOAK --env PYTHONDONTWRITEBYTECODE=1 \
   --env AUTHZ_TEST_MONGO_URL=mongodb://127.0.0.1:27018 --env MONGO_URL=mongodb://127.0.0.1:27018 \
   --env RECOVERY_TEST_MONGO_URL=mongodb://127.0.0.1:27019 \
   --env PROMETHEUS_BIN=/run/prometheus-tools/prometheus --env PROMTOOL_BIN=/run/prometheus-tools/promtool \
@@ -61,5 +61,9 @@ fi
       /tmp/linearopt-ci-python/bin/python scripts/benchmark_industrial.py \
         --output "$RUNNER_TEMP/industrial-performance.json" --label hosted-committed-code \
         --repeat 3 --limited-portfolio
+    fi
+    if [ "${RUN_DEVELOPMENT_SOAK:-0}" = 1 ]; then
+      /tmp/linearopt-ci-python/bin/python scripts/staging_soak.py \
+        --duration 3600 --interval 5 --tenants 3 --output "$RUNNER_TEMP/development-soak.json"
     fi
   '

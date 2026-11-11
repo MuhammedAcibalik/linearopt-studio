@@ -17,6 +17,11 @@ on:
         required: false
         default: false
         type: boolean
+      development_soak:
+        description: Run a strict 3600-second supervised Development workload after all backend tests; NOT hard containment
+        required: false
+        default: false
+        type: boolean
       evidence_run_id:
         description: Optional prior verification run whose runner/test failures should be summarized
         required: false
@@ -26,8 +31,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: verification-${{ github.ref }}
-  cancel-in-progress: true
+  group: verification-${{ github.ref }}-${{ inputs.development_soak && 'development-soak' || 'checks' }}
+  cancel-in-progress: ${{ !inputs.development_soak }}
 
 env:
   EXPECTED_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -37,12 +42,13 @@ jobs:
     # MongoDB 8.0.34's TCMalloc is incompatible with the reported 6.19+ kernel.
     # Check the actual kernel below; runner labels alone are not a compatibility guarantee.
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.development_soak && 90 || 15 }}
     defaults:
       run:
         shell: bash
     env:
       RUN_PERF_BENCHMARK: ${{ inputs.performance && '1' || '0' }}
+      RUN_DEVELOPMENT_SOAK: ${{ inputs.development_soak && '1' || '0' }}
       MONGO_IMAGE: mongo@sha256:b9924c330a8bbc5800fe9c69f04a84e221eca7b28fd049a0354147d9908fa142
       PYTHON_IMAGE: python@sha256:18d373e126e39c29c6d38e71e2f19ca66636568318fc95c7849c462b7f9d3d64
       PROMETHEUS_IMAGE: prom/prometheus@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
@@ -181,6 +187,39 @@ jobs:
       - name: Test authorization, integrity, workers and mathematical certification
         run: |
           bash backend/scripts/ci_backend.sh 2>&1 | tee "$RUNNER_TEMP/backend-execution.log"
+      - name: Require the actual complete Development hour when requested
+        if: always() && inputs.development_soak
+        run: |
+          python3 - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          path = Path(os.environ['RUNNER_TEMP']) / 'development-soak.json'
+          assert path.exists(), 'Development soak evidence missing'
+          data = json.loads(path.read_text())
+          fields = ('status', 'requested_seconds', 'workload_seconds', 'warmup_seconds', 'elapsed_seconds',
+                    'job_count', 'certified_results_verified', 'proof_statuses', 'requests', 'request_latency',
+                    'job_latency_seconds', 'throughput_jobs_per_second', 'worker_restarts', 'api_restarts',
+                    'database_interruptions', 'authorization_changes', 'rejected_fencing_writes',
+                    'unexpected_requests', 'error_categories', 'unexpected_job_failures', 'expected_fault_job_failures',
+                    'duplicate_jobs', 'orphan_processes', 'unreleased_admissions', 'unfinished_process_resources',
+                    'execution_generations_checked', 'job_retries', 'process_cleanup', 'scheduler_exit_code',
+                    'committed_source_start', 'committed_source_end', 'source_digest_start', 'source_digest_end')
+          summary = {key: data.get(key) for key in fields}
+          resources = data.get('resources', {})
+          summary['resources'] = {key: resources.get(key) for key in
+              ('samples', 'peaks', 'cgroup_cpu_seconds', 'cgroup_average_cpu_cores')}
+          witness = data.get('scheduler_witness', {})
+          summary['scheduler_witness'] = {key: witness.get(key) for key in
+              ('samples', 'max_wakeup_delay_seconds', 'observation_only')}
+          print('::notice title=Development hour result::' + json.dumps(summary, sort_keys=True).replace('%','%25'))
+          assert data['status'] == 'PASS' and data['requested_seconds'] == 3600 and data['workload_seconds'] >= 3600
+          assert data['committed_source_start'] == data['committed_source_end']
+          assert data['committed_source_end']['commit'] == os.environ['EXPECTED_COMMIT']
+          assert data['source_digest_start'] == data['source_digest_end']
+          assert data['unexpected_requests'] == data['duplicate_jobs'] == data['orphan_processes'] == 0
+          assert data['unreleased_admissions'] == data['unfinished_process_resources'] == 0
+          assert not data['unexpected_job_failures'] and data['certified_results_verified'] > 0
+          PYTHON
       - name: Publish actual JUnit counts and resource evidence
         if: always()
         run: |
@@ -278,7 +317,7 @@ jobs:
           from xml.etree import ElementTree
           root = Path(os.environ["RUNNER_TEMP"])
           cases = list(ElementTree.parse(root / "backend-results.xml").getroot().iter("testcase"))
-          for module, minimum in (("test_operational_integrity", 44), ("test_operational_security", 17), ("test_disaster_recovery", 10), ("test_organization_entitlements", 28), ("test_staging_gates", 10), ("test_soak_reliability", 15)):
+          for module, minimum in (("test_operational_integrity", 44), ("test_operational_security", 17), ("test_disaster_recovery", 10), ("test_organization_entitlements", 28), ("test_staging_gates", 10), ("test_soak_reliability", 17)):
               subset = [c for c in cases if module in c.get("classname", "")]
               assert len(subset) >= minimum and all(not any(c.find(k) is not None for k in ("failure", "error", "skipped")) for c in subset), module
               print(f"::notice title=Verified {module}::passed={len(subset)} skipped=0 failed=0")
@@ -304,6 +343,7 @@ jobs:
           name: synthetic-backend-results
           path: |
             ${{ runner.temp }}/backend-results.xml
+            ${{ runner.temp }}/development-soak.json
             ${{ runner.temp }}/kernel-oom.json
             ${{ runner.temp }}/backend-execution.log
             ${{ runner.temp }}/worker-measurements.json

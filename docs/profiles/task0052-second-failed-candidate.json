@@ -1,0 +1,4332 @@
+{
+  "status": "ABORTED",
+  "requested_seconds": 3600.0,
+  "authentication": "isolated ephemeral RSA, NOT real Clerk",
+  "execution_mode": "supervised Development fallback; NOT hard containment evidence",
+  "source_digest_start": "b856bef2e23f82c4223215c6ed6e7e478dce95f0e8bfb4ee1e5e98e3af44da03",
+  "requests": {
+    "201": 1336,
+    "404": 223,
+    "503": 15,
+    "200": 75,
+    "403": 15,
+    "transport_error": 3,
+    "429": 1
+  },
+  "proof_statuses": {},
+  "iterations": 224,
+  "worker_restarts": 15,
+  "database_interruptions": 15,
+  "authorization_changes": 30,
+  "rejected_fencing_writes": 13,
+  "duplicate_jobs": 0,
+  "orphan_processes": 0,
+  "unexpected_requests": 3,
+  "peak_worker_rss_bytes": 51245056,
+  "peak_cgroup_usage_bytes": 1942462464,
+  "failure_samples": [
+    {
+      "attempt": 976,
+      "phase": "healthy",
+      "method": "POST",
+      "route": "/api/jobs",
+      "api_slot": 0,
+      "started_monotonic_seconds": 5488.269311,
+      "failure": "ReadTimeout",
+      "duration_seconds": 14.004386,
+      "trace": [
+        {
+          "event": "connection.connect_tcp.started",
+          "elapsed_seconds": 0.000646
+        },
+        {
+          "event": "connection.connect_tcp.complete",
+          "elapsed_seconds": 0.0031
+        },
+        {
+          "event": "http11.send_request_headers.started",
+          "elapsed_seconds": 0.003249
+        },
+        {
+          "event": "http11.send_request_headers.complete",
+          "elapsed_seconds": 0.003641
+        },
+        {
+          "event": "http11.send_request_body.started",
+          "elapsed_seconds": 0.003654
+        },
+        {
+          "event": "http11.send_request_body.complete",
+          "elapsed_seconds": 0.003756
+        },
+        {
+          "event": "http11.receive_response_headers.started",
+          "elapsed_seconds": 0.003768
+        },
+        {
+          "event": "http11.receive_response_headers.failed",
+          "elapsed_seconds": 14.004111
+        },
+        {
+          "event": "http11.response_closed.complete",
+          "elapsed_seconds": 14.004231
+        }
+      ],
+      "processes_and_resources": {
+        "monotonic_seconds": 5502.396854,
+        "memory_limit_bytes": 34359738368,
+        "memory_current_bytes": 1663946752,
+        "memory_available_bytes": 32695791616,
+        "cpu_units": 4000,
+        "reliable": true,
+        "pressure": {},
+        "cpu_usage_usec": 6327959611,
+        "cpu_throttled_periods": 3120,
+        "api": [
+          {
+            "alive": true,
+            "exit_code": null,
+            "rss_bytes": 64217088,
+            "cpu_seconds": 31.51
+          },
+          {
+            "alive": true,
+            "exit_code": null,
+            "rss_bytes": 63991808,
+            "cpu_seconds": 26.61
+          }
+        ],
+        "worker": [
+          {
+            "alive": true,
+            "exit_code": null,
+            "rss_bytes": 51118080,
+            "cpu_seconds": 12.96
+          },
+          {
+            "alive": true,
+            "exit_code": null,
+            "rss_bytes": 50720768,
+            "cpu_seconds": 5.36
+          }
+        ]
+      },
+      "database_proxy": {
+        "enabled": true,
+        "interruptions": 9,
+        "resumptions": 9,
+        "open_pairs": 19,
+        "accepted": 258,
+        "closed": 239,
+        "response_drops": 0,
+        "listen_backlog": 128
+      },
+      "api_journals": [
+        {
+          "counters": {
+            "http_opened": 330,
+            "request_started": 587,
+            "http_closed": 330,
+            "db_pool_created": 1,
+            "db_pool_ready": 10,
+            "db_checkout_started": 9785,
+            "db_connection_created": 29,
+            "db_connection_ready": 29,
+            "db_checked_out": 9785,
+            "db_checked_in": 9784,
+            "request_completed": 585,
+            "db_pool_cleared": 9,
+            "db_connection_closed": 26,
+            "http_keepalive_expired": 6
+          },
+          "recent_events": [
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.111594
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.111694
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.11171
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.112248
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.11243
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.112453
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.11615
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.116308
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.116333
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.118778
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.119643
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.119713
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.119943
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.120103
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.12012
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.121792
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.122075
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.122159
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.122175
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.123582,
+              "attempt": 967,
+              "connection": 328,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.068242
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.126648
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.126764
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.126782
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.128358
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.128852
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.128885
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.130159
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.130871,
+              "attempt": 969,
+              "connection": 327,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.071989
+            },
+            {
+              "event": "request_started",
+              "monotonic_seconds": 5483.1556,
+              "attempt": 972,
+              "connection": 328,
+              "route": "/api/jobs",
+              "method": "POST"
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.160936
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.161
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.163393
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.163921
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.163947
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.165118
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.166225
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.166303
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.173542
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.17417
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.174196
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.175842
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.177684
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.177708
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.181487
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.181588
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.181604
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.183511
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.183822
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.183841
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.186361
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.186471
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.186488
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.192671
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.19301
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.19303
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.195799
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.195906
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.195945
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.196982
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.197078
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.197102
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.198232
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.198385
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.1984
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.200773
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.201058
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.201078
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.202989
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.203111
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.203128
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.204754
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.205253
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.20541
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.20685
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.207563,
+              "attempt": 972,
+              "connection": 328,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.051969
+            },
+            {
+              "event": "request_started",
+              "monotonic_seconds": 5483.222865,
+              "attempt": 973,
+              "connection": 328,
+              "route": "/api/jobs/{job_id}",
+              "method": "GET"
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.224714
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.224741
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.22567
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.226025
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.22606
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.227062
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.22743
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.227457
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.228335
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.228793
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.228825
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.230058
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.230511
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.230538
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.231439
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.231938,
+              "attempt": 973,
+              "connection": 328,
+              "route": "/api/jobs/{job_id}",
+              "method": "GET",
+              "status": 404,
+              "duration_seconds": 0.009214
+            },
+            {
+              "event": "http_keepalive_expired",
+              "monotonic_seconds": 5488.142579,
+              "connection": 327
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5488.14342,
+              "connection": 327,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_keepalive_expired",
+              "monotonic_seconds": 5488.260187,
+              "connection": 328
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5488.262067,
+              "connection": 328,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_opened",
+              "monotonic_seconds": 5488.273183,
+              "connection": 329
+            },
+            {
+              "event": "request_started",
+              "monotonic_seconds": 5488.665063,
+              "attempt": 976,
+              "connection": 329,
+              "route": "/api/jobs",
+              "method": "POST"
+            },
+            {
+              "event": "http_opened",
+              "monotonic_seconds": 5488.703228,
+              "connection": 330
+            },
+            {
+              "event": "request_started",
+              "monotonic_seconds": 5488.924179,
+              "attempt": 974,
+              "connection": 330,
+              "route": "/api/jobs",
+              "method": "POST"
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5502.285483,
+              "connection": 330,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5502.301577,
+              "connection": 329,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.313219
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.313312
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.31353
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.313565
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.320226
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.320463
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.322181
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.322311
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.322928
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.322963
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.32617
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.328385
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.329045
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.329079
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.333659
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.334162
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.366158
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.368911
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.369659
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.369737
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.373851
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.374163
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.374197
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.380615
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.381319
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.38135
+            }
+          ],
+          "open_http_connections": 0,
+          "event_loop_samples": 6405,
+          "event_loop_max_delay_seconds": 13.485725,
+          "monotonic_seconds": 5502.38301,
+          "uptime_seconds": 673.245466,
+          "operational_events": {
+            "database_failure": 9
+          },
+          "settings": {
+            "pool_max": 100,
+            "pool_min": 0,
+            "pool_max_connecting": 2,
+            "wait_queue_timeout_seconds": null,
+            "connect_timeout_seconds": 3.0,
+            "socket_timeout_seconds": 5.0,
+            "http_keepalive_seconds": 5.0
+          }
+        },
+        {
+          "counters": {
+            "http_opened": 291,
+            "request_started": 393,
+            "http_closed": 291,
+            "db_pool_created": 1,
+            "db_pool_ready": 10,
+            "db_checkout_started": 7286,
+            "db_connection_created": 29,
+            "db_connection_ready": 29,
+            "db_checked_out": 7286,
+            "db_checked_in": 7286,
+            "request_completed": 392,
+            "db_pool_cleared": 10,
+            "db_connection_closed": 29,
+            "http_keepalive_expired": 8
+          },
+          "recent_events": [
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.136181
+            },
+            {
+              "event": "http_opened",
+              "monotonic_seconds": 5483.138422,
+              "connection": 290
+            },
+            {
+              "event": "request_started",
+              "monotonic_seconds": 5483.138856,
+              "attempt": 971,
+              "connection": 290,
+              "route": "/api/jobs",
+              "method": "POST"
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.140785
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.140917
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.140939
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.142665
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.142751
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.143249
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.143336
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.143603
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.144513
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.144546
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.14481
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.145189
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.145214
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.146447
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.146838
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.146861
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.148132
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.148709
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.148916
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.14894
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.149589
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.149622
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.150028
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.150833
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.150996
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.151019
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.151973,
+              "attempt": 968,
+              "connection": 288,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.094654
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.152321
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.153468
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.153499
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.15442
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.155491
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.155525
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.156581
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.156701
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.156725
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.160542
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.161426
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.161458
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.162919
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.163752
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.163784
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.164383
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.164494
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.164515
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.165137
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.165253
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.165308
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.16797
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.169868
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.169899
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.173313
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.174316
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.174349
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.174522
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.174613
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.174631
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.176121
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.176443
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.176472
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.177121
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.179249
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.179308
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.181427
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.181599
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.181623
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.182037
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.182188
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.182209
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.183592
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.18602
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.186054
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.186392
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.187563
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.187603
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.189696
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.189989
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.190014
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.192957
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.193674
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.193704
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.194097
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.194366
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.194454
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.196239
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.196742
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.196775
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.197419
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.198158
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.198191
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.198861
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.19954,
+              "attempt": 971,
+              "connection": 290,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.060689
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.201431
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.201591
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.201615
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.20325
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.203913
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.203945
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.206962
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.208992,
+              "attempt": 970,
+              "connection": 289,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.082156
+            },
+            {
+              "event": "http_keepalive_expired",
+              "monotonic_seconds": 5488.19913,
+              "connection": 288
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5488.206214,
+              "connection": 288,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_keepalive_expired",
+              "monotonic_seconds": 5488.206857,
+              "connection": 290
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5488.206955,
+              "connection": 290,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_keepalive_expired",
+              "monotonic_seconds": 5488.228183,
+              "connection": 289
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5488.228333,
+              "connection": 289,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_opened",
+              "monotonic_seconds": 5488.427988,
+              "connection": 291
+            },
+            {
+              "event": "request_started",
+              "monotonic_seconds": 5488.667308,
+              "attempt": 975,
+              "connection": 291,
+              "route": "/api/jobs",
+              "method": "POST"
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5488.682391
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5488.682461
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5488.69683
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5488.699419
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5488.699454
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5488.705524
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5488.708164
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5488.708197
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5488.886263
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5488.905906
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5488.906172
+            },
+            {
+              "event": "db_pool_cleared",
+              "monotonic_seconds": 5502.177739
+            },
+            {
+              "event": "db_connection_closed",
+              "monotonic_seconds": 5502.177864
+            },
+            {
+              "event": "db_connection_closed",
+              "monotonic_seconds": 5502.177928
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.179977
+            },
+            {
+              "event": "db_connection_closed",
+              "monotonic_seconds": 5502.180107
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5502.274186,
+              "connection": 291,
+              "reason": "peer_or_normal_close"
+            }
+          ],
+          "open_http_connections": 0,
+          "event_loop_samples": 6398,
+          "event_loop_max_delay_seconds": 13.214493,
+          "monotonic_seconds": 5502.288244,
+          "uptime_seconds": 672.381459,
+          "operational_events": {},
+          "settings": {
+            "pool_max": 100,
+            "pool_min": 0,
+            "pool_max_connecting": 2,
+            "wait_queue_timeout_seconds": null,
+            "connect_timeout_seconds": 3.0,
+            "socket_timeout_seconds": 5.0,
+            "http_keepalive_seconds": 5.0
+          }
+        }
+      ],
+      "worker_operational_counters": {
+        "metrics": {
+          "claim_success": 367,
+          "claim_conflict": 44,
+          "lease_renewal_failure": 5,
+          "recovered": 10,
+          "retry_exhausted": 0,
+          "running": 6,
+          "processed": 361
+        },
+        "events": {
+          "worker_recovered": 10,
+          "database_failure": 17,
+          "fence_rejected": 1,
+          "lease_lost": 1
+        }
+      }
+    },
+    {
+      "attempt": 974,
+      "phase": "healthy",
+      "method": "POST",
+      "route": "/api/jobs",
+      "api_slot": 0,
+      "started_monotonic_seconds": 5488.234734,
+      "failure": "ReadTimeout",
+      "duration_seconds": 14.039031,
+      "trace": [
+        {
+          "event": "connection.connect_tcp.started",
+          "elapsed_seconds": 0.442428
+        },
+        {
+          "event": "connection.connect_tcp.complete",
+          "elapsed_seconds": 0.442838
+        },
+        {
+          "event": "http11.send_request_headers.started",
+          "elapsed_seconds": 0.443031
+        },
+        {
+          "event": "http11.send_request_headers.complete",
+          "elapsed_seconds": 0.44374
+        },
+        {
+          "event": "http11.send_request_body.started",
+          "elapsed_seconds": 0.443753
+        },
+        {
+          "event": "http11.send_request_body.complete",
+          "elapsed_seconds": 0.443873
+        },
+        {
+          "event": "http11.receive_response_headers.started",
+          "elapsed_seconds": 0.443881
+        },
+        {
+          "event": "http11.receive_response_headers.failed",
+          "elapsed_seconds": 13.731506
+        },
+        {
+          "event": "http11.response_closed.complete",
+          "elapsed_seconds": 13.732104
+        }
+      ],
+      "processes_and_resources": {
+        "monotonic_seconds": 5502.399526,
+        "memory_limit_bytes": 34359738368,
+        "memory_current_bytes": 1664208896,
+        "memory_available_bytes": 32695529472,
+        "cpu_units": 4000,
+        "reliable": true,
+        "pressure": {},
+        "cpu_usage_usec": 6327971568,
+        "cpu_throttled_periods": 3120,
+        "api": [
+          {
+            "alive": true,
+            "exit_code": null,
+            "rss_bytes": 64217088,
+            "cpu_seconds": 31.51
+          },
+          {
+            "alive": true,
+            "exit_code": null,
+            "rss_bytes": 63991808,
+            "cpu_seconds": 26.61
+          }
+        ],
+        "worker": [
+          {
+            "alive": true,
+            "exit_code": null,
+            "rss_bytes": 51118080,
+            "cpu_seconds": 12.96
+          },
+          {
+            "alive": true,
+            "exit_code": null,
+            "rss_bytes": 50720768,
+            "cpu_seconds": 5.36
+          }
+        ]
+      },
+      "database_proxy": {
+        "enabled": true,
+        "interruptions": 9,
+        "resumptions": 9,
+        "open_pairs": 19,
+        "accepted": 258,
+        "closed": 239,
+        "response_drops": 0,
+        "listen_backlog": 128
+      },
+      "api_journals": [
+        {
+          "counters": {
+            "http_opened": 330,
+            "request_started": 587,
+            "http_closed": 330,
+            "db_pool_created": 1,
+            "db_pool_ready": 10,
+            "db_checkout_started": 9785,
+            "db_connection_created": 29,
+            "db_connection_ready": 29,
+            "db_checked_out": 9785,
+            "db_checked_in": 9784,
+            "request_completed": 585,
+            "db_pool_cleared": 9,
+            "db_connection_closed": 26,
+            "http_keepalive_expired": 6
+          },
+          "recent_events": [
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.111594
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.111694
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.11171
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.112248
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.11243
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.112453
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.11615
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.116308
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.116333
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.118778
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.119643
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.119713
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.119943
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.120103
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.12012
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.121792
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.122075
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.122159
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.122175
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.123582,
+              "attempt": 967,
+              "connection": 328,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.068242
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.126648
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.126764
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.126782
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.128358
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.128852
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.128885
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.130159
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.130871,
+              "attempt": 969,
+              "connection": 327,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.071989
+            },
+            {
+              "event": "request_started",
+              "monotonic_seconds": 5483.1556,
+              "attempt": 972,
+              "connection": 328,
+              "route": "/api/jobs",
+              "method": "POST"
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.160936
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.161
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.163393
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.163921
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.163947
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.165118
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.166225
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.166303
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.173542
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.17417
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.174196
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.175842
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.177684
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.177708
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.181487
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.181588
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.181604
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.183511
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.183822
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.183841
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.186361
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.186471
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.186488
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.192671
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.19301
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.19303
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.195799
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.195906
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.195945
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.196982
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.197078
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.197102
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.198232
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.198385
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.1984
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.200773
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.201058
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.201078
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.202989
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.203111
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.203128
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.204754
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.205253
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.20541
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.20685
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.207563,
+              "attempt": 972,
+              "connection": 328,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.051969
+            },
+            {
+              "event": "request_started",
+              "monotonic_seconds": 5483.222865,
+              "attempt": 973,
+              "connection": 328,
+              "route": "/api/jobs/{job_id}",
+              "method": "GET"
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.224714
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.224741
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.22567
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.226025
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.22606
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.227062
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.22743
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.227457
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.228335
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.228793
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.228825
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.230058
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.230511
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.230538
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.231439
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.231938,
+              "attempt": 973,
+              "connection": 328,
+              "route": "/api/jobs/{job_id}",
+              "method": "GET",
+              "status": 404,
+              "duration_seconds": 0.009214
+            },
+            {
+              "event": "http_keepalive_expired",
+              "monotonic_seconds": 5488.142579,
+              "connection": 327
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5488.14342,
+              "connection": 327,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_keepalive_expired",
+              "monotonic_seconds": 5488.260187,
+              "connection": 328
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5488.262067,
+              "connection": 328,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_opened",
+              "monotonic_seconds": 5488.273183,
+              "connection": 329
+            },
+            {
+              "event": "request_started",
+              "monotonic_seconds": 5488.665063,
+              "attempt": 976,
+              "connection": 329,
+              "route": "/api/jobs",
+              "method": "POST"
+            },
+            {
+              "event": "http_opened",
+              "monotonic_seconds": 5488.703228,
+              "connection": 330
+            },
+            {
+              "event": "request_started",
+              "monotonic_seconds": 5488.924179,
+              "attempt": 974,
+              "connection": 330,
+              "route": "/api/jobs",
+              "method": "POST"
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5502.285483,
+              "connection": 330,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5502.301577,
+              "connection": 329,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.313219
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.313312
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.31353
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.313565
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.320226
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.320463
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.322181
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.322311
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.322928
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.322963
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.32617
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.328385
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.329045
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.329079
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.333659
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.334162
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.366158
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.368911
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.369659
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.369737
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.373851
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.374163
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.374197
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.380615
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.381319
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.38135
+            }
+          ],
+          "open_http_connections": 0,
+          "event_loop_samples": 6405,
+          "event_loop_max_delay_seconds": 13.485725,
+          "monotonic_seconds": 5502.38301,
+          "uptime_seconds": 673.245466,
+          "operational_events": {
+            "database_failure": 9
+          },
+          "settings": {
+            "pool_max": 100,
+            "pool_min": 0,
+            "pool_max_connecting": 2,
+            "wait_queue_timeout_seconds": null,
+            "connect_timeout_seconds": 3.0,
+            "socket_timeout_seconds": 5.0,
+            "http_keepalive_seconds": 5.0
+          }
+        },
+        {
+          "counters": {
+            "http_opened": 291,
+            "request_started": 393,
+            "http_closed": 291,
+            "db_pool_created": 1,
+            "db_pool_ready": 11,
+            "db_checkout_started": 7289,
+            "db_connection_created": 30,
+            "db_connection_ready": 30,
+            "db_checked_out": 7289,
+            "db_checked_in": 7288,
+            "request_completed": 392,
+            "db_pool_cleared": 10,
+            "db_connection_closed": 29,
+            "http_keepalive_expired": 8
+          },
+          "recent_events": [
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.144513
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.144546
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.14481
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.145189
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.145214
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.146447
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.146838
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.146861
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.148132
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.148709
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.148916
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.14894
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.149589
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.149622
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.150028
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.150833
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.150996
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.151019
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.151973,
+              "attempt": 968,
+              "connection": 288,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.094654
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.152321
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.153468
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.153499
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.15442
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.155491
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.155525
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.156581
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.156701
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.156725
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.160542
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.161426
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.161458
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.162919
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.163752
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.163784
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.164383
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.164494
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.164515
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.165137
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.165253
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.165308
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.16797
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.169868
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.169899
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.173313
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.174316
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.174349
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.174522
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.174613
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.174631
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.176121
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.176443
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.176472
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.177121
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.179249
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.179308
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.181427
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.181599
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.181623
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.182037
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.182188
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.182209
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.183592
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.18602
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.186054
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.186392
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.187563
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.187603
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.189696
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.189989
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.190014
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.192957
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.193674
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.193704
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.194097
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.194366
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.194454
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.196239
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.196742
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.196775
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.197419
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.198158
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.198191
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.198861
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.19954,
+              "attempt": 971,
+              "connection": 290,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.060689
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.201431
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.201591
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.201615
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.20325
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.203913
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.203945
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.206962
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.208992,
+              "attempt": 970,
+              "connection": 289,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.082156
+            },
+            {
+              "event": "http_keepalive_expired",
+              "monotonic_seconds": 5488.19913,
+              "connection": 288
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5488.206214,
+              "connection": 288,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_keepalive_expired",
+              "monotonic_seconds": 5488.206857,
+              "connection": 290
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5488.206955,
+              "connection": 290,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_keepalive_expired",
+              "monotonic_seconds": 5488.228183,
+              "connection": 289
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5488.228333,
+              "connection": 289,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_opened",
+              "monotonic_seconds": 5488.427988,
+              "connection": 291
+            },
+            {
+              "event": "request_started",
+              "monotonic_seconds": 5488.667308,
+              "attempt": 975,
+              "connection": 291,
+              "route": "/api/jobs",
+              "method": "POST"
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5488.682391
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5488.682461
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5488.69683
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5488.699419
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5488.699454
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5488.705524
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5488.708164
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5488.708197
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5488.886263
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5488.905906
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5488.906172
+            },
+            {
+              "event": "db_pool_cleared",
+              "monotonic_seconds": 5502.177739
+            },
+            {
+              "event": "db_connection_closed",
+              "monotonic_seconds": 5502.177864
+            },
+            {
+              "event": "db_connection_closed",
+              "monotonic_seconds": 5502.177928
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.179977
+            },
+            {
+              "event": "db_connection_closed",
+              "monotonic_seconds": 5502.180107
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5502.274186,
+              "connection": 291,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "db_pool_ready",
+              "monotonic_seconds": 5502.303683
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.305217
+            },
+            {
+              "event": "db_connection_created",
+              "monotonic_seconds": 5502.305247
+            },
+            {
+              "event": "db_connection_ready",
+              "monotonic_seconds": 5502.324069
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.324093
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.328603
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.328763
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.328783
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.366918
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.394319
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.394458
+            }
+          ],
+          "open_http_connections": 0,
+          "event_loop_samples": 6399,
+          "event_loop_max_delay_seconds": 13.214493,
+          "monotonic_seconds": 5502.397531,
+          "uptime_seconds": 672.490746,
+          "operational_events": {},
+          "settings": {
+            "pool_max": 100,
+            "pool_min": 0,
+            "pool_max_connecting": 2,
+            "wait_queue_timeout_seconds": null,
+            "connect_timeout_seconds": 3.0,
+            "socket_timeout_seconds": 5.0,
+            "http_keepalive_seconds": 5.0
+          }
+        }
+      ],
+      "worker_operational_counters": {
+        "metrics": {
+          "claim_success": 367,
+          "claim_conflict": 44,
+          "lease_renewal_failure": 5,
+          "recovered": 10,
+          "retry_exhausted": 0,
+          "running": 6,
+          "processed": 361
+        },
+        "events": {
+          "worker_recovered": 10,
+          "database_failure": 17,
+          "fence_rejected": 1,
+          "lease_lost": 1
+        }
+      }
+    },
+    {
+      "attempt": 975,
+      "phase": "healthy",
+      "method": "POST",
+      "route": "/api/jobs",
+      "api_slot": 1,
+      "started_monotonic_seconds": 5488.267665,
+      "failure": "ReadTimeout",
+      "duration_seconds": 14.006332,
+      "trace": [
+        {
+          "event": "connection.connect_tcp.started",
+          "elapsed_seconds": 0.005703
+        },
+        {
+          "event": "connection.connect_tcp.complete",
+          "elapsed_seconds": 0.079265
+        },
+        {
+          "event": "http11.send_request_headers.started",
+          "elapsed_seconds": 0.080203
+        },
+        {
+          "event": "http11.send_request_headers.complete",
+          "elapsed_seconds": 0.403799
+        },
+        {
+          "event": "http11.send_request_body.started",
+          "elapsed_seconds": 0.411047
+        },
+        {
+          "event": "http11.send_request_body.complete",
+          "elapsed_seconds": 0.411215
+        },
+        {
+          "event": "http11.receive_response_headers.started",
+          "elapsed_seconds": 0.411221
+        },
+        {
+          "event": "http11.receive_response_headers.failed",
+          "elapsed_seconds": 13.869108
+        },
+        {
+          "event": "http11.response_closed.complete",
+          "elapsed_seconds": 14.006232
+        }
+      ],
+      "processes_and_resources": {
+        "monotonic_seconds": 5502.40924,
+        "memory_limit_bytes": 34359738368,
+        "memory_current_bytes": 1663946752,
+        "memory_available_bytes": 32695791616,
+        "cpu_units": 4000,
+        "reliable": true,
+        "pressure": {},
+        "cpu_usage_usec": 6328004130,
+        "cpu_throttled_periods": 3120,
+        "api": [
+          {
+            "alive": true,
+            "exit_code": null,
+            "rss_bytes": 64217088,
+            "cpu_seconds": 31.52
+          },
+          {
+            "alive": true,
+            "exit_code": null,
+            "rss_bytes": 63991808,
+            "cpu_seconds": 26.62
+          }
+        ],
+        "worker": [
+          {
+            "alive": true,
+            "exit_code": null,
+            "rss_bytes": 51118080,
+            "cpu_seconds": 12.96
+          },
+          {
+            "alive": true,
+            "exit_code": null,
+            "rss_bytes": 50720768,
+            "cpu_seconds": 5.36
+          }
+        ]
+      },
+      "database_proxy": {
+        "enabled": true,
+        "interruptions": 9,
+        "resumptions": 9,
+        "open_pairs": 19,
+        "accepted": 258,
+        "closed": 239,
+        "response_drops": 0,
+        "listen_backlog": 128
+      },
+      "api_journals": [
+        {
+          "counters": {
+            "http_opened": 330,
+            "request_started": 587,
+            "http_closed": 330,
+            "db_pool_created": 1,
+            "db_pool_ready": 10,
+            "db_checkout_started": 9785,
+            "db_connection_created": 29,
+            "db_connection_ready": 29,
+            "db_checked_out": 9785,
+            "db_checked_in": 9784,
+            "request_completed": 585,
+            "db_pool_cleared": 9,
+            "db_connection_closed": 26,
+            "http_keepalive_expired": 6
+          },
+          "recent_events": [
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.111594
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.111694
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.11171
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.112248
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.11243
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.112453
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.11615
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.116308
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.116333
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.118778
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.119643
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.119713
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.119943
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.120103
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.12012
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.121792
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.122075
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.122159
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.122175
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.123582,
+              "attempt": 967,
+              "connection": 328,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.068242
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.126648
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.126764
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.126782
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.128358
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.128852
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.128885
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.130159
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.130871,
+              "attempt": 969,
+              "connection": 327,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.071989
+            },
+            {
+              "event": "request_started",
+              "monotonic_seconds": 5483.1556,
+              "attempt": 972,
+              "connection": 328,
+              "route": "/api/jobs",
+              "method": "POST"
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.160936
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.161
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.163393
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.163921
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.163947
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.165118
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.166225
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.166303
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.173542
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.17417
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.174196
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.175842
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.177684
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.177708
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.181487
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.181588
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.181604
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.183511
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.183822
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.183841
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.186361
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.186471
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.186488
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.192671
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.19301
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.19303
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.195799
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.195906
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.195945
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.196982
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.197078
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.197102
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.198232
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.198385
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.1984
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.200773
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.201058
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.201078
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.202989
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.203111
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.203128
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.204754
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.205253
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.20541
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.20685
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.207563,
+              "attempt": 972,
+              "connection": 328,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.051969
+            },
+            {
+              "event": "request_started",
+              "monotonic_seconds": 5483.222865,
+              "attempt": 973,
+              "connection": 328,
+              "route": "/api/jobs/{job_id}",
+              "method": "GET"
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.224714
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.224741
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.22567
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.226025
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.22606
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.227062
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.22743
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.227457
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.228335
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.228793
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.228825
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.230058
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.230511
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.230538
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.231439
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.231938,
+              "attempt": 973,
+              "connection": 328,
+              "route": "/api/jobs/{job_id}",
+              "method": "GET",
+              "status": 404,
+              "duration_seconds": 0.009214
+            },
+            {
+              "event": "http_keepalive_expired",
+              "monotonic_seconds": 5488.142579,
+              "connection": 327
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5488.14342,
+              "connection": 327,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_keepalive_expired",
+              "monotonic_seconds": 5488.260187,
+              "connection": 328
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5488.262067,
+              "connection": 328,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_opened",
+              "monotonic_seconds": 5488.273183,
+              "connection": 329
+            },
+            {
+              "event": "request_started",
+              "monotonic_seconds": 5488.665063,
+              "attempt": 976,
+              "connection": 329,
+              "route": "/api/jobs",
+              "method": "POST"
+            },
+            {
+              "event": "http_opened",
+              "monotonic_seconds": 5488.703228,
+              "connection": 330
+            },
+            {
+              "event": "request_started",
+              "monotonic_seconds": 5488.924179,
+              "attempt": 974,
+              "connection": 330,
+              "route": "/api/jobs",
+              "method": "POST"
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5502.285483,
+              "connection": 330,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5502.301577,
+              "connection": 329,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.313219
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.313312
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.31353
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.313565
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.320226
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.320463
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.322181
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.322311
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.322928
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.322963
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.32617
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.328385
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.329045
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.329079
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.333659
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.334162
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.366158
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.368911
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.369659
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.369737
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.373851
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.374163
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.374197
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.380615
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.381319
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.38135
+            }
+          ],
+          "open_http_connections": 0,
+          "event_loop_samples": 6405,
+          "event_loop_max_delay_seconds": 13.485725,
+          "monotonic_seconds": 5502.38301,
+          "uptime_seconds": 673.245466,
+          "operational_events": {
+            "database_failure": 9
+          },
+          "settings": {
+            "pool_max": 100,
+            "pool_min": 0,
+            "pool_max_connecting": 2,
+            "wait_queue_timeout_seconds": null,
+            "connect_timeout_seconds": 3.0,
+            "socket_timeout_seconds": 5.0,
+            "http_keepalive_seconds": 5.0
+          }
+        },
+        {
+          "counters": {
+            "http_opened": 291,
+            "request_started": 393,
+            "http_closed": 291,
+            "db_pool_created": 1,
+            "db_pool_ready": 11,
+            "db_checkout_started": 7289,
+            "db_connection_created": 30,
+            "db_connection_ready": 30,
+            "db_checked_out": 7289,
+            "db_checked_in": 7288,
+            "request_completed": 392,
+            "db_pool_cleared": 10,
+            "db_connection_closed": 29,
+            "http_keepalive_expired": 8
+          },
+          "recent_events": [
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.144513
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.144546
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.14481
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.145189
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.145214
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.146447
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.146838
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.146861
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.148132
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.148709
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.148916
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.14894
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.149589
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.149622
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.150028
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.150833
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.150996
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.151019
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.151973,
+              "attempt": 968,
+              "connection": 288,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.094654
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.152321
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.153468
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.153499
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.15442
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.155491
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.155525
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.156581
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.156701
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.156725
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.160542
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.161426
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.161458
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.162919
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.163752
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.163784
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.164383
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.164494
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.164515
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.165137
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.165253
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.165308
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.16797
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.169868
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.169899
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.173313
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.174316
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.174349
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.174522
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.174613
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.174631
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.176121
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.176443
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.176472
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.177121
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.179249
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.179308
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.181427
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.181599
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.181623
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.182037
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.182188
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.182209
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.183592
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.18602
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.186054
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.186392
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.187563
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.187603
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.189696
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.189989
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.190014
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.192957
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.193674
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.193704
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.194097
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.194366
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.194454
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.196239
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.196742
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.196775
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.197419
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.198158
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.198191
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.198861
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.19954,
+              "attempt": 971,
+              "connection": 290,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.060689
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.201431
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.201591
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.201615
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.20325
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5483.203913
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5483.203945
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5483.206962
+            },
+            {
+              "event": "request_completed",
+              "monotonic_seconds": 5483.208992,
+              "attempt": 970,
+              "connection": 289,
+              "route": "/api/jobs",
+              "method": "POST",
+              "status": 201,
+              "duration_seconds": 0.082156
+            },
+            {
+              "event": "http_keepalive_expired",
+              "monotonic_seconds": 5488.19913,
+              "connection": 288
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5488.206214,
+              "connection": 288,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_keepalive_expired",
+              "monotonic_seconds": 5488.206857,
+              "connection": 290
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5488.206955,
+              "connection": 290,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_keepalive_expired",
+              "monotonic_seconds": 5488.228183,
+              "connection": 289
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5488.228333,
+              "connection": 289,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "http_opened",
+              "monotonic_seconds": 5488.427988,
+              "connection": 291
+            },
+            {
+              "event": "request_started",
+              "monotonic_seconds": 5488.667308,
+              "attempt": 975,
+              "connection": 291,
+              "route": "/api/jobs",
+              "method": "POST"
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5488.682391
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5488.682461
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5488.69683
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5488.699419
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5488.699454
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5488.705524
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5488.708164
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5488.708197
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5488.886263
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5488.905906
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5488.906172
+            },
+            {
+              "event": "db_pool_cleared",
+              "monotonic_seconds": 5502.177739
+            },
+            {
+              "event": "db_connection_closed",
+              "monotonic_seconds": 5502.177864
+            },
+            {
+              "event": "db_connection_closed",
+              "monotonic_seconds": 5502.177928
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.179977
+            },
+            {
+              "event": "db_connection_closed",
+              "monotonic_seconds": 5502.180107
+            },
+            {
+              "event": "http_closed",
+              "monotonic_seconds": 5502.274186,
+              "connection": 291,
+              "reason": "peer_or_normal_close"
+            },
+            {
+              "event": "db_pool_ready",
+              "monotonic_seconds": 5502.303683
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.305217
+            },
+            {
+              "event": "db_connection_created",
+              "monotonic_seconds": 5502.305247
+            },
+            {
+              "event": "db_connection_ready",
+              "monotonic_seconds": 5502.324069
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.324093
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.328603
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.328763
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.328783
+            },
+            {
+              "event": "db_checked_in",
+              "monotonic_seconds": 5502.366918
+            },
+            {
+              "event": "db_checkout_started",
+              "monotonic_seconds": 5502.394319
+            },
+            {
+              "event": "db_checked_out",
+              "monotonic_seconds": 5502.394458
+            }
+          ],
+          "open_http_connections": 0,
+          "event_loop_samples": 6399,
+          "event_loop_max_delay_seconds": 13.214493,
+          "monotonic_seconds": 5502.397531,
+          "uptime_seconds": 672.490746,
+          "operational_events": {},
+          "settings": {
+            "pool_max": 100,
+            "pool_min": 0,
+            "pool_max_connecting": 2,
+            "wait_queue_timeout_seconds": null,
+            "connect_timeout_seconds": 3.0,
+            "socket_timeout_seconds": 5.0,
+            "http_keepalive_seconds": 5.0
+          }
+        }
+      ],
+      "worker_operational_counters": {
+        "metrics": {
+          "claim_success": 367,
+          "claim_conflict": 44,
+          "lease_renewal_failure": 5,
+          "recovered": 10,
+          "retry_exhausted": 0,
+          "running": 6,
+          "processed": 361
+        },
+        "events": {
+          "worker_recovered": 10,
+          "database_failure": 17,
+          "fence_rejected": 1,
+          "lease_lost": 1
+        }
+      }
+    }
+  ],
+  "client_policy": {
+    "timeout_seconds": 10.0,
+    "max_connections": 100,
+    "max_keepalive_connections": 20,
+    "keepalive_expiry_seconds": 1.0,
+    "automatic_transport_retries": 0
+  },
+  "error_categories": {
+    "ReadTimeout": 3
+  },
+  "api_restarts": 0,
+  "process_events": [
+    {
+      "kind": "api",
+      "slot": 0,
+      "event": "ready",
+      "workload_seconds": 0
+    },
+    {
+      "kind": "api",
+      "slot": 1,
+      "event": "ready",
+      "workload_seconds": 0
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "ready",
+      "workload_seconds": 0
+    },
+    {
+      "kind": "worker",
+      "slot": 1,
+      "event": "ready",
+      "workload_seconds": 0
+    },
+    {
+      "kind": "database_proxy",
+      "event": "controlled_interrupt",
+      "workload_seconds": 10.191
+    },
+    {
+      "kind": "database_proxy",
+      "event": "resume",
+      "workload_seconds": 13.202
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "controlled_kill",
+      "exit_code": -9,
+      "workload_seconds": 38.201
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "ready",
+      "workload_seconds": 38.758
+    },
+    {
+      "kind": "database_proxy",
+      "event": "controlled_interrupt",
+      "workload_seconds": 85.212
+    },
+    {
+      "kind": "database_proxy",
+      "event": "resume",
+      "workload_seconds": 88.223
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "controlled_kill",
+      "exit_code": -9,
+      "workload_seconds": 110.434
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "ready",
+      "workload_seconds": 111.277
+    },
+    {
+      "kind": "database_proxy",
+      "event": "controlled_interrupt",
+      "workload_seconds": 160.229
+    },
+    {
+      "kind": "database_proxy",
+      "event": "resume",
+      "workload_seconds": 163.736
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "controlled_kill",
+      "exit_code": -9,
+      "workload_seconds": 185.286
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "ready",
+      "workload_seconds": 186.005
+    },
+    {
+      "kind": "database_proxy",
+      "event": "controlled_interrupt",
+      "workload_seconds": 235.243
+    },
+    {
+      "kind": "database_proxy",
+      "event": "resume",
+      "workload_seconds": 238.257
+    },
+    {
+      "kind": "worker",
+      "slot": 1,
+      "event": "controlled_kill",
+      "exit_code": -9,
+      "workload_seconds": 260.272
+    },
+    {
+      "kind": "worker",
+      "slot": 1,
+      "event": "ready",
+      "workload_seconds": 261.207
+    },
+    {
+      "kind": "database_proxy",
+      "event": "controlled_interrupt",
+      "workload_seconds": 310.36
+    },
+    {
+      "kind": "database_proxy",
+      "event": "resume",
+      "workload_seconds": 313.384
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "controlled_kill",
+      "exit_code": -9,
+      "workload_seconds": 335.451
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "ready",
+      "workload_seconds": 336.032
+    },
+    {
+      "kind": "database_proxy",
+      "event": "controlled_interrupt",
+      "workload_seconds": 385.265
+    },
+    {
+      "kind": "database_proxy",
+      "event": "resume",
+      "workload_seconds": 388.282
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "controlled_kill",
+      "exit_code": -9,
+      "workload_seconds": 410.472
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "ready",
+      "workload_seconds": 411.11
+    },
+    {
+      "kind": "database_proxy",
+      "event": "controlled_interrupt",
+      "workload_seconds": 460.239
+    },
+    {
+      "kind": "database_proxy",
+      "event": "resume",
+      "workload_seconds": 463.251
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "controlled_kill",
+      "exit_code": -9,
+      "workload_seconds": 488.321
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "ready",
+      "workload_seconds": 488.738
+    },
+    {
+      "kind": "database_proxy",
+      "event": "controlled_interrupt",
+      "workload_seconds": 535.276
+    },
+    {
+      "kind": "database_proxy",
+      "event": "resume",
+      "workload_seconds": 538.304
+    },
+    {
+      "kind": "worker",
+      "slot": 1,
+      "event": "controlled_kill",
+      "exit_code": -9,
+      "workload_seconds": 560.399
+    },
+    {
+      "kind": "worker",
+      "slot": 1,
+      "event": "ready",
+      "workload_seconds": 561.259
+    },
+    {
+      "kind": "database_proxy",
+      "event": "controlled_interrupt",
+      "workload_seconds": 610.249
+    },
+    {
+      "kind": "database_proxy",
+      "event": "resume",
+      "workload_seconds": 613.269
+    },
+    {
+      "kind": "worker",
+      "slot": 1,
+      "event": "controlled_kill",
+      "exit_code": -9,
+      "workload_seconds": 637.716
+    },
+    {
+      "kind": "worker",
+      "slot": 1,
+      "event": "ready",
+      "workload_seconds": 638.87
+    },
+    {
+      "kind": "database_proxy",
+      "event": "controlled_interrupt",
+      "workload_seconds": 703.484
+    },
+    {
+      "kind": "database_proxy",
+      "event": "resume",
+      "workload_seconds": 706.495
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "controlled_kill",
+      "exit_code": -9,
+      "workload_seconds": 728.813
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "ready",
+      "workload_seconds": 729.503
+    },
+    {
+      "kind": "database_proxy",
+      "event": "controlled_interrupt",
+      "workload_seconds": 778.711
+    },
+    {
+      "kind": "database_proxy",
+      "event": "resume",
+      "workload_seconds": 781.735
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "controlled_kill",
+      "exit_code": -9,
+      "workload_seconds": 803.874
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "ready",
+      "workload_seconds": 804.72
+    },
+    {
+      "kind": "database_proxy",
+      "event": "controlled_interrupt",
+      "workload_seconds": 853.681
+    },
+    {
+      "kind": "database_proxy",
+      "event": "resume",
+      "workload_seconds": 856.713
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "controlled_kill",
+      "exit_code": -9,
+      "workload_seconds": 878.825
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "ready",
+      "workload_seconds": 879.54
+    },
+    {
+      "kind": "database_proxy",
+      "event": "controlled_interrupt",
+      "workload_seconds": 928.698
+    },
+    {
+      "kind": "database_proxy",
+      "event": "resume",
+      "workload_seconds": 931.712
+    },
+    {
+      "kind": "worker",
+      "slot": 1,
+      "event": "controlled_kill",
+      "exit_code": -9,
+      "workload_seconds": 953.814
+    },
+    {
+      "kind": "worker",
+      "slot": 1,
+      "event": "ready",
+      "workload_seconds": 954.694
+    },
+    {
+      "kind": "database_proxy",
+      "event": "controlled_interrupt",
+      "workload_seconds": 1003.711
+    },
+    {
+      "kind": "database_proxy",
+      "event": "resume",
+      "workload_seconds": 1006.725
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "controlled_kill",
+      "exit_code": -9,
+      "workload_seconds": 1028.781
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "ready",
+      "workload_seconds": 1029.524
+    },
+    {
+      "kind": "database_proxy",
+      "event": "controlled_interrupt",
+      "workload_seconds": 1078.723
+    },
+    {
+      "kind": "database_proxy",
+      "event": "resume",
+      "workload_seconds": 1081.737
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "controlled_kill",
+      "exit_code": -9,
+      "workload_seconds": 1103.861
+    },
+    {
+      "kind": "worker",
+      "slot": 0,
+      "event": "ready",
+      "workload_seconds": 1104.512
+    }
+  ],
+  "committed_source_start": {
+    "commit": "659cefd511f53e826d1b4da243c59c2dead8c5c4",
+    "tree": "a38aeca8e4c3220a3718712d8f4155b3ae93c8dc"
+  },
+  "warmup_seconds": 2.899,
+  "elapsed_seconds": 1141.603,
+  "workload_seconds": 1133.681,
+  "database_outage_seconds_last": 3.0138925110004493,
+  "expected_backpressure": 1,
+  "failure": "operator_interrupted_rehearsal",
+  "process_cleanup": {
+    "api_exit_codes": [
+      0,
+      0
+    ],
+    "worker_exit_codes": [
+      0,
+      0
+    ]
+  },
+  "certification_result": "FAIL",
+  "termination_note": "Aborted after three unexplained ReadTimeout outcomes. Both API loops recorded a simultaneous delay exceeding 13 seconds; this does not identify a specific infrastructure component."
+}

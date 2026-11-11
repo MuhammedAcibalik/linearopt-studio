@@ -290,15 +290,17 @@ TRACE_EVENTS=frozenset({'connection.connect_tcp.started','connection.connect_tcp
 
 class HttpObserver:
     """Observe every failed attempt; no exception is retried or reclassified."""
-    def __init__(self,client,servers,workers,gate,journals,sampler,database=None):
+    def __init__(self,client,servers,workers,gate,journals,sampler,database=None,scheduler=None):
         self.client,self.servers,self.workers,self.gate=client,servers,workers,gate
         self.journals,self.sampler=journals,sampler
         self.database=database
+        self.scheduler=scheduler
         self.lock=threading.Lock();self.sequence=0
 
     def context(self):
         result={'processes_and_resources':self.sampler.snapshot(),'database_proxy':self.gate.snapshot(),
                 'api_journals':[read_journal(p) for p in self.journals]}
+        if self.scheduler is not None:result['scheduler_witness']=self.scheduler.snapshot()
         if self.database is not None:
             import telemetry
             fields=('claim_success','claim_conflict','lease_renewal_failure','recovered','retry_exhausted',
