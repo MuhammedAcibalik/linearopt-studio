@@ -63,6 +63,13 @@ def interrupt_database(gate,db):
         raise
 
 
+def active_worker_jobs(db,pid):
+    # Historical failures owned by this process must never become "expected"
+    # merely because the harness kills that worker at a later time.
+    return {d['id'] for d in db.jobs.find({'worker_id':'test-worker-process-'+str(pid),
+        'state':{'$in':['RUNNING','VERIFYING']}},{'id':1})}
+
+
 def source_digest():
     digest=hashlib.sha256()
     for file in sorted(ROOT.rglob('*.py')):
@@ -175,10 +182,9 @@ def run(args):
                         time.sleep(.03)
                     index=next((i for i,p in enumerate(workers) if claim and claim['worker_id'].endswith(str(p.pid))),0)
                     victim=workers[index]
-                    owner='test-worker-process-'+str(victim.pid)
-                    controlled_jobs.update(d['id'] for d in api.db.jobs.find({'worker_id':owner},{'id':1}))
+                    controlled_jobs.update(active_worker_jobs(api.db,victim.pid))
                     victim.kill();victim.wait(timeout=5)
-                    controlled_jobs.update(d['id'] for d in api.db.jobs.find({'worker_id':owner},{'id':1}))
+                    controlled_jobs.update(active_worker_jobs(api.db,victim.pid))
                     report['process_events'].append({'kind':'worker','slot':index,'event':'controlled_kill',
                         'exit_code':victim.returncode,'workload_seconds':round(time.monotonic()-workload_started,3)})
                     workers[index]=worker(api,gate.uri,args.require_hard);report['worker_restarts']+=1

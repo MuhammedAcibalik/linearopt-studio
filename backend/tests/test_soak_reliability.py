@@ -134,6 +134,28 @@ def test_database_fault_association_includes_claim_at_cut_without_marking_queued
         finally:gate.close()
 
 
+def test_later_worker_kill_cannot_reclassify_historical_failure_as_expected():
+    from staging_support import database
+    from staging_soak import active_worker_jobs
+    from test_worker_reliability import seed
+    from job_store import JobStore
+    with database() as api:
+        store=JobStore(api.db);owner='test-worker-process-4321'
+        def claimed(org='T0',worker=owner):
+            job=seed(store,api,org=org)
+            return store.claim(api.db.jobs.find_one({'id':job['id']}),worker)
+        historical=claimed()
+        assert store.fail(historical,'database_unavailable',retryable=False)
+        queued=claimed('T1')
+        assert store.fail(queued,'database_unavailable',retryable=True)
+        running=claimed();verifying=claimed()
+        assert store.event(verifying,{'stage':'VERIFYING'})
+        other=claimed('T2','another-worker')
+        affected=active_worker_jobs(api.db,4321)
+        assert affected=={running['id'],verifying['id']}
+        assert not affected.intersection({historical['id'],queued['id'],other['id']})
+
+
 def test_clean_committed_source_guard_rejects_changes_and_untracked_code(tmp_path,monkeypatch):
     # Scratch SCM fixture only; the application checkout and its branch stay untouched.
     repo=tmp_path/'source';repo.mkdir();(repo/'backend').mkdir()

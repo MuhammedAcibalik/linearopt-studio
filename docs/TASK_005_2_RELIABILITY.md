@@ -259,5 +259,64 @@ checks actual duration, exact SHA/tree, zero unexplained failures and cleanup.
 
 This hosted lane is explicitly **supervised Development**, not delegated
 application cgroup evidence or a production deployment. The separate hard gate
-remains BLOCKED. A fresh local frozen-source run and the hosted lane still require
-actual execution before a long-running result can be claimed.
+remains BLOCKED. Actual execution results are recorded below; no incomplete or
+superseded run is promoted to a certificate for later source.
+
+## Complete local hour: FAIL, not release evidence
+
+The frozen, read-only `0c4f29c20979cf00b22d72f3c35671419576ad37` checkout
+completed **3,600.000 seconds AFTER the four process READY signals**, with 4.069
+seconds warmup and 3,608.454 seconds including final drain/cleanup. Its original
+unmodified report is `profiles/task0052-hour-0c4f29c.json`.
+
+| Measured item | Actual local result |
+| --- | --- |
+| Certification | **FAIL: six unexplained ReadTimeout outcomes** |
+| Jobs | 2,039 |
+| Completed results independently checked | 1,895 |
+| Requests | 5,112 |
+| Request p50 / p95 / p99 / max | 0.067828 / 0.318588 / 3.268903 / 15.669158 s |
+| Completed-job p50 / p95 / p99 / max | 2.576 / 8.401 / 44.216 / 80.781 s |
+| Throughput including warmup/drain | 0.565546 accepted jobs/s |
+| Controlled Worker restarts / DB cuts | 46 / 46 |
+| Duplicate jobs / leaked admissions / remaining resource entries / live orphans | 0 / 0 / 0 / 0 |
+| Normal cleanup | both APIs and both Workers exit 0 |
+| Sampled shared-cgroup memory peak | 1,740,496,896 bytes (32-GiB boundary) |
+| Average shared-cgroup CPU | 1.696850 cores (4-core boundary) |
+| Largest parent resource-sampling gap | 11.400942 s |
+
+The source Python digests match. A separate post-run Git check also verified the
+exact frozen SHA and a clean complete checkout. The strict HTTP assertion fired
+before the script's final Git assertion, so the missing `committed_source_end`
+field is not invented or inserted into the original report.
+
+The timeout requests were healthy-phase POST `/api/jobs` operations, with live
+processes and an enabled DB proxy. The independent witness recorded multi-second
+delays and rising throttling counters. A separate 42.89-second post-incident
+observation measured API-main-thread runnable waits of 4.309/3.509 seconds versus
+0.678/0.446 seconds actually running. MongoDB's lock queue was zero at inspection;
+this is not proof that every earlier DB operation was fast. Unprivileged ptrace
+profiling was rejected by the kernel; no privileged workaround was attempted.
+Scheduling/availability problems are demonstrated, but the particular responsible
+runtime/host component remains **unresolved**. No timeout is excused by the witness.
+
+## Negative fault-attribution correction
+
+Final source inspection found an additional concrete harness defect: planned
+worker-kill attribution selected ALL rows carrying that worker ID, including
+historical FAILED rows. Killing the same worker later could incorrectly relabel
+an earlier unrelated infrastructure failure as an expected injected fault.
+
+`active_worker_jobs()` now selects only that worker's **RUNNING/VERIFYING** rows
+immediately before/after the actual kill. Historical failures, queued retries and
+other owners are excluded. The real-Mongo negative regression creates all of those
+states through JobStore and passed **1/1**, 3.91 seconds. CI now requires 18 focused
+cases. Production Worker/JobStore/fencing and every mathematical implementation
+remain unchanged.
+
+The completed local report contains nine FAILED jobs previously labelled expected
+by the older attribution policy (seven lease-retry exhaustion, one execution exit,
+one database-unavailable outcome). Those labels are preserved as original data,
+**not accepted as nine explained failures**. The six HTTP errors independently
+establish FAIL. The older hosted `0c4f29c` hour cannot certify this stricter source;
+a fresh exact-commit hosted hour is required after this correction.
