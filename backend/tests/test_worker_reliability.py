@@ -1268,3 +1268,148 @@ def test_cpu_ceiling_recovers_after_transient_memory_pressure(monkeypatch):
     from worker_resources import Capacity, MIB
     monkeypatch.setattr(worker, "capacity", lambda: Capacity(8*1024*MIB, 8*1024*MIB, 0, 2000, True))
     assert worker._job_slots() == 2  # Live reservation still refuses all allocations under that pressure.
+
+
+def test_slow_resource_sampling_does_not_starve_heartbeat_or_trigger_false_watchdog_kill(store, api, tmp_path):
+    import asyncio
+    import time
+    from execution_process import Execution
+    import telemetry
+    from worker import Worker
+    from worker_resources import capacity, execution_budget
+
+    gate = tmp_path / "slow-sample-gate"
+    job = seed(store, api, time_limit_s=10,
+               inject_failures={"test_action": "gate", "test_gate": str(gate), "test_stage": "RUNNING"})
+    calls = 0
+
+    class SlowSampleExecution(Execution):
+        def sample(self):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                time.sleep(2.1)  # Exceeds watchdog_s=1.5s while lease_ms=3000 remains valid.
+            return super().sample()
+
+    factory = lambda claim, **kw: SlowSampleExecution(claim, child_module="tests.worker_test_child", **kw)
+
+    async def run():
+        w = await asyncio.to_thread(Worker, api.db, worker_id="slow-sample-worker", lease_ms=3000, execution_factory=factory)
+        claim = await asyncio.to_thread(w.store.claim, job, w.worker_id)
+        budget = execution_budget(claim)
+        assert await asyncio.to_thread(w.pool.reserve, claim["execution_id"], budget, capacity())
+        w.metrics["running"] = 1
+        lags = []
+
+        async def probe():
+            while True:
+                t0 = time.monotonic()
+                await asyncio.sleep(0.05)
+                lags.append(time.monotonic() - t0 - 0.05)
+
+        async def open_gate():
+            await asyncio.sleep(2.4)
+            gate.touch()
+
+        pt = asyncio.create_task(probe())
+        gt = asyncio.create_task(open_gate())
+        before = dict(telemetry.worker_signals()["events"])
+        try:
+            await w.supervise(claim, budget)
+        finally:
+            pt.cancel()
+            gt.cancel()
+            await asyncio.gather(pt, gt, return_exceptions=True)
+        after = telemetry.worker_signals()["events"]
+        return w, before, after, max(lags, default=0.0)
+
+    w, before, after, max_lag = api.client.portal.call(run)
+    doc = store.jobs.find_one({"id": job["id"]})
+    assert doc["state"] == "COMPLETED" and doc.get("failure_code") is None
+    assert doc["result_status"] == "UNKNOWN"
+    assert max_lag < 0.25
+    assert after.get("worker_crash", 0) == before.get("worker_crash", 0)
+    assert w.metrics["lease_renewal_failure"] == 0
+
+
+def test_suspended_worker_watchdog_exit_after_lease_expiry_is_classified_as_ownership_lost_not_crash(store, api):
+    import asyncio
+    import time
+    from execution_process import Execution
+    import telemetry
+    from worker import Worker
+    from worker_resources import capacity, execution_budget
+
+    job = seed(store, api, time_limit_s=10, inject_failures={"test_stage": "RUNNING"})
+    calls = 0
+
+    class ExpiredChildExitExecution(Execution):
+        def sample(self):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                time.sleep(0.15)  # Allow initial child stage event to emit and drain before expiry.
+                return super().sample()
+            if calls == 2:
+                self.process.kill()
+                self.process.wait(timeout=2)
+                expire(store, {"org_id": job["org_id"], "id": job["id"]})
+            return super().sample()
+
+    factory = lambda claim, **kw: ExpiredChildExitExecution(claim, child_module="tests.worker_test_child", **kw)
+
+    async def run():
+        w = await asyncio.to_thread(Worker, api.db, worker_id="stale-exit-worker", lease_ms=3000,
+                                    sample_interval=0.1, execution_factory=factory)
+        claim = await asyncio.to_thread(w.store.claim, job, w.worker_id)
+        budget = execution_budget(claim)
+        assert await asyncio.to_thread(w.pool.reserve, claim["execution_id"], budget, capacity())
+        w.metrics["running"] = 1
+        before = dict(telemetry.worker_signals()["events"])
+        await w.supervise(claim, budget)
+        after = telemetry.worker_signals()["events"]
+        return w, before, after
+
+    _, before, after = api.client.portal.call(run)
+    doc = store.jobs.find_one({"id": job["id"]})
+    assert doc["state"] == "RUNNING" and doc.get("failure_code") is None
+    assert after.get("worker_crash", 0) == before.get("worker_crash", 0)
+    assert after.get("lease_lost", 0) == before.get("lease_lost", 0) + 1
+    assert store.recover()["recovered"] == 1
+    assert store.jobs.find_one({"id": job["id"]})["state"] == "QUEUED"
+    assert store.cancel("A", job["id"])["state"] == "CANCELLED"
+
+
+def test_user_cancellation_does_not_record_false_fence_rejection_or_lease_loss(store, api):
+    import asyncio
+    from execution_process import Execution
+    import telemetry
+    from worker import Worker
+    from worker_resources import capacity, execution_budget
+
+    job = seed(store, api, time_limit_s=10, inject_failures={"test_stage": "RUNNING"})
+    factory = lambda claim, **kw: Execution(claim, child_module="tests.worker_test_child", **kw)
+
+    async def run():
+        w = await asyncio.to_thread(Worker, api.db, worker_id="cancel-worker", lease_ms=3000, execution_factory=factory)
+        claim = await asyncio.to_thread(w.store.claim, job, w.worker_id)
+        budget = execution_budget(claim)
+        assert await asyncio.to_thread(w.pool.reserve, claim["execution_id"], budget, capacity())
+        w.metrics["running"] = 1
+
+        async def cancel_later():
+            await asyncio.sleep(0.3)
+            await asyncio.to_thread(store.cancel, "A", job["id"])
+
+        before = dict(telemetry.worker_signals()["events"])
+        ct = asyncio.create_task(cancel_later())
+        await w.supervise(claim, budget)
+        await ct
+        after = telemetry.worker_signals()["events"]
+        return w, before, after
+
+    w, before, after = api.client.portal.call(run)
+    assert store.jobs.find_one({"id": job["id"]})["state"] == "CANCELLED"
+    assert w.metrics["lease_renewal_failure"] == 0
+    assert after.get("fence_rejected", 0) == before.get("fence_rejected", 0)
+    assert after.get("lease_lost", 0) == before.get("lease_lost", 0)

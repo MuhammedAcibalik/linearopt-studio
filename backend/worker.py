@@ -32,16 +32,18 @@ worker_state = {"running": 0, "started_at": None, "last_tick": None, "processed"
 
 
 class Worker:
-    def __init__(self, database, worker_id=None, lease_ms=30000, execution_factory=Execution, poll_s=0.1):
+    def __init__(self, database, worker_id=None, lease_ms=30000, execution_factory=Execution, poll_s=0.1, sample_interval=None):
         self.store = JobStore(database, lease_ms=lease_ms, max_attempts=MAX_ATTEMPTS)
         self.pool = ResourcePool(database)
         self.worker_id = worker_id or WORKER_ID
         self.execution_factory = execution_factory
         self.poll_s = poll_s
+        self.sample_interval = min(poll_s, 0.1) if sample_interval is None else sample_interval
         self.tasks = set()
         self.active = {}
         self.pending_resources = set()
         self.isolation_verified = containment.required() and containment.probe()
+        self._needs_recovery = True
         self.metrics = {"running": 0, "processed": 0, "claim_success": 0, "claim_conflict": 0,
                         "lease_renewal_failure": 0, "recovered": 0, "retry_exhausted": 0,
                         "orphan_processes": 0, "peak_execution_rss_bytes": 0, "peak_cgroup_memory_bytes": 0}
@@ -50,13 +52,16 @@ class Worker:
         return await asyncio.to_thread(fn, *args, **kwargs)
 
     async def supervise(self, claim, budget):
+        from worker_resources import process_info
         supervision_started = time.monotonic()
         execution = None
         outcome = None
         failure = None
         metrics = {}
         shutting_down = False
+        cancelled = False
         cgroup_peak = None
+        sample_task = None
         key = claim["execution_id"]
         try:
             if not await self.io(self.store.heartbeat, claim):
@@ -65,61 +70,99 @@ class Worker:
                 options = {"watchdog_s": min(10.0, self.store.lease_ms / 2000)}
                 if containment.required():
                     options["on_domain_ready"] = lambda identity: self.pool.bind_containment(key, identity)
-                execution = self.execution_factory(claim, **options)
+                execution = await self.io(self.execution_factory, claim, **options)
                 identity = getattr(execution, "containment_identity", None)
                 registered = await self.io(self.pool.register, key, execution.process.pid, identity) if identity else \
                              await self.io(self.pool.register, key, execution.process.pid)
                 if not registered:
                     failure = "resource_registration_lost"
                 deadline = time.monotonic() + claim["time_limit_s"] + 12
+                heartbeat_interval = min(0.25, self.store.lease_ms / 4000)
+                watchdog_s = options["watchdog_s"]
                 heartbeat_at = 0.0
-                while failure is None:
+                last_heartbeat_ok = time.monotonic()
+                next_sample_at = 0.0
+
+                async def sample_once():
+                    return await self.io(execution.sample), await self.io(capacity)
+
+                async def renew_heartbeat(pulse=True):
+                    nonlocal heartbeat_at, last_heartbeat_ok, failure
+                    hb_started = time.monotonic()
+                    if not await self.io(self.store.heartbeat, claim):
+                        failure = "ownership_lost"
+                        return False
+                    hb_done = time.monotonic()
+                    last_heartbeat_ok = hb_started
+                    heartbeat_at = hb_done + heartbeat_interval
+                    if pulse:
+                        execution.pulse()
+                    return True
+
+                async def drain_events():
+                    nonlocal failure
                     for event in execution.events():
+                        if time.monotonic() >= heartbeat_at and not await renew_heartbeat():
+                            return False
                         if not await self.io(self.store.event, claim, event):
                             failure = "ownership_lost"
+                            return False
+                    return True
+
+                while failure is None:
+                    now = time.monotonic()
+                    if now >= heartbeat_at and not await renew_heartbeat():
+                        break
+                    if sample_task is not None and sample_task.done():
+                        rss, cap = sample_task.result()
+                        sample_task = None
+                        next_sample_at = time.monotonic() + self.sample_interval
+                        if getattr(execution, "oom", False):
+                            failure = "execution_oom"
+                            telemetry.increment("oom")
                             break
-                    if failure:
+                        if cap.current_bytes:
+                            cgroup_peak = max(cgroup_peak or 0, cap.current_bytes)
+                        self.metrics["peak_cgroup_memory_bytes"] = max(self.metrics["peak_cgroup_memory_bytes"], cap.current_bytes)
+                        if rss > budget["memory_bytes"]:
+                            failure = "execution_memory_budget_exceeded"
+                            break
+                        if cap.current_bytes and cap.current_bytes > cap.memory_bytes - 128 * 1024 * 1024:
+                            failure = "cgroup_memory_pressure"
+                            telemetry.increment("memory_pressure")
+                            break
+                    if sample_task is None and time.monotonic() >= next_sample_at:
+                        sample_task = asyncio.create_task(sample_once())
+                    if not await drain_events():
                         break
                     now = time.monotonic()
                     if now >= heartbeat_at:
-                        if not await self.io(self.store.heartbeat, claim):
-                            self.metrics["lease_renewal_failure"] += 1
-                            failure = "ownership_lost"
+                        if not await renew_heartbeat():
                             break
+                    elif now < last_heartbeat_ok + (self.store.lease_ms / 1000.0) - watchdog_s:
+                        # Keep child watchdog fed while the last confirmed lease is safely ahead of expiry.
                         execution.pulse()
-                        heartbeat_at = now + min(0.25, self.store.lease_ms / 4000)
-                    rss = execution.sample()
-                    if getattr(execution, "oom", False):
-                        failure = "execution_oom"
-                        telemetry.increment("oom")
-                        break
-                    cap = capacity()
-                    if cap.current_bytes:
-                        cgroup_peak = max(cgroup_peak or 0, cap.current_bytes)
-                    self.metrics["peak_cgroup_memory_bytes"] = max(self.metrics["peak_cgroup_memory_bytes"], cap.current_bytes)
-                    if rss > budget["memory_bytes"]:
-                        failure = "execution_memory_budget_exceeded"
-                        break
-                    if cap.current_bytes and cap.current_bytes > cap.memory_bytes - 128 * 1024 * 1024:
-                        failure = "cgroup_memory_pressure"
-                        telemetry.increment("memory_pressure")
-                        break
                     if now > deadline:
                         failure = "execution_timeout"
                         telemetry.increment("execution_timeout")
                         break
                     if execution.process.poll() is not None:
                         # Drain the final verification event before terminal publication.
-                        for event in execution.events():
-                            if not await self.io(self.store.event, claim, event):
-                                failure = "ownership_lost"
-                                break
-                        if failure is None:
+                        if await drain_events() and failure is None:
                             if execution.process.returncode:
-                                failure = "execution_process_exit"
-                                telemetry.increment("worker_crash")
+                                if execution.domain is not None:
+                                    if sample_task is not None:
+                                        await asyncio.gather(sample_task, return_exceptions=True)
+                                        sample_task = None
+                                    await self.io(execution.sample)
+                                if getattr(execution, "oom", False):
+                                    failure = "execution_oom"
+                                    telemetry.increment("oom")
+                                elif await renew_heartbeat(pulse=False):
+                                    failure = "execution_process_exit"
+                                    telemetry.increment("worker_crash")
                             else:
-                                outcome = execution.result()
+                                outcome = await self.io(execution.result)
                                 if not outcome:
                                     failure = "execution_result_missing"
                         break
@@ -136,10 +179,11 @@ class Worker:
             failure = "execution_supervision_error"
             telemetry.safe_event("execution_supervision_error", error_type="unexpected")
         finally:
+            if sample_task is not None:
+                await asyncio.gather(sample_task, return_exceptions=True)
             if execution:
                 metrics = await self.io(execution.stop)
-                from worker_resources import process_info
-                metrics["worker_rss_bytes"] = (process_info(os.getpid()) or {}).get("rss", 0)
+                metrics["worker_rss_bytes"] = ((await self.io(process_info, os.getpid())) or {}).get("rss", 0)
                 metrics["cgroup_memory_peak_bytes"] = cgroup_peak
                 self.metrics["orphan_processes"] += metrics["orphans_remaining"]
                 self.metrics["peak_execution_rss_bytes"] = max(self.metrics["peak_execution_rss_bytes"], metrics["execution_peak_rss_bytes"])
@@ -166,11 +210,13 @@ class Worker:
                         published = await self.io(self.store.finish, claim, outcome["result"], metrics)
                         if not published:
                             # A cancellation can win after our first acknowledgement check.
-                            await self.io(self.store.acknowledge_cancel, claim, metrics)
+                            if await self.io(self.store.acknowledge_cancel, claim, metrics):
+                                cancelled = True
                     else:
                         await self.io(self.store.fail, claim, "execution_result_invalid", metrics=metrics)
                     # Cancellation may also win concurrently with a failure/retry write.
-                    await self.io(self.store.acknowledge_cancel, claim, metrics)
+                    if not cancelled and await self.io(self.store.acknowledge_cancel, claim, metrics):
+                        cancelled = True
                 observed = await self.io(self.store.jobs.find_one,
                     {"org_id":claim["org_id"],"id":claim["id"],"execution_id":claim["execution_id"],
                      "state":{"$in":["COMPLETED","FAILED","CANCELLED"]}}, {"result_status":1})
@@ -178,7 +224,9 @@ class Worker:
                     telemetry.completion(observed.get('result_status','UNKNOWN'),
                         time.monotonic()-supervision_started+claim.get('age_ms_at_claim',0)/1000,
                         claim.get('queue_wait_ms',0)/1000)
-                if failure=='ownership_lost':telemetry.increment('lease_lost')
+                if failure=='ownership_lost' and not cancelled:
+                    telemetry.increment('lease_lost')
+                    self.metrics["lease_renewal_failure"] += 1
             except PyMongoError:
                 # Never invent a terminal state after an unknown write outcome.
                 # Server-clock lease recovery and the durable admission sweeper repair it.
@@ -197,18 +245,19 @@ class Worker:
             await self.io(terminate_execution, key)
             if await self.io(self.pool.release, key):
                 self.pending_resources.discard(key)
-        await self.io(self.pool.reap)
-        slots = min(MAX_CONCURRENT, _job_slots())
+        if await self.io(self.pool.reap):
+            self._needs_recovery = True
+        slots = min(MAX_CONCURRENT, await self.io(_job_slots))
         worker_state["slots"] = slots
         for candidate in await self.io(self.store.candidates):
             if len(self.tasks) >= slots:
                 break
-            if containment.required() and (not self.isolation_verified or not containment.status()["available"]):
+            if containment.required() and (not self.isolation_verified or not (await self.io(containment.status))["available"]):
                 claim = await self.io(self.store.claim, candidate, self.worker_id)
                 if claim:
                     await self.io(self.store.fail, claim, "hard_isolation_unavailable")
                 continue
-            cap = capacity()
+            cap = await self.io(capacity)
             try:
                 budget = execution_budget(candidate)
             except (KeyError, TypeError, ValueError):
@@ -254,13 +303,15 @@ class Worker:
         arm_subreaper()
         tick = 0
         worker_state["started_at"] = time.time()
+        self._needs_recovery = True
         try:
             await self.io(self.store.reconcile)
             while True:
                 try:
-                    if tick % 10 == 0:
+                    if tick % 10 == 0 or self._needs_recovery:
                         await self.io(self.store.reconcile)
                         recovered = await self.io(self.store.recover)
+                        self._needs_recovery = False
                         telemetry.increment("worker_recovered", recovered["recovered"])
                         self.metrics["recovered"] += recovered["recovered"]
                         self.metrics["retry_exhausted"] += recovered["retry_exhausted"]
@@ -268,6 +319,7 @@ class Worker:
                     if tick % 10 == 0:
                         await self.io(self.telemetry_sync)
                 except PyMongoError as exc:
+                    self._needs_recovery = True
                     telemetry.increment("database_failure")
                     telemetry.safe_event("worker_database_unavailable", error_type="database")
                 except Exception as exc:

@@ -274,7 +274,9 @@ class JobStore:
         except PyMongoError:
             # A stable claim nonce distinguishes a lost acknowledgement from another owner's claim.
             return self.jobs.find_one({"org_id": org_id, "id": jid, "execution_id": execution_id,
-                                      "worker_id": worker_id, "state": {"$in": ACTIVE}, "lease_until": {"$type": "date"},
+                                      "worker_id": worker_id,
+                                      "execution_generation": candidate.get("execution_generation", 0) + 1,
+                                      "state": {"$in": ACTIVE}, "lease_until": {"$type": "date"},
                                       "$expr": {"$gt": ["$lease_until", "$$NOW"]}}, {"_id": 0})
 
     def ownership(self, claim, cancelled=False):
@@ -289,8 +291,9 @@ class JobStore:
         result = self.jobs.update_one(self.ownership(claim), [{"$set": {
             "lease_until": lease_deadline(self.lease_ms), "last_heartbeat": "$$NOW", "updated_at": ISO_NOW}}])
         if not result.matched_count:
-            import telemetry
-            telemetry.increment("fence_rejected")
+            if not self.jobs.find_one(self.ownership(claim, cancelled=True), {"_id": 1}):
+                import telemetry
+                telemetry.increment("fence_rejected")
         return bool(result.matched_count)
 
     def event(self, claim, payload):

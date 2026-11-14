@@ -118,7 +118,7 @@ class Execution:
         try:
             self.parent_socket.send(b"P")
             return True
-        except (BlockingIOError, BrokenPipeError, ConnectionRefusedError):
+        except OSError:
             return False
 
     def events(self):

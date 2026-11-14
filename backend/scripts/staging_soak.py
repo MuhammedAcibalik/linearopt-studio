@@ -175,10 +175,12 @@ def run(args):
                 if n%15==7 and new:
                     org,jid=new[0];until=time.monotonic()+3
                     claim=None
-                    while time.monotonic()<until:
-                        current=api.db.jobs.find_one({'id':jid})
-                        if current['state'] in ('RUNNING','VERIFYING'):claim=current;break
-                        if current['state'] in TERMINAL:break
+                    while time.monotonic()<until and claim is None:
+                        docs=[api.db.jobs.find_one({'id':cand_id}) for _,cand_id in new]
+                        for current in docs:
+                            if current and current['state'] in ('RUNNING','VERIFYING'):
+                                jid=current['id'];claim=current;break
+                        if claim or all(d and d['state'] in TERMINAL for d in docs):break
                         time.sleep(.03)
                     index=next((i for i,p in enumerate(workers) if claim and claim['worker_id'].endswith(str(p.pid))),0)
                     victim=workers[index]
