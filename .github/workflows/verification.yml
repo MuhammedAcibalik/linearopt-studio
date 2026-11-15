@@ -404,7 +404,7 @@ jobs:
           fi
       - name: Test proof-bound presentation
         working-directory: frontend
-        run: pnpm test -- --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/frontend-tests.json"
+        run: pnpm exec vitest run --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/frontend-tests.json"
       - name: Publish actual frontend test counts
         run: |
           python3 - <<'PYTHON'
