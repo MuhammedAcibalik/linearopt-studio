@@ -4,9 +4,11 @@ from copy import deepcopy
 from pathlib import Path
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
+import time
 import uuid
 
 import pytest
@@ -1209,30 +1211,121 @@ def test_expired_infrastructure_outcome_is_conditional_recovery_not_result_autho
     assert not store.finish(claim, {"status": "GLOBAL_OPTIMAL"})
 
 
+def _wait_marked(execution_id, timeout=3.0):
+    from worker_resources import marked_processes
+    deadline = time.monotonic() + timeout
+    while not marked_processes(execution_id) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    found = marked_processes(execution_id)
+    assert found
+    return found
+
+
 def test_transient_proc_identity_error_does_not_abort_owned_process_cleanup(store, api, monkeypatch):
     from worker_resources import terminate_execution
     key = str(uuid.uuid4())
     p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
                          env={"PATH": os.environ.get("PATH", ""), "LINEAROPT_EXECUTION_ID": key})
-    original_open = os.pidfd_open
-    original_read = Path.read_bytes
-    injected = {"armed": False, "done": False}
-    def opened(pid, *args):
-        fd = original_open(pid, *args)
-        if pid == p.pid and not injected["done"]:
-            injected["armed"] = True
-        return fd
-    def unreadable(path):
-        if str(path) == f"/proc/{p.pid}/environ" and injected["armed"] and not injected["done"]:
-            injected["done"] = True
-            raise PermissionError("synthetic exec/exit identity-read race")
-        return original_read(path)
-    monkeypatch.setattr(os, "pidfd_open", opened)
-    monkeypatch.setattr(Path, "read_bytes", unreadable)
     try:
+        _wait_marked(key)
+        original_open = os.pidfd_open
+        original_read = Path.read_bytes
+        injected = {"armed": False, "done": False}
+
+        def opened(pid, *args):
+            fd = original_open(pid, *args)
+            if pid == p.pid and not injected["done"]:
+                injected["armed"] = True
+            return fd
+
+        def unreadable(path):
+            if str(path) == f"/proc/{p.pid}/environ" and injected["armed"] and not injected["done"]:
+                injected["done"] = True
+                raise PermissionError("synthetic exec/exit identity-read race")
+            return original_read(path)
+
+        monkeypatch.setattr(os, "pidfd_open", opened)
+        monkeypatch.setattr(Path, "read_bytes", unreadable)
         result = terminate_execution(key)
         assert injected["done"] and result["orphans_remaining"] == 0
         assert p.wait(timeout=3) < 0
+    finally:
+        if p.poll() is None:
+            p.kill()
+        p.wait(timeout=3)
+
+
+def test_exec_startup_window_empty_environ_does_not_orphan_process(monkeypatch):
+    from worker_resources import marked_processes, terminate_execution
+    for pass_root in (True, False):
+        key = str(uuid.uuid4())
+        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                             env={"PATH": os.environ.get("PATH", ""), "LINEAROPT_EXECUTION_ID": key})
+        try:
+            _wait_marked(key)
+            original_read = Path.read_bytes
+            state = {"empty_reads": 0}
+
+            def delayed_environ(path):
+                if str(path) == f"/proc/{p.pid}/environ" and state["empty_reads"] < 4:
+                    state["empty_reads"] += 1
+                    return b""
+                return original_read(path)
+
+            with monkeypatch.context() as mp:
+                mp.setattr(Path, "read_bytes", delayed_environ)
+                result = terminate_execution(key, root_pid=p.pid if pass_root else None)
+            assert state["empty_reads"] == 4
+            assert result["orphans_remaining"] == 0
+            assert not marked_processes(key)
+            assert p.wait(timeout=3) < 0
+        finally:
+            if p.poll() is None:
+                p.kill()
+            p.wait(timeout=3)
+
+
+def test_transient_proc_identity_error_retries_during_sigkill(monkeypatch):
+    from worker_resources import terminate_execution
+    key = str(uuid.uuid4())
+    p = subprocess.Popen(
+        [sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('READY', flush=True); time.sleep(30)"],
+        stdout=subprocess.PIPE,
+        text=True,
+        env={"PATH": os.environ.get("PATH", ""), "LINEAROPT_EXECUTION_ID": key},
+    )
+    try:
+        assert p.stdout.readline().strip() == "READY"
+        _wait_marked(key)
+        original_open = os.pidfd_open
+        original_read = Path.read_bytes
+        original_send = signal.pidfd_send_signal
+        state = {"sigterm_sent": False, "armed_sigkill": False, "injected_sigkill": False}
+
+        def opened(pid, *args):
+            fd = original_open(pid, *args)
+            if pid == p.pid and state["sigterm_sent"] and not state["injected_sigkill"]:
+                state["armed_sigkill"] = True
+            return fd
+
+        def tracked_send(fd, sig, *args):
+            if sig == signal.SIGTERM:
+                state["sigterm_sent"] = True
+            return original_send(fd, sig, *args)
+
+        def flaky_kill_verify(path):
+            if str(path) == f"/proc/{p.pid}/environ" and state["armed_sigkill"] and not state["injected_sigkill"]:
+                state["injected_sigkill"] = True
+                raise PermissionError("synthetic sigkill identity-read race")
+            return original_read(path)
+
+        monkeypatch.setattr(os, "pidfd_open", opened)
+        monkeypatch.setattr(signal, "pidfd_send_signal", tracked_send)
+        monkeypatch.setattr(Path, "read_bytes", flaky_kill_verify)
+        result = terminate_execution(key, grace=0.05)
+        assert state["sigterm_sent"] and state["injected_sigkill"]
+        assert result["orphans_remaining"] == 0
+        assert p.wait(timeout=3) == -signal.SIGKILL
     finally:
         if p.poll() is None:
             p.kill()

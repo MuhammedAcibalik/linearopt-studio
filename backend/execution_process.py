@@ -172,7 +172,7 @@ class Execution:
             pass  # still kill/reap the owned domain and process tree on a read failure
         isolation = dict(self.domain.last) if self.domain else {"isolation_mode": "supervised", "hard_memory_enforced": False}
         contained_empty = self.domain.cleanup() if self.domain else True
-        info = terminate_execution(self.execution_id)
+        info = terminate_execution(self.execution_id, root_pid=self.process.pid if self.process and self.process.poll() is None else None)
         if not contained_empty:
             info["orphans_remaining"] = max(1, info["orphans_remaining"])
         if self.process:

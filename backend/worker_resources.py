@@ -199,31 +199,73 @@ def marked_processes(execution_id):
     return result
 
 
+def _exec_transition(root_pid=None):
+    """Return True when a live owned process has not finished populating /proc/<pid>/environ."""
+    if root_pid is not None:
+        info = process_info(root_pid)
+        if info and info["state"] != "Z":
+            try:
+                if not Path(f"/proc/{root_pid}/environ").read_bytes():
+                    return True
+            except OSError:
+                current = process_info(root_pid)
+                if current and current["state"] != "Z":
+                    return True
+    uid = os.getuid()
+    for path in Path("/proc").iterdir():
+        if not path.name.isdigit() or path.name in ("1", "2"):
+            continue
+        try:
+            if path.stat().st_uid != uid or (path / "environ").read_bytes():
+                continue
+        except OSError:
+            continue
+        info = process_info(path.name)
+        if info and info["parent"] != 2 and info["state"] != "Z":
+            return True
+    return False
+
+
+def _signal_marked(execution_id, sig, signaled):
+    """Send sig via pidfd to each verified marked process not yet signaled in this phase."""
+    marker = ("LINEAROPT_EXECUTION_ID=" + execution_id).encode()
+    found = marked_processes(execution_id)
+    for p in found:
+        identity = (p["pid"], p["start"])
+        if identity in signaled:
+            continue
+        descriptor = None
+        try:
+            # Bind the signal to the kernel process identity, not a reusable numeric PID.
+            descriptor = os.pidfd_open(p["pid"])
+            current = process_info(p["pid"])
+            if not current or current["start"] != p["start"] or marker not in Path(f"/proc/{p['pid']}/environ").read_bytes().split(b"\0"):
+                continue
+            signal.pidfd_send_signal(descriptor, sig)
+            signaled.add(identity)
+        except OSError:
+            # /proc permissions/mm can change during exec/exit. Never signal an
+            # unverified identity, and never abandon the entire cleanup on that race.
+            pass
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+    return found
+
+
 def terminate_execution(execution_id, root_pid=None, grace=1.0):
     """Signal only marked processes, never a recycled PID belonging to another job."""
     started = time.monotonic()
     for sig in (signal.SIGTERM, signal.SIGKILL):
-        for p in marked_processes(execution_id):
-            descriptor = None
-            try:
-                # Bind the signal to the kernel process identity, not a reusable numeric PID.
-                descriptor = os.pidfd_open(p["pid"])
-                current = process_info(p["pid"])
-                marker = ("LINEAROPT_EXECUTION_ID=" + execution_id).encode()
-                if not current or current["start"] != p["start"] or marker not in Path(f"/proc/{p['pid']}/environ").read_bytes().split(b"\0"):
-                    continue
-                signal.pidfd_send_signal(descriptor, sig)
-            except OSError:
-                # /proc permissions/mm can change during exec/exit. Never signal an
-                # unverified identity, and never abandon the entire cleanup on that race.
-                pass
-            finally:
-                if descriptor is not None:
-                    os.close(descriptor)
+        signaled = set()
         deadline = time.monotonic() + (grace if sig == signal.SIGTERM else 0.5)
-        while time.monotonic() < deadline:
-            if not marked_processes(execution_id):
-                return {"cleanup_s": time.monotonic() - started, "orphans_remaining": 0}
+        while True:
+            remaining = _signal_marked(execution_id, sig, signaled)
+            if not remaining:
+                if not (not signaled and time.monotonic() - started < 0.25 and _exec_transition(root_pid)):
+                    return {"cleanup_s": time.monotonic() - started, "orphans_remaining": 0}
+            if time.monotonic() >= deadline:
+                break
             time.sleep(0.02)
     return {"cleanup_s": time.monotonic() - started, "orphans_remaining": len(marked_processes(execution_id))}
 
