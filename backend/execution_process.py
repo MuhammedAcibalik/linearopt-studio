@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 
-from worker_resources import marked_processes, terminate_execution
+from worker_resources import marked_processes, process_info, terminate_execution
 import containment
 
 MAX_RESULT_BYTES = 8 * 1024 * 1024
@@ -66,7 +66,10 @@ class Execution:
         self.parent_socket, self.child_socket = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
         self.parent_socket.setblocking(False)
         self.process = None
+        self.root_pid = None
+        self.root_start = None
         self.owned_pids = set()
+        self.owned_identities = set()
         self.peak_parent_rss = 0
         self.peak_children_rss = 0
         self.peak_total_rss = 0
@@ -95,6 +98,11 @@ class Execution:
             self.process = subprocess.Popen(command,
                 env=env, cwd=Path(__file__).parent, start_new_session=True, pass_fds=passed,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.root_pid = self.process.pid
+            root_info = process_info(self.root_pid)
+            self.root_start = root_info["start"] if root_info else None
+            if self.root_start is not None:
+                self.owned_identities.add((self.root_pid, self.root_start))
             if self.domain:
                 self.domain.attach(self.process.pid)
                 os.write(gate_write, b"G")
@@ -143,6 +151,7 @@ class Execution:
             self.domain.sample()
         processes = marked_processes(self.execution_id)
         self.owned_pids.update(p["pid"] for p in processes)
+        self.owned_identities.update((p["pid"], p["start"]) for p in processes)
         root = sum(p["rss"] for p in processes if self.process and p["pid"] == self.process.pid)
         children = sum(p["rss"] for p in processes if not self.process or p["pid"] != self.process.pid)
         self.peak_parent_rss = max(self.peak_parent_rss, root)
@@ -172,7 +181,7 @@ class Execution:
             pass  # still kill/reap the owned domain and process tree on a read failure
         isolation = dict(self.domain.last) if self.domain else {"isolation_mode": "supervised", "hard_memory_enforced": False}
         contained_empty = self.domain.cleanup() if self.domain else True
-        info = terminate_execution(self.execution_id, root_pid=self.process.pid if self.process and self.process.poll() is None else None)
+        info = terminate_execution(self.execution_id, root_pid=self.root_pid, root_start=self.root_start, owned_identities=self.owned_identities)
         if not contained_empty:
             info["orphans_remaining"] = max(1, info["orphans_remaining"])
         if self.process:

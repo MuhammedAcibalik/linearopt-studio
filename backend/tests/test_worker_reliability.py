@@ -1506,3 +1506,172 @@ def test_user_cancellation_does_not_record_false_fence_rejection_or_lease_loss(s
     assert w.metrics["lease_renewal_failure"] == 0
     assert after.get("fence_rejected", 0) == before.get("fence_rejected", 0)
     assert after.get("lease_lost", 0) == before.get("lease_lost", 0)
+
+
+def test_unrelated_empty_environ_process_does_not_stall_or_receive_signal():
+    from worker_resources import process_info, terminate_execution
+    unrelated = subprocess.Popen(
+        [sys.executable, "-c", "import time; print('READY', flush=True); time.sleep(30)"],
+        stdout=subprocess.PIPE,
+        text=True,
+        env={},
+        start_new_session=True,
+    )
+    try:
+        assert unrelated.stdout.readline().strip() == "READY"
+        assert Path(f"/proc/{unrelated.pid}/environ").read_bytes() == b""
+
+        key_done = str(uuid.uuid4())
+        finished = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(0.05)"],
+            env={"PATH": os.environ.get("PATH", ""), "LINEAROPT_EXECUTION_ID": key_done},
+            start_new_session=True,
+        )
+        finfo = process_info(finished.pid)
+        assert finished.wait(timeout=3) == 0
+        res_done = terminate_execution(
+            key_done,
+            root_pid=finished.pid,
+            root_start=finfo["start"] if finfo else None,
+            grace=1.0,
+        )
+        assert res_done["orphans_remaining"] == 0
+        assert res_done["cleanup_s"] < 0.15
+        assert unrelated.poll() is None
+
+        key_active = str(uuid.uuid4())
+        active = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            env={"PATH": os.environ.get("PATH", ""), "LINEAROPT_EXECUTION_ID": key_active},
+            start_new_session=True,
+        )
+        try:
+            _wait_marked(key_active)
+            ainfo = process_info(active.pid)
+            res_active = terminate_execution(
+                key_active,
+                root_pid=active.pid,
+                root_start=ainfo["start"] if ainfo else None,
+                grace=1.0,
+            )
+            assert res_active["orphans_remaining"] == 0
+            assert active.wait(timeout=3) < 0
+            assert unrelated.poll() is None
+        finally:
+            if active.poll() is None:
+                active.kill()
+                active.wait(timeout=3)
+
+        res_noroot = terminate_execution(str(uuid.uuid4()), grace=1.0)
+        assert res_noroot["orphans_remaining"] == 0
+        assert res_noroot["cleanup_s"] < 0.25
+        assert unrelated.poll() is None
+    finally:
+        if unrelated.poll() is None:
+            unrelated.kill()
+        unrelated.wait(timeout=3)
+
+
+def test_exec_startup_delay_beyond_250ms_does_not_escape_cleanup(monkeypatch):
+    from worker_resources import marked_processes, process_info, terminate_execution
+    key = str(uuid.uuid4())
+    p = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        env={"PATH": os.environ.get("PATH", ""), "LINEAROPT_EXECUTION_ID": key},
+        start_new_session=True,
+    )
+    try:
+        _wait_marked(key)
+        pinfo = process_info(p.pid)
+        assert pinfo is not None
+        original_read = Path.read_bytes
+        delay_until = time.monotonic() + 0.35
+
+        def slow_environ(path):
+            if str(path) == f"/proc/{p.pid}/environ" and time.monotonic() < delay_until:
+                return b""
+            return original_read(path)
+
+        with monkeypatch.context() as mp:
+            mp.setattr(Path, "read_bytes", slow_environ)
+            result = terminate_execution(key, root_pid=p.pid, root_start=pinfo["start"], grace=1.0)
+        assert result["orphans_remaining"] == 0
+        assert result["cleanup_s"] >= 0.30
+        assert not marked_processes(key)
+        assert p.wait(timeout=3) < 0
+    finally:
+        if p.poll() is None:
+            p.kill()
+        p.wait(timeout=3)
+
+
+def test_repeated_proc_environ_error_never_reports_false_zero_orphans(monkeypatch):
+    from worker_resources import marked_processes, terminate_execution
+    key = str(uuid.uuid4())
+    p = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        env={"PATH": os.environ.get("PATH", ""), "LINEAROPT_EXECUTION_ID": key},
+    )
+    try:
+        _wait_marked(key)
+        original_open = os.pidfd_open
+        original_read = Path.read_bytes
+        transient = {"armed": False, "errors": 0}
+
+        def opened_transient(pid, *args):
+            fd = original_open(pid, *args)
+            if pid == p.pid and not transient["armed"]:
+                transient["armed"] = True
+            return fd
+
+        def unreadable_transient(path):
+            if str(path) == f"/proc/{p.pid}/environ" and transient["armed"] and transient["errors"] < 4:
+                transient["errors"] += 1
+                raise PermissionError("synthetic multi-tick environ read error")
+            return original_read(path)
+
+        with monkeypatch.context() as mp:
+            mp.setattr(os, "pidfd_open", opened_transient)
+            mp.setattr(Path, "read_bytes", unreadable_transient)
+            result = terminate_execution(key, grace=0.5)
+        assert transient["errors"] == 4
+        assert result["orphans_remaining"] == 0
+        assert not marked_processes(key)
+        assert p.wait(timeout=3) < 0
+    finally:
+        if p.poll() is None:
+            p.kill()
+        p.wait(timeout=3)
+
+    key2 = str(uuid.uuid4())
+    p2 = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        env={"PATH": os.environ.get("PATH", ""), "LINEAROPT_EXECUTION_ID": key2},
+    )
+    try:
+        _wait_marked(key2)
+        original_open = os.pidfd_open
+        original_read = Path.read_bytes
+        armed = {"fail": False}
+
+        def opened_persistent(pid, *args):
+            fd = original_open(pid, *args)
+            if pid == p2.pid:
+                armed["fail"] = True
+            return fd
+
+        def unreadable_persistent(path):
+            if str(path) == f"/proc/{p2.pid}/environ" and armed["fail"]:
+                raise PermissionError("synthetic persistent environ read error")
+            return original_read(path)
+
+        with monkeypatch.context() as mp:
+            mp.setattr(os, "pidfd_open", opened_persistent)
+            mp.setattr(Path, "read_bytes", unreadable_persistent)
+            result2 = terminate_execution(key2, grace=0.05)
+        assert result2["orphans_remaining"] == 1
+        assert p2.poll() is None
+    finally:
+        if p2.poll() is None:
+            p2.kill()
+        p2.wait(timeout=3)

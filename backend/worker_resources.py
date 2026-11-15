@@ -188,48 +188,139 @@ def marked_processes(execution_id):
     for path in Path("/proc").iterdir():
         if not path.name.isdigit():
             continue
+        before = process_info(path.name)
+        if not before or before["state"] == "Z" or before["pid"] in (1, 2) or before["parent"] == 2:
+            continue
         try:
             if marker not in (path / "environ").read_bytes().split(b"\0"):
                 continue
         except OSError:
             continue
         info = process_info(path.name)
-        if info and info["state"] != "Z":
+        if info and info["start"] == before["start"] and info["state"] != "Z":
             result.append(info)
     return result
 
 
-def _exec_transition(root_pid=None):
-    """Return True when a live owned process has not finished populating /proc/<pid>/environ."""
+def _live_verified(verified):
+    live = []
+    for pid, start in list(verified):
+        info = process_info(pid)
+        if info and info["start"] == start and info["state"] != "Z":
+            live.append(info)
+        else:
+            verified.discard((pid, start))
+    return live
+
+
+def _descends_from(pid, table, min_starts):
+    seen = set()
+    cur = pid
+    while cur in table and cur not in seen:
+        seen.add(cur)
+        info = table[cur]
+        parent = info["parent"]
+        if parent in min_starts:
+            req_start = min_starts[parent]
+            pinfo = table.get(parent)
+            if pinfo is not None and req_start is not None and pinfo["start"] != req_start:
+                break
+            if req_start is None and pinfo is not None:
+                req_start = pinfo["start"]
+            if req_start is None or info["start"] >= req_start:
+                return True
+        if parent not in table or table[parent]["start"] > info["start"]:
+            break
+        cur = parent
+    return False
+
+
+def _exec_transition(root_pid=None, root_start=None, verified_identities=(), empty_counts=None):
+    """Return True when a live process in this execution's lineage has not finished populating /proc/<pid>/environ."""
     if root_pid is not None:
         info = process_info(root_pid)
-        if info and info["state"] != "Z":
+        if info and info["state"] != "Z" and (root_start is None or info["start"] == root_start):
+            eff_start = root_start if root_start is not None else info["start"]
             try:
                 if not Path(f"/proc/{root_pid}/environ").read_bytes():
                     return True
             except OSError:
                 current = process_info(root_pid)
-                if current and current["state"] != "Z":
+                if current and current["state"] != "Z" and current["start"] == eff_start:
                     return True
+        elif root_start is None and not verified_identities:
+            return False
     uid = os.getuid()
+    table = {}
     for path in Path("/proc").iterdir():
         if not path.name.isdigit() or path.name in ("1", "2"):
             continue
         try:
-            if path.stat().st_uid != uid or (path / "environ").read_bytes():
+            if path.stat().st_uid != uid:
                 continue
         except OSError:
             continue
         info = process_info(path.name)
         if info and info["parent"] != 2 and info["state"] != "Z":
-            return True
+            table[info["pid"]] = info
+    if root_pid is not None:
+        min_starts = {root_pid: root_start}
+        root_recycled = root_pid in table and root_start is not None and table[root_pid]["start"] != root_start
+    else:
+        self_info = table.get(os.getpid()) or process_info(os.getpid())
+        min_starts = {os.getpid(): self_info["start"] if self_info else None}
+        root_recycled = False
+    for pid, start in verified_identities:
+        min_starts[pid] = start
+    self_pid = os.getpid()
+    for pid, info in table.items():
+        if pid == self_pid:
+            continue
+        if root_pid is not None:
+            in_lineage = (
+                (pid in min_starts and (min_starts[pid] is None or info["start"] == min_starts[pid]))
+                or (not root_recycled and info["session"] == root_pid and (root_start is None or info["start"] >= root_start))
+                or _descends_from(pid, table, min_starts)
+            )
+        else:
+            in_lineage = (
+                (pid in min_starts and (min_starts[pid] is None or info["start"] == min_starts[pid]))
+                or _descends_from(pid, table, min_starts)
+            )
+        if not in_lineage:
+            continue
+        try:
+            env_bytes = Path(f"/proc/{pid}/environ").read_bytes()
+        except OSError:
+            current = process_info(pid)
+            if current and current["state"] != "Z" and current["start"] == info["start"]:
+                return True
+            continue
+        if env_bytes:
+            continue
+        if empty_counts is not None and pid != root_pid:
+            identity = (pid, info["start"])
+            empty_counts[identity] = empty_counts.get(identity, 0) + 1
+            try:
+                has_cmd = bool(Path(f"/proc/{pid}/cmdline").read_bytes())
+            except OSError:
+                has_cmd = False
+            if has_cmd and empty_counts[identity] > 2:
+                continue
+        return True
     return False
 
 
-def _signal_marked(execution_id, sig, signaled):
+def _signal_marked(execution_id, sig, signaled, verified=None, root_pair=None):
     """Send sig via pidfd to each verified marked process not yet signaled in this phase."""
     marker = ("LINEAROPT_EXECUTION_ID=" + execution_id).encode()
-    found = marked_processes(execution_id)
+    if verified is None:
+        verified = set()
+    marked = marked_processes(execution_id)
+    verified.update((p["pid"], p["start"]) for p in marked)
+    by_id = {(p["pid"], p["start"]): p for p in _live_verified(verified)}
+    by_id.update({(p["pid"], p["start"]): p for p in marked})
+    found = list(by_id.values())
     for p in found:
         identity = (p["pid"], p["start"])
         if identity in signaled:
@@ -239,7 +330,12 @@ def _signal_marked(execution_id, sig, signaled):
             # Bind the signal to the kernel process identity, not a reusable numeric PID.
             descriptor = os.pidfd_open(p["pid"])
             current = process_info(p["pid"])
-            if not current or current["start"] != p["start"] or marker not in Path(f"/proc/{p['pid']}/environ").read_bytes().split(b"\0"):
+            if not current or current["start"] != p["start"] or current["state"] == "Z":
+                continue
+            env_bytes = Path(f"/proc/{p['pid']}/environ").read_bytes()
+            if marker not in env_bytes.split(b"\0") and not (
+                sig == signal.SIGKILL and root_pair is not None and identity == root_pair and env_bytes == b""
+            ):
                 continue
             signal.pidfd_send_signal(descriptor, sig)
             signaled.add(identity)
@@ -253,21 +349,44 @@ def _signal_marked(execution_id, sig, signaled):
     return found
 
 
-def terminate_execution(execution_id, root_pid=None, grace=1.0):
+def terminate_execution(execution_id, root_pid=None, grace=1.0, root_start=None, owned_identities=None):
     """Signal only marked processes, never a recycled PID belonging to another job."""
     started = time.monotonic()
+    if root_pid is not None and root_start is None:
+        rinfo = process_info(root_pid)
+        if rinfo and rinfo["state"] != "Z":
+            root_start = rinfo["start"]
+    root_pair = (int(root_pid), int(root_start)) if root_pid is not None and root_start is not None else None
+    verified = set(owned_identities or ())
+    empty_counts = {}
+    transition_deadline = started + max(grace, 0.5)
     for sig in (signal.SIGTERM, signal.SIGKILL):
         signaled = set()
         deadline = time.monotonic() + (grace if sig == signal.SIGTERM else 0.5)
         while True:
-            remaining = _signal_marked(execution_id, sig, signaled)
+            remaining = _signal_marked(execution_id, sig, signaled, verified, root_pair=root_pair)
             if not remaining:
-                if not (not signaled and time.monotonic() - started < 0.25 and _exec_transition(root_pid)):
+                if not (
+                    not signaled
+                    and time.monotonic() < transition_deadline
+                    and (_exec_transition(root_pid, root_start, verified, empty_counts) or marked_processes(execution_id))
+                ):
                     return {"cleanup_s": time.monotonic() - started, "orphans_remaining": 0}
+                if root_pair is not None and sig == signal.SIGTERM and time.monotonic() >= deadline:
+                    rinfo = process_info(root_pid)
+                    if rinfo and rinfo["start"] == root_start and rinfo["state"] != "Z":
+                        verified.add(root_pair)
             if time.monotonic() >= deadline:
                 break
             time.sleep(0.02)
-    return {"cleanup_s": time.monotonic() - started, "orphans_remaining": len(marked_processes(execution_id))}
+    surviving = {(p["pid"], p["start"]) for p in marked_processes(execution_id)} | {
+        (p["pid"], p["start"]) for p in _live_verified(verified)
+    }
+    if root_pair is not None:
+        rinfo = process_info(root_pid)
+        if rinfo and rinfo["start"] == root_start and rinfo["state"] != "Z" and _exec_transition(root_pid, root_start):
+            surviving.add(root_pair)
+    return {"cleanup_s": time.monotonic() - started, "orphans_remaining": len(surviving)}
 
 
 def cleanup_abandoned_files(execution_id):
@@ -388,7 +507,7 @@ class ResourcePool:
                         {"$set": {f"entries.{key}.retired": True, f"entries.{key}.memory_bytes": 0,
                                   f"entries.{key}.cpu_units": 0}, "$inc": {"revision": 1}})
                 continue
-            terminate_execution(key)
+            terminate_execution(key, root_pid=entry.get("root_pid"), root_start=entry.get("root_start"))
             if self.release(key):
                 cleanup_abandoned_files(key)
                 reaped += 1

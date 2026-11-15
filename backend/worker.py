@@ -192,7 +192,8 @@ class Worker:
             self.pending_resources.add(key)
             try:
                 if metrics.get("orphans_remaining", 0) == 0:
-                    await self.io(self.pool.release, key)
+                    if await self.io(self.pool.release, key):
+                        self.pending_resources.discard(key)
                 else:
                     failure = "orphan_cleanup_incomplete"
                 cancelled = await self.io(self.store.acknowledge_cancel, claim, metrics)
@@ -283,8 +284,8 @@ class Worker:
             claim = await self.io(self.store.claim, candidate, self.worker_id, key)
             if not claim:
                 self.metrics["claim_conflict"] += 1
-                await self.io(self.pool.release, key)
-                self.pending_resources.discard(key)
+                if await self.io(self.pool.release, key):
+                    self.pending_resources.discard(key)
                 continue
             self.pending_resources.discard(key)
             self.metrics["claim_success"] += 1
