@@ -616,8 +616,7 @@ def test_every_protected_route_rejects_missing_sessions(api):
         assert r.status_code==401,(method,path,r.status_code)
         no_money(r.json())
     public={"/api/clerk/config","/api/__clerk/{path:path}","/api/health","/api/live","/api/ready","/api/openapi.json","/api/docs","/docs/oauth2-redirect","/redoc","/api/materials/families"}
-    from fastapi.routing import APIRoute
-    routes={r.path for r in server.app.routes if isinstance(r,APIRoute)}-public
+    routes=server.api_route_paths(server.app)-public
     # New endpoints require an explicit missing-session regression case.
     tested={"/api"+p for _,p,_ in cases}
     for route in routes:

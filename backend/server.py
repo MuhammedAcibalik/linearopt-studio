@@ -3,7 +3,7 @@ import logging
 import os
 import uuid
 import time
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -55,7 +55,22 @@ async def ensure_restore_ready():
         raise RuntimeError("Restore recovery has not completed; startup blocked")
 
 
-app = FastAPI(title="LinearOpt Studio API", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await startup()
+    try:
+        yield
+    finally:
+        await shutdown()
+
+
+app = FastAPI(
+    title="LinearOpt Studio API",
+    version="0.1.0",
+    docs_url="/api/docs",
+    openapi_url="/api/openapi.json",
+    lifespan=lifespan,
+)
 
 
 @app.middleware("http")
@@ -172,16 +187,43 @@ async def ready():
             "production_ready": hard, "release_blockers": [] if hard else ["hard_job_isolation_unavailable"]}
 
 
+def route_paths(target_app=app):
+    paths = set()
+    for route in target_app.routes:
+        if hasattr(route, "effective_route_contexts"):
+            for ctx in route.effective_route_contexts():
+                if getattr(ctx, "path_format", None):
+                    paths.add(ctx.path_format)
+                if getattr(ctx.original_route, "path", None):
+                    paths.add(ctx.original_route.path)
+        elif getattr(route, "path", None):
+            paths.add(route.path)
+    return paths
+
+
+def api_route_paths(target_app=app):
+    from fastapi.routing import APIRoute
+
+    paths = set()
+    for route in target_app.routes:
+        if hasattr(route, "effective_route_contexts"):
+            for ctx in route.effective_route_contexts():
+                if isinstance(getattr(ctx, "original_route", None), APIRoute):
+                    paths.add(getattr(ctx.original_route, "path", None) or ctx.path_format)
+        elif isinstance(route, APIRoute):
+            paths.add(route.path)
+    return paths
+
+
 app.include_router(clerk_router)
 for r in (account, team, projects, materials, jobs, admin):
     app.include_router(r.router)
-telemetry.register_routes(getattr(route,'path','') for route in app.routes)
+telemetry.register_routes(route_paths(app))
 
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ["CORS_ORIGINS"].split(","),
                    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["*"])
 
 
-@app.on_event("startup")
 async def startup():
     # Tenant identities and authorization CAS require database uniqueness before serving traffic.
     await ensure_restore_ready()
@@ -205,7 +247,6 @@ async def startup():
     app.state.organization_task = asyncio.create_task(organization_recovery_loop(db))
 
 
-@app.on_event("shutdown")
 async def shutdown():
     for t in (getattr(app.state, "worker_task", None), getattr(app.state, "history_task", None),
               getattr(app.state, "project_task", None), getattr(app.state, "organization_task", None)):

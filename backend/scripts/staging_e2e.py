@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import signal
 import socket
 import subprocess
@@ -142,10 +143,10 @@ def run(args):
             browser_env={k:v for k,v in env.items() if not any(w in k.upper() for w in ('CLERK','TOKEN','PASSWORD','MONGO','DB_NAME'))}
             browser_env.update(E2E_IDENTITIES=str(manifest),E2E_REPORT=str(temporary/'journeys.json'),
                 E2E_FRONTEND_URL='http://127.0.0.1:3005',E2E_BACKEND_URL='http://127.0.0.1:8005',TMPDIR=td)
-            build_env={**browser_env,'CI':'true','REACT_APP_BACKEND_URL':'http://127.0.0.1:8005'}
-            yarn=os.environ.get('STAGING_YARN','yarn')
+            build_env={**browser_env,'CI':'true','VITE_BACKEND_URL':'http://127.0.0.1:8005','REACT_APP_BACKEND_URL':'http://127.0.0.1:8005'}
+            frontend_pm=os.environ.get('STAGING_YARN') or shutil.which('pnpm') or 'pnpm'
             report['phase']='frontend_build'
-            build=process([yarn,'build'],build_env,ROOT.parent/'frontend',temporary/'build.log')
+            build=process([frontend_pm,'build'],build_env,ROOT.parent/'frontend',temporary/'build.log')
             try:
                 if build.wait(timeout=300):raise RuntimeError('frontend_build_failed')
             finally:stop(build)
