@@ -1,16 +1,16 @@
 # Architecture & Decisions (Phase 1)
 
-## Platform feasibility (verified 2026-11-06)
-- Runtime: React 19 (CRA/craco) + FastAPI (Python 3.11.17) + supported MongoDB 8.0.34 standalone. Effective CPU/memory limits are measured from the runtime, not inferred from a historical pod size.
-- Native solvers: `ortools 9.15` and `highspy 1.15` install and run; process isolation via `multiprocessing` spawn works.
+## Platform feasibility (updated 2026-11-15 — TASK 006)
+- Runtime: Vite 8.3.8 + React 19.3.1 + strict TypeScript 6.0.3 + Tailwind CSS 4.3.5 + TanStack Query 5.107.1 + Zod 4.6.7 (managed by pnpm 11.18.0) paired with FastAPI 0.163.1 (`lifespan` lifecycle, Starlette 1.10.0, Pydantic 2.14.3, Python 3.11.17) and supported MongoDB 8.0.34 standalone. Effective CPU/memory limits are measured from the runtime, not inferred from a historical pod size.
+- Native solvers: `ortools 9.15.6755` and `highspy 1.15.1` install and run; process isolation via `multiprocessing` spawn works.
 - Long-running jobs: MongoDB durable admissions and generation/UUID fenced leases. Development permits an API worker; live configurations require a separate worker service with cgroup-v2 job containment.
 - Secrets: platform-managed environment; Clerk JWT signature, issuer/audience/authorized-party checks remain server-side.
 
 ## ADR-001 MongoDB instead of PostgreSQL
 Tenant isolation uses the mandatory scoped repository (`core.Repo`) and current organization roster. Supported standalone MongoDB workflows use single-document CAS and durable recoverable outboxes; they do not assume multi-document transactions.
 
-## ADR-002 Next.js → CRA React
-Template is CRA. Logical boundaries preserved; TypeScript migration deferred.
+## ADR-002 CRA/CRACO → Vite 8 + Strict TypeScript 6 SPA (Vercel Static Hosting Compatible)
+Migrated from CRA (`react-scripts` / CRACO / Yarn Classic) to Vite 8.3.8 (Rolldown), React 19.3.1, TypeScript 6.0.3 (strict mode, discriminated solver/job states, OpenAPI-derived DTO types via `openapi-typescript`), Tailwind CSS 4.3.5, TanStack Query 5.107.1, native `fetch`, and Zod 4.6.7. Frontend deploys as a Vite static SPA (`frontend/vercel.json`) while backend API, Clerk token verification, MongoDB persistence, and cgroup-v2 worker execution remain outside serverless Vercel runtimes due to long-running CPU-bound MILP/CP-SAT optimization processes.
 
 ## ADR-003 Dedicated production worker
 Jobs use worker protocol 2, server-time heartbeats, at most two attempts, bounded queue retention and conditional recovery. The API and worker are separate services in live mode. Each supported delegated Linux worker gates a fresh execution into an owned cgroup before solver import, measures kernel limits/peaks/OOM, and fences publication and cleanup. Managed-cloud delegation is unavailable and remains a release blocker; supervised Development fallback is explicitly not hard isolation.

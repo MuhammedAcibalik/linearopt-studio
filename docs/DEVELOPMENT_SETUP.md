@@ -7,7 +7,7 @@ durable worker; no separate queue service is required.
 ## Tools and dependencies
 
 - Python 3.11 (validated with 3.11.17).
-- Node.js (validated with 24.22.1), Yarn Classic 1.22.22.
+- Node.js (validated with 24.22.1), pnpm 11.18.0 (`corepack` or pinned package manager).
 - MongoDB (validated with 8.0.34).
 
 From the repository root:
@@ -17,14 +17,14 @@ uv venv --python 3.11 backend/.venv
 uv pip install --python backend/.venv/bin/python -r backend/requirements.txt
 uv pip check --python backend/.venv/bin/python
 cd frontend
-yarn install --frozen-lockfile --non-interactive
+pnpm install --frozen-lockfile
 ```
 
 `backend/requirements.in` lists the direct application and test dependencies;
 `backend/requirements.txt` pins their complete dependency closure. To refresh
 the latter deliberately, run `uv pip compile requirements.in --no-header
 --no-annotate --output-file requirements.txt` from `backend/` and review the diff.
-Existing runtime, OR-Tools, HiGHS and Protobuf versions were retained.
+Existing runtime, OR-Tools 9.15.6755, HiGHS 1.15.1 and Protobuf 6.33.6 solver constraints are preserved.
 
 The old backend list also contained unused scaffold integrations:
 `emergentintegrations==0.2.2` is unavailable from public PyPI, and Google's unused
@@ -34,10 +34,9 @@ omits those integrations and the unused custom LiteLLM wheel. No application
 module imports them. RSA verification's `cryptography` dependency is explicitly
 included through `PyJWT[crypto]`.
 
-Frontend Emergent overlay and visual-edit packages remain pinned in the
-original manifest and lockfile. They install successfully when
-`assets.emergent.sh` is allowed. The supported `DISABLE_EMERGENT_OVERLAY=true`
-option disables the development overlay without changing dependencies.
+Legacy CRA, CRACO, Yarn Classic (`yarn.lock`), Emergent overlay/visual-edit plugins,
+and external PostHog HTML telemetry scripts have been removed; the frontend now
+runs on Vite 8 + React 19 + strict TypeScript 6 + Tailwind CSS 4 + TanStack Query 5 + Zod 4.
 
 ## Configuration
 
@@ -49,7 +48,7 @@ Supply these variables through secure environment settings, never tracked
 | `MONGO_URL` | MongoDB connection; local development can use `mongodb://127.0.0.1:27017` |
 | `DB_NAME` | Existing development database name |
 | `CORS_ORIGINS` | Comma-separated frontend origins, including the local frontend origin |
-| `REACT_APP_BACKEND_URL` | Browser-reachable backend base URL; locally `http://127.0.0.1:8000` |
+| `VITE_BACKEND_URL` | Browser-reachable backend base URL (`REACT_APP_BACKEND_URL` also accepted); locally `http://127.0.0.1:8000` |
 | `CLERK_PUBLISHABLE_KEY` | Complete Clerk Development publishable key |
 | `CLERK_SECRET_KEY` | Complete Clerk Development secret key from the same instance |
 
@@ -57,12 +56,11 @@ Check only presence and format, never print keys. A truncated key containing a
 Unicode ellipsis is not usable. A nonempty value can enable `/api/clerk/config`
 without proving that the backend can authenticate with Clerk.
 
-Cloud outbound access needs `api.clerk.com`, the actual Development frontend
-hostname encoded in the publishable key, and `assets.emergent.sh` for the
-frontend packages. Production Clerk relay deployments also use
-`frontend-api.clerk.dev`. Optional Google fonts and Emergent telemetry can be
-blocked independently of the core application. Preserve existing network rules,
-proxy configuration, CA trust and artifact verification.
+Cloud outbound access needs `api.clerk.com` and the actual Development frontend
+hostname encoded in the publishable key. Production Clerk relay deployments also use
+`frontend-api.clerk.dev`. Optional Google fonts can be blocked independently of the
+core application. Preserve existing network rules, proxy configuration, CA trust and
+artifact verification.
 
 For Chromium behind the managed TLS proxy, import the current platform-provided
 CA into the user's NSS trust database if needed. Use the managed runtime's
@@ -83,7 +81,7 @@ setup. With variables available, start the API from `backend/`:
 In another terminal, start the frontend from `frontend/`:
 
 ```sh
-BROWSER=none HOST=127.0.0.1 PORT=3000 DISABLE_EMERGENT_OVERLAY=true yarn start
+VITE_BACKEND_URL=http://127.0.0.1:8000 pnpm run dev
 ```
 
 `/api/health` must return HTTP 200 and `status=ok`, including a real MongoDB ping.
@@ -91,8 +89,9 @@ Check `/api/openapi.json`, CORS for the frontend origin, and HTTP 401 on protect
 routes without a token. Inspect only the enabled/presence fields of
 `/api/clerk/config`; do not dump its publishable-key value into logs.
 
-From `frontend/`, run `yarn build` for the production bundle. In a browser, check
-that Clerk's real sign-in form loads, establish a Development session, and
+From `frontend/`, run `pnpm run typecheck`, `pnpm run lint`, `pnpm test`, and
+`pnpm run build` for the verified production bundle (`frontend/build/`). In a browser,
+check that Clerk's real sign-in form loads, establish a Development session, and
 verify the protected app loads its backend workspace. An HTTP 200 response,
 successful compilation, or Clerk configuration's enabled flag does not prove
 successful user authentication. Do not bypass Clerk or substitute mocked users
