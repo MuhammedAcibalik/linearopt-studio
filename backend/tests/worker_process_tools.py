@@ -17,6 +17,7 @@ def main():
     store = JobStore(client[name])
     if mode == "api":
         import os
+        import signal
         import socket
         from types import SimpleNamespace
         from cryptography.hazmat.primitives.serialization import load_pem_public_key
@@ -80,6 +81,9 @@ def main():
             assert .01 <= timeout <= 5
             options['timeout_keep_alive'] = timeout
         try:
+            # Uvicorn 0.29+ re-raises captured shutdown signals after serve() exits; keep clean exit code 0 after graceful shutdown.
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                signal.signal(sig, lambda *_: None)
             uvicorn.Server(uvicorn.Config(server.app if startup else app, lifespan="on" if startup else "off", access_log=False, log_level="warning", **options)).run(sockets=[listener])
         finally:
             if journal: journal.close()
