@@ -31,7 +31,7 @@ Sandbox etkin Chromium 156, Docker Desktop üzerinde 4 vCPU ve 9 GiB RAM. Ayrı�
 | 600 | 50.000 | 0,5 ms | 56,2 ms | 30,0 ms | 33,8 ms | 29,8 ms | -0,1 MiB | 6,14 s |
 | 600 | 100.000 | 0,4 ms | 57,2 ms | 31,6 ms | 46,3 ms | 33,0 ms | -15,9 MiB | 2,87 s |
 
-Eşikler ayrıştırma 50 ms, uygulama 300 ms, düzenleme 200 ms, sayfalama 250 ms, kaydırma 200 ms ve JS heap artışı 30 MiB idi. Dört örnek de eşikleri geçti. HTTP 201 yanıtlarının her birinde satır ve adetler gönderilen verilerle birebir eşleşti. Bozuk satırlar kullanıcıya gösterildi. Backend 2.001 satır ve satır başına 10¹² üzeri miktarı 422, 2 MiB üzeri gövdeyi 413 ile reddetti.
+Eşikler ayrıştırma 50 ms, uygulama 300 ms, düzenleme 200 ms, sayfalama 250 ms, kaydırma 200 ms ve JS heap artışı 30 MiB idi. Dört örnek de eşikleri geçti. HTTP 201 yanıtlarının her birinde satır ve adetler gönderilen verilerle birebir eşleşti. Bozuk satırlar kullanıcıya gösterildi. Adetlerdeki belirsiz binlik ayırıcılar ayrıca reddedilir. Backend 2.001 satır ve satır başına 10¹² üzeri miktarı 422, 2 MiB üzeri gövdeyi 413 ile reddetti.
 
 Tamamlanan üç doğal koşuda ilk uygulanabilir sonuç 0,043–0,163 saniyede bulundu. Üçünde de bağımsız uygulama doğrulaması geçti ve durum `FEASIBLE_NOT_PROVEN` olarak kaldı. Birincil hedef için raporlanan kanıt farkı %5,99–%6,46 idi. Exact alt süreci üçünde de çöktü ve CG uygulanabilir sonuç üretti. En büyük matris örneğinin iptali `CANCELLED` olarak kaydedildi. Ayrı kontrollü 1 saniye bütçeli solver duraklaması 11,20 saniyede `timeout` girişimi ve doğrulanmış `FEASIBLE_NOT_PROVEN` sonuçla tamamlandı. [Ölçüm ve senaryo makbuzu](profiles/task006a-local-e2e.json)
 

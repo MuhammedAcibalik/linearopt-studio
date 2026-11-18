@@ -46,11 +46,11 @@ async function testLargeInput({ page, base, backend, terminal, report, save }) {
   };
   await openEditor();
   await page.getByTestId('paste-parts-btn').click();
-  await page.getByTestId('paste-textarea').fill('VALID;250;42\n\nBAD;125;7x\nTRUNCATED;50\nBAD-PRECISION;1.001;2');
+  await page.getByTestId('paste-textarea').fill('VALID;250;42\n\nBAD;125;7x\nTRUNCATED;50\nBAD-PRECISION;1.001;2\nAMBIGUOUS;250;100,000');
   await page.getByTestId('paste-apply').click();
   const issues = page.getByTestId('paste-issues');
-  await expect(issues.locator('li')).toHaveCount(3);
-  for (const row of [3, 4, 5]) await expect(issues).toContainText(`Row ${row}`);
+  await expect(issues.locator('li')).toHaveCount(4);
+  for (const row of [3, 4, 5, 6]) await expect(issues).toContainText(`Row ${row}`);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('part-row-range')).toHaveText('1–3 / 3 rows');
   const quantityInput = page.getByTestId('part-0-quantity');

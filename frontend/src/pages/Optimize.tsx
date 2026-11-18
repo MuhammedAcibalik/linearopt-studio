@@ -408,8 +408,8 @@ export default function Optimize() {
     const invalidStock = stockQuantities.indexOf(undefined);
     if (invalidStock >= 0) {
       toast.error(lang === "tr"
-        ? `Stok satırı ${invalidStock + 1} · 0 ile 1.000.000.000.000 arasında tam sayı girin.`
-        : `Stock row ${invalidStock + 1} · Enter a whole quantity between 0 and 1,000,000,000,000.`);
+        ? `Stok satırı ${invalidStock + 1} · 0 ile 1.000.000.000.000 arasında, binlik ayırıcı kullanmadan tam sayı girin.`
+        : `Stock row ${invalidStock + 1} · Enter a whole quantity between 0 and 1,000,000,000,000 without digit grouping.`);
       return;
     }
     setBusy(true);

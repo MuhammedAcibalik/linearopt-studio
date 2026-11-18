@@ -43,6 +43,10 @@ describe("bulk part input", () => {
     expect(parseQuantity("")).toBeUndefined();
     expect(parseQuantity("25 leftover")).toBeUndefined();
     expect(parseQuantity("25.1")).toBeUndefined();
+    expect(parseQuantity("100,000")).toBeUndefined();
+    expect(parseQuantity("100.000")).toBeUndefined();
+    expect(parseQuantity("100000")).toBe(100_000);
+    expect(parsePastedParts("P;12;100,000").issues).toEqual([{ line: 1, code: "quantity" }]);
   });
 
   test("blocks a hand-edited quantity without rounding or truncation", () => {

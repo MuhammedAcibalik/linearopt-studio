@@ -8,7 +8,8 @@ export interface PartRow {
 const MAX_PART_ROWS = 2_000;
 const MAX_QUANTITY = 1_000_000_000_000;
 const MAX_LENGTH_MM = 1_000_000;
-const WHOLE_QUANTITY = /^\+?\d+(?:\.0+)?$/;
+// Three digits after a separator may be thousands grouping in either locale.
+const WHOLE_QUANTITY = /^\+?\d+(?:\.0{1,2})?$/;
 const LENGTH_IN_HUNDREDTHS = /^\+?(?:\d+(?:\.\d{0,2}0*)?|\.\d{1,2}0*)$/;
 
 export const decimalInput = (value: string) => value.trim().replace(",", ".");
@@ -24,7 +25,7 @@ const messages = {
   code: ["Enter a part code of 1–64 characters.", "1–64 karakterlik parça kodu girin."],
   material: ["Enter a material code of up to 64 characters.", "En fazla 64 karakterlik malzeme kodu girin."],
   length: ["Length must be positive, at most 1,000,000 mm, in increments of 0.01 mm.", "Uzunluk pozitif, en fazla 1.000.000 mm ve 0,01 mm hassasiyetinde olmalıdır."],
-  quantity: ["Enter a whole quantity between 0 and 1,000,000,000,000.", "0 ile 1.000.000.000.000 arasında tam sayı girin."],
+  quantity: ["Enter a whole quantity between 0 and 1,000,000,000,000 without digit grouping.", "0 ile 1.000.000.000.000 arasında, binlik ayırıcı kullanmadan tam sayı girin."],
   duplicate: ["This code already has a different length or material.", "Bu kod için daha önce farklı bir uzunluk veya malzeme girildi."],
   count: ["Enter 1–2,000 part rows.", "1–2.000 parça satırı girin."],
 } as const;
