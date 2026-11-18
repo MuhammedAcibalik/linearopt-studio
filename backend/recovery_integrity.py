@@ -1,6 +1,7 @@
 """Offline restore validation and fenced recovery; synthetic-only public entry."""
 import asyncio
 
+from bson.int64 import Int64
 from fastapi import HTTPException
 from motor.motor_asyncio import AsyncIOMotorClient
 
@@ -10,6 +11,18 @@ from storage_schema import INDEXES
 from job_store import JobStore, ACTIVE, PROTOCOL, lease_deadline
 from project_store import ProjectStore
 from organization_store import OrganizationStore, valid_account, valid_intent
+
+
+def _native_integers(value):
+    # PyMongo decodes BSON int64 as an int subclass. Restore the exact Python
+    # integer type expected by the proof checker without coercing other types.
+    if type(value) is Int64:
+        return int(value)
+    if isinstance(value, dict):
+        return {key: _native_integers(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_native_integers(item) for item in value]
+    return value
 
 
 def validate(database):
@@ -65,9 +78,10 @@ def validate(database):
                 if doc.get("canonical", {}).get("schema"):
                     try:
                         from optimization.certification import validate_snapshot,verify_result
-                        validate_snapshot(doc["canonical"])
+                        canonical = _native_integers(doc["canonical"])
+                        validate_snapshot(canonical)
                         if (doc.get("result",{}).get("certification") or {}).get("version") in ("lo-certifier/1.0","lo-certifier/1.1"):
-                            verify_result(doc["canonical"], doc["result"])
+                            verify_result(canonical, _native_integers(doc["result"]))
                     except Exception: defect("mathematical_snapshot_or_receipt")
             elif collection == "job_submissions":
                 job=doc.get("job",{})

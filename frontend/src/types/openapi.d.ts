@@ -1278,7 +1278,7 @@ export interface components {
          * ResultStatus
          * @enum {string}
          */
-        ResultStatus: "GLOBAL_OPTIMAL" | "FEASIBLE_NOT_PROVEN" | "PROVEN_INFEASIBLE" | "UNKNOWN" | "INVALID_INPUT" | "UNSUPPORTED_CONSTRAINT" | "SOLVER_CRASHED";
+        ResultStatus: "GLOBAL_OPTIMAL" | "FEASIBLE_NOT_PROVEN" | "PROVEN_INFEASIBLE" | "UNKNOWN" | "INVALID_INPUT" | "UNSUPPORTED_CONSTRAINT" | "SOLVER_CRASHED" | "CANCELLED" | "FAILED";
         /** RoleIn */
         RoleIn: {
             /** Role */

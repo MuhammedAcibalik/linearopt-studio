@@ -89,14 +89,14 @@ backend/.venv/bin/python backend/scripts/staging_e2e.py --output /private/authen
 ```
 
 Prerequisites: matching platform-managed Clerk Development keys; allowed Clerk
-BAPI/frontend API connectivity; locked Python/frontend dependencies and Node/Yarn;
+BAPI/frontend API connectivity; locked Python/frontend dependencies and Node/pnpm;
 sandbox-capable Chromium via `E2E_CHROMIUM` (default system Chromium); MongoDB
 8.0.34 loopback test instances on 27018 and dedicated empty 27019; matching pinned
-MongoDB Database Tools in PATH; free loopback ports 3005/8005. `STAGING_YARN` can
-select the installed Yarn executable. No key value is written to source or artifact.
+MongoDB Database Tools in PATH; free loopback ports 3005/8005. Keep enough worker
+resource headroom for the native solver portfolio. No key value is written to source or artifact.
 
 The command validates the real Development instance, creates four nonce-tagged
-synthetic identities with strong random passwords, builds/serves actual React,
+synthetic identities with strong random passwords, typechecks the React frontend and starts Vite,
 starts actual FastAPI/native Worker, executes the existing 17 real-password/real-JWT
 scenarios, quiesces its own database, encrypts/restores/reconciles it and runs the
 four restored-application scenarios. It verifies exact owned database/account tags
@@ -105,6 +105,12 @@ passwords, session-bearing browser directories, plaintext dumps and encryption
 keys exist only in an owned temporary directory and never become CI artifacts.
 Chromium sandbox and TLS validation remain enabled. Only bounded sanitized reports
 survive. Cleanup failure is a failed gate, even if browser scenarios passed.
+
+Use `--signup` to add real browser registration with Clerk's Development testing
+token limited to the sign-up request. Use `--large-input` to measure the authenticated
+large-input editor and exact payloads. Use `--browser-only` when the dedicated
+recovery prerequisite is unavailable. The receipt then records backup/restore as
+`BLOCKED`.
 
 Hosted execution requires the separately approved GitHub environment
 `linearopt-staging-validation`, custom non-root self-hosted runner label

@@ -22,8 +22,8 @@ from uuid import uuid4
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 import requests
 from pymongo import MongoClient
-from disaster_recovery import _tool,backup,restore,create_key
-from recovery_integrity import recover_restored
+from disaster_recovery import RecoveryError,_tool,backup,restore,create_key
+from recovery_integrity import recover_restored,validate
 from worker_resources import terminate_execution
 
 
@@ -209,23 +209,32 @@ def run(args):
                 # raw browser logs/authentication artifacts are always deleted.
                 evidence={k:raw[k] for k in ('status','browser','sandbox','authentication','scenarios','login_phase','journey_step','diagnostic','page_states','large_input','signup') if k in raw}
                 report['restored_journeys' if restored_context else 'journeys']=evidence
-                if browser_exit or evidence.get('status')!='PASS':raise RuntimeError('browser_journey_failed')
+                if browser_exit or evidence.get('status')!='PASS':
+                    scenarios=evidence.get('scenarios',[])
+                    core_passed=len(scenarios)==17 and all(s.get('status')=='PASS' for s in scenarios)
+                    # A failed supplemental gate still leaves the canonical browser
+                    # snapshot eligible for the separate encrypted restore rehearsal.
+                    if restored_context or not (args.signup or args.large_input) or not core_passed:
+                        raise RuntimeError('browser_journey_failed')
                 return evidence
             report['phase']='real_login_journeys'
             report['journeys']=browser();stop(active)
             if signup:
                 found=find_users(signup['email'])
-                if len(found)!=1 or found[0]['created_at']<signup['started_at_ms']:
+                if len(found)>1 or (found and found[0]['created_at']<signup['started_at_ms']):
                     raise RuntimeError('synthetic_signup_identity_not_verified')
-                signup['id']=found[0]['id']
-                report['accounts_created']+=1
+                if found:
+                    signup['id']=found[0]['id']
+                    report['accounts_created']+=1
+                elif report['journeys'].get('signup',{}).get('status')=='PASS':
+                    raise RuntimeError('synthetic_signup_identity_not_found')
             if args.browser_only:
                 report['backup_restore']={'status':'BLOCKED','reason':'browser_only_run'}
             else:
                 report['phase']='synthetic_backup_restore'
                 source=client[original]
                 assert source.jobs.count_documents({'state':{'$in':['QUEUED','RUNNING','VERIFYING','VALIDATING']}})==0
-                assert set(source.users.distinct('user_id'))=={u['id'] for u in users + ([signup] if signup else [])}
+                assert set(source.users.distinct('user_id'))=={u['id'] for u in users} | ({signup['id']} if signup and signup.get('id') else set())
                 assert not set(recovery.list_database_names())-{'admin','local','config'},'dedicated_recovery_server_required'
                 raw=temporary/'snapshot.archive'
                 fd=os.open(raw,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
@@ -236,14 +245,22 @@ def run(args):
                 report['backup']=backup('mongodb://127.0.0.1:27019',cloned,archive,key)
                 databases.append((recovery,restored))
                 report['restore']=restore('mongodb://127.0.0.1:27019',restored,archive,key)
-                report['recovery']=recover_restored('mongodb://127.0.0.1:27019',restored)
+                report['phase']='restored_integrity_recovery'
+                try:
+                    report['recovery']=recover_restored('mongodb://127.0.0.1:27019',restored)
+                except RecoveryError:
+                    report['restore_integrity_defects']=validate(recovery[restored])
+                    raise
                 good=recovery[restored].jobs.find_one({'result_status':'GLOBAL_OPTIMAL','project_id':{'$type':'string'}},sort=[('created_at',-1)])
                 context=temporary/'restore-context.json';private(context,{'org':good['org_id'],'project':good['project_id'],'proven_job':good['id']})
                 active=backend(restored,'mongodb://127.0.0.1:27019');wait_api()
                 report['phase']='restored_real_login_journeys'
                 report['restored_journeys']=browser(context)
             report['phase']='completed'
-            report['status']='PASS'
+            report['status']=report['journeys']['status']
+            if report['status']!='PASS':report['reason']='supplemental_browser_gate_failed'
+    except RecoveryError as exc:
+        report['status']='FAIL';report['reason']=str(exc)
     except Exception:
         report['status']='FAIL';report['reason']='real_staging_journey_or_recovery_failed'
     finally:

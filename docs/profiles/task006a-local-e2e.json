@@ -1,0 +1,410 @@
+{
+  "status": "PASS",
+  "hosted": false,
+  "authentication": "real Clerk Development",
+  "production_deployment": false,
+  "external_alert_routing": "NOT CONFIGURED",
+  "accounts_created": 5,
+  "accounts_deleted": 5,
+  "phase": "completed",
+  "frontend": "Vite development server (strict TypeScript checked)",
+  "readiness": {
+    "status": "ready",
+    "database": "ready",
+    "identity": "ready",
+    "storage": "ready",
+    "production_ready": false,
+    "release_blockers": [
+      "hard_job_isolation_unavailable"
+    ]
+  },
+  "browser_orphans_remaining": 0,
+  "browser_cleanup_seconds": 0.00048316199990949826,
+  "journeys": {
+    "status": "PASS",
+    "browser": "Chromium",
+    "sandbox": true,
+    "authentication": "real Clerk Development password + email verification",
+    "scenarios": [
+      {
+        "name": "owner password login and Development email verification",
+        "status": "PASS",
+        "duration_ms": 6105
+      },
+      {
+        "name": "organization creation in React",
+        "status": "PASS",
+        "duration_ms": 197
+      },
+      {
+        "name": "organization invitations through React",
+        "status": "PASS",
+        "duration_ms": 326
+      },
+      {
+        "name": "planner real login and verified invitation acceptance",
+        "status": "PASS",
+        "duration_ms": 7100
+      },
+      {
+        "name": "inventory_manager real login and verified invitation acceptance",
+        "status": "PASS",
+        "duration_ms": 6138
+      },
+      {
+        "name": "viewer real login and verified invitation acceptance",
+        "status": "PASS",
+        "duration_ms": 7083
+      },
+      {
+        "name": "project create edit duplicate and stale-version rejection",
+        "status": "PASS",
+        "duration_ms": 1705
+      },
+      {
+        "name": "material creation and real inventory price preservation",
+        "status": "PASS",
+        "duration_ms": 532
+      },
+      {
+        "name": "real optimization and independently certified GLOBAL_OPTIMAL presentation",
+        "status": "PASS",
+        "duration_ms": 2921
+      },
+      {
+        "name": "actual CSV download and formula safety",
+        "status": "PASS",
+        "duration_ms": 33
+      },
+      {
+        "name": "FEASIBLE_NOT_PROVEN stays distinct from global proof",
+        "status": "PASS",
+        "duration_ms": 3356
+      },
+      {
+        "name": "invalid native result rejected while verified fallback remains feasible",
+        "status": "PASS",
+        "duration_ms": 2941
+      },
+      {
+        "name": "reload during optimization progress cancellation and history",
+        "status": "PASS",
+        "duration_ms": 6742
+      },
+      {
+        "name": "nonfinancial job JSON CSV UI and foreign-tenant denial",
+        "status": "PASS",
+        "duration_ms": 1807
+      },
+      {
+        "name": "existing authenticated session loses revoked role and clears editor",
+        "status": "PASS",
+        "duration_ms": 363
+      },
+      {
+        "name": "real JWT expiry missing and invalid sessions return 401",
+        "status": "PASS",
+        "duration_ms": 63097
+      },
+      {
+        "name": "logout removes access and protected reload redirects to login",
+        "status": "PASS",
+        "duration_ms": 791
+      }
+    ],
+    "login_phase": "workspace_ready",
+    "journey_step": "industrial_worker_timeout",
+    "large_input": {
+      "status": "PASS",
+      "thresholds": {
+        "parse_ms": 50,
+        "apply_to_two_frames_ms": 300,
+        "edit_to_two_frames_ms": 200,
+        "page_to_two_frames_ms": 250,
+        "scroll_to_two_frames_ms": 200,
+        "renderer_heap_delta_bytes": 31457280
+      },
+      "samples": [
+        {
+          "rows": 300,
+          "pieces": 50000,
+          "solver_budget_s": 5,
+          "parse_ms": 0.2,
+          "apply_to_two_frames_ms": 58,
+          "edit_to_two_frames_ms": 35.5,
+          "page_to_two_frames_ms": 35.2,
+          "scroll_to_two_frames_ms": 31,
+          "renderer_heap_before_bytes": 52047512,
+          "renderer_heap_after_bytes": 49709052,
+          "renderer_heap_delta_bytes": -2338460,
+          "renderer_nodes": 13284,
+          "rendered_part_rows": 50,
+          "submission_status": 201,
+          "payload_bytes": 21661,
+          "payload_exact": true,
+          "terminal_ms": 5916,
+          "state": "COMPLETED",
+          "proof_status": "FEASIBLE_NOT_PROVEN",
+          "verifier_valid": true,
+          "attempts": [
+            {
+              "solver": "highs",
+              "outcome": "incompatible",
+              "duration_s": 0.327,
+              "peak_rss_mb": 120.7
+            },
+            {
+              "solver": "exact",
+              "outcome": "crashed",
+              "duration_s": 3.306,
+              "peak_rss_mb": null
+            },
+            {
+              "solver": "cg",
+              "outcome": "feasible",
+              "duration_s": 3.592,
+              "peak_rss_mb": 85.8
+            }
+          ],
+          "verified_pieces": 50000,
+          "gap": 0.060466,
+          "first_feasible_s": 0.0426,
+          "proven_levels": 0,
+          "optimum_time_s": null
+        },
+        {
+          "rows": 300,
+          "pieces": 100000,
+          "solver_budget_s": 5,
+          "parse_ms": 0.2,
+          "apply_to_two_frames_ms": 63.7,
+          "edit_to_two_frames_ms": 33.4,
+          "page_to_two_frames_ms": 38.5,
+          "scroll_to_two_frames_ms": 28,
+          "renderer_heap_before_bytes": 68987364,
+          "renderer_heap_after_bytes": 81191384,
+          "renderer_heap_delta_bytes": 12204020,
+          "renderer_nodes": 33560,
+          "rendered_part_rows": 50,
+          "submission_status": 201,
+          "payload_bytes": 21661,
+          "payload_exact": true,
+          "terminal_ms": 5914,
+          "state": "COMPLETED",
+          "proof_status": "FEASIBLE_NOT_PROVEN",
+          "verifier_valid": true,
+          "attempts": [
+            {
+              "solver": "highs",
+              "outcome": "incompatible",
+              "duration_s": 0.335,
+              "peak_rss_mb": 120.8
+            },
+            {
+              "solver": "exact",
+              "outcome": "crashed",
+              "duration_s": 3.065,
+              "peak_rss_mb": null
+            },
+            {
+              "solver": "cg",
+              "outcome": "feasible",
+              "duration_s": 3.603,
+              "peak_rss_mb": 85.5
+            }
+          ],
+          "verified_pieces": 100000,
+          "gap": 0.059919,
+          "first_feasible_s": 0.0518,
+          "proven_levels": 0,
+          "optimum_time_s": null
+        },
+        {
+          "rows": 600,
+          "pieces": 50000,
+          "solver_budget_s": 5,
+          "parse_ms": 0.5,
+          "apply_to_two_frames_ms": 56.2,
+          "edit_to_two_frames_ms": 30,
+          "page_to_two_frames_ms": 33.8,
+          "scroll_to_two_frames_ms": 29.8,
+          "renderer_heap_before_bytes": 70689276,
+          "renderer_heap_after_bytes": 70621496,
+          "renderer_heap_delta_bytes": -67780,
+          "renderer_nodes": 44866,
+          "rendered_part_rows": 50,
+          "submission_status": 201,
+          "payload_bytes": 42361,
+          "payload_exact": true,
+          "terminal_ms": 6138,
+          "state": "COMPLETED",
+          "proof_status": "FEASIBLE_NOT_PROVEN",
+          "verifier_valid": true,
+          "attempts": [
+            {
+              "solver": "highs",
+              "outcome": "incompatible",
+              "duration_s": 0.438,
+              "peak_rss_mb": 168.9
+            },
+            {
+              "solver": "exact",
+              "outcome": "crashed",
+              "duration_s": 2.646,
+              "peak_rss_mb": null
+            },
+            {
+              "solver": "cg",
+              "outcome": "feasible",
+              "duration_s": 3.612,
+              "peak_rss_mb": 87.5
+            }
+          ],
+          "verified_pieces": 50000,
+          "gap": 0.064639,
+          "first_feasible_s": 0.1625,
+          "proven_levels": 0,
+          "optimum_time_s": null
+        },
+        {
+          "rows": 600,
+          "pieces": 100000,
+          "solver_budget_s": 5,
+          "parse_ms": 0.4,
+          "apply_to_two_frames_ms": 57.2,
+          "edit_to_two_frames_ms": 31.6,
+          "page_to_two_frames_ms": 46.3,
+          "scroll_to_two_frames_ms": 33,
+          "renderer_heap_before_bytes": 73244340,
+          "renderer_heap_after_bytes": 56580812,
+          "renderer_heap_delta_bytes": -16663528,
+          "renderer_nodes": 20272,
+          "rendered_part_rows": 50,
+          "submission_status": 201,
+          "payload_bytes": 42961,
+          "payload_exact": true,
+          "terminal_ms": 2865,
+          "state": "CANCELLED",
+          "proof_status": "CANCELLED",
+          "verifier_valid": null,
+          "attempts": [],
+          "verified_pieces": null,
+          "gap": null,
+          "first_feasible_s": null,
+          "proven_levels": null,
+          "optimum_time_s": null
+        }
+      ],
+      "backend_limits": {
+        "rows": 422,
+        "per_row_quantity": 422,
+        "body_bytes": 413
+      },
+      "invalid_rows": "PASS",
+      "worker_timeout": {
+        "simulated_stall": true,
+        "rows": 600,
+        "pieces": 100000,
+        "solver_budget_s": 1,
+        "terminal_ms": 11202,
+        "state": "COMPLETED",
+        "proof_status": "FEASIBLE_NOT_PROVEN",
+        "solver_outcome": "timeout",
+        "verifier_valid": true
+      }
+    },
+    "signup": {
+      "status": "PASS",
+      "provider": {
+        "create": {
+          "status": 200,
+          "codes": [],
+          "state": "missing_requirements",
+          "missing": [],
+          "unverified": [
+            "email_address"
+          ]
+        },
+        "prepare_verification": {
+          "status": 200,
+          "codes": [],
+          "state": "missing_requirements",
+          "missing": [],
+          "unverified": [
+            "email_address"
+          ]
+        },
+        "attempt_verification": {
+          "status": 200,
+          "codes": [],
+          "state": "complete",
+          "missing": [],
+          "unverified": []
+        }
+      },
+      "duration_ms": 5804
+    }
+  },
+  "backup": {
+    "status": "encrypted",
+    "collections": 16,
+    "documents": 72,
+    "bytes": 2078509,
+    "duration_s": 0.1144,
+    "consistency": "dedicated-standalone-fsyncLock",
+    "algorithm": "AES-256-GCM"
+  },
+  "restore": {
+    "status": "restored",
+    "collections": 16,
+    "documents": 72,
+    "duration_s": 0.279,
+    "authenticated_before_writes": true
+  },
+  "recovery": {
+    "status": "ready",
+    "jobs_recovered": {
+      "recovered": 0,
+      "retry_exhausted": 0,
+      "cancelled": 0
+    },
+    "material_outboxes_recovered": 0,
+    "relational_integrity": "verified",
+    "indexes": "verified",
+    "source_leases": "invalidated",
+    "resource_domain": "new_restore_generation"
+  },
+  "restored_journeys": {
+    "status": "PASS",
+    "browser": "Chromium",
+    "sandbox": true,
+    "authentication": "real Clerk Development password + email verification",
+    "scenarios": [
+      {
+        "name": "owner password login and Development email verification",
+        "status": "PASS",
+        "duration_ms": 6425
+      },
+      {
+        "name": "restored application real login project and certified job history",
+        "status": "PASS",
+        "duration_ms": 1583
+      },
+      {
+        "name": "restored nonfinancial permissions and CSV access use real Clerk session",
+        "status": "PASS",
+        "duration_ms": 7482
+      },
+      {
+        "name": "restored role revocation and foreign tenant isolation persist",
+        "status": "PASS",
+        "duration_ms": 6832
+      }
+    ],
+    "login_phase": "workspace_ready"
+  },
+  "cleanup": {
+    "synthetic_identities": true,
+    "owned_processes_and_databases": true
+  }
+}

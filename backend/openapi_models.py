@@ -25,6 +25,8 @@ class ResultStatus(str, Enum):
     INVALID_INPUT = "INVALID_INPUT"
     UNSUPPORTED_CONSTRAINT = "UNSUPPORTED_CONSTRAINT"
     SOLVER_CRASHED = "SOLVER_CRASHED"
+    CANCELLED = "CANCELLED"
+    FAILED = "FAILED"
 
 
 class OptimizationMode(str, Enum):

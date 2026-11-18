@@ -60,10 +60,13 @@ async function signup() {
     const page = await context.newPage();
     page.setDefaultTimeout(20000);
     pages.signup = page;
-    // Clerk-issued Development token for automated registration only. The
+    // Clerk-issued Development token for registration and its verification requests. The
     // upstream executes sign-up, email verification and session issuance.
     const signupUrl = identity.testing_origin + '/v1/client/sign_ups';
-    await page.route(url => url.origin + url.pathname === signupUrl, async route => {
+    await page.route(url => {
+      const endpoint = url.origin + url.pathname;
+      return endpoint === signupUrl || endpoint.startsWith(signupUrl + '/');
+    }, async route => {
       if (route.request().method() !== 'POST') return route.continue();
       const url = new URL(route.request().url());
       url.searchParams.set('__clerk_testing_token', identity.testing_token);
@@ -71,16 +74,22 @@ async function signup() {
     });
     page.on('response', async response => {
       const url = new URL(response.url());
-      if (url.origin + url.pathname !== signupUrl || response.request().method() !== 'POST') return;
-      report.signup.provider_status = response.status();
-      if (!response.ok()) {
-        try {
-          const data = await response.json();
-          report.signup.provider_codes = (data.errors ?? []).map(error => error.code)
-            .filter(code => typeof code === 'string' && /^[a-z_0-9]{1,64}$/.test(code));
-        } catch {
-          // The status remains usable evidence if there is no JSON body.
-        }
+      const endpoint = url.origin + url.pathname;
+      if (!endpoint.startsWith(signupUrl) || response.request().method() !== 'POST') return;
+      const phase = endpoint === signupUrl ? 'create' : url.pathname.split('/').at(-1);
+      if (!['create', 'prepare_verification', 'attempt_verification'].includes(phase)) return;
+      const result = { status: response.status() };
+      report.signup.provider[phase] = result;
+      try {
+        const data = await response.json();
+        const safe = values => (Array.isArray(values) ? values : [])
+          .filter(code => typeof code === 'string' && /^[a-z_0-9]{1,64}$/.test(code));
+        result.codes = safe((data.errors ?? []).map(error => error.code));
+        result.state = safe([data.response?.status])[0];
+        result.missing = safe(data.response?.missing_fields);
+        result.unverified = safe(data.response?.unverified_fields);
+      } catch {
+        // HTTP status remains available if there is no JSON body.
       }
     });
     report.journey_step = 'signup_open_form';
@@ -94,14 +103,39 @@ async function signup() {
     const legal = page.locator('input[name=legalAccepted]');
     if (await legal.isVisible()) await legal.check();
     report.journey_step = 'signup_submit_form';
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await verifyEmailAndLoadWorkspace(page);
+    const [prepared] = await Promise.all([
+      page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return (url.origin + url.pathname).startsWith(signupUrl + '/') &&
+          url.pathname.endsWith('/prepare_verification') &&
+          response.request().method() === 'POST' && response.ok();
+      }, { timeout: 25000 }),
+      page.getByRole('button', { name: 'Continue', exact: true }).click(),
+    ]);
+    await prepared.finished();
+    const otp = page.getByRole('textbox', { name: /verification code/i })
+      .or(page.locator('input[autocomplete=one-time-code]')).first();
+    const workspace = page.getByTestId('workspace-switcher');
+    report.journey_step = 'signup_email_verification';
+    await otp.or(workspace).first().waitFor({ timeout: 25000 });
+    if (await otp.isVisible()) await otp.pressSequentially('424242');
     report.journey_step = 'signup_authenticated_workspace';
+    await workspace.waitFor({ timeout: 40000 });
     const me = await api(page, 'GET', '/me', undefined, '');
     assert.equal(me.status, 200);
     assert(me.data.user.email === identity.email);
     assert(me.data.workspaces.some(w => w.kind === 'personal' && w.org_id === me.data.user.personal_org_id));
     assert(await page.evaluate(() => Boolean(window.Clerk?.session)));
+  } catch {
+    const page = pages.signup;
+    if (page) report.signup.view = await page.evaluate(() => ({
+      session: Boolean(window.Clerk?.session),
+      verification_screen: /verify your|verification code|check your email/i.test(document.body.innerText),
+      workspace_error: Boolean(document.querySelector('[data-testid=workspace-error]')),
+      input_names: [...document.querySelectorAll('input')].map(input => input.name)
+        .filter(name => /^[a-zA-Z_]{1,30}$/.test(name)),
+    })).catch(() => ({}));
+    throw new Error('signup_journey_failed');
   } finally {
     await context.close();
   }
@@ -355,7 +389,7 @@ async function terminal(page, id) {
     let extraGateFailed = false;
     if (identities.signup) {
       const start = Date.now();
-      report.signup = { status: 'FAIL' };
+      report.signup = { status: 'FAIL', provider: {} };
       try {
         await signup();
         report.signup.status = 'PASS';
@@ -369,8 +403,7 @@ async function terminal(page, id) {
     if (process.env.E2E_LARGE_INPUT === 'true') {
       const performancePage = await login('owner');
       await switchOrg(performancePage, org);
-      await require('./large-input.cjs')({ page: performancePage, base, backend,
-        api: (...args) => api(performancePage, ...args), terminal, report, save });
+      await require('./large-input.cjs')({ page: performancePage, base, backend, terminal, report, save });
     }
     report.status = extraGateFailed ? 'FAIL' : 'PASS';
   } catch {

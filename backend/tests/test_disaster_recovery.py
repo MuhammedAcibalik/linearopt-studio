@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from uuid import uuid4
 
+from bson.int64 import Int64
 from fastapi import HTTPException
 from pymongo import MongoClient
 import pytest
@@ -19,7 +20,8 @@ from recovery_integrity import recover_restored, validate
 from storage_schema import INDEXES
 from project_store import ProjectStore, operation_id, fingerprint
 from job_store import JobStore, submission_id
-from optimization.canonical import ProblemIn, canonicalize
+from optimization import exact_engine, hub, verifier
+from optimization.canonical import ProblemIn, canonicalize, objective_key
 
 URI = os.environ.get("RECOVERY_TEST_MONGO_URL", "mongodb://127.0.0.1:27019")
 
@@ -133,6 +135,30 @@ def test_real_encrypted_restore_recovers_outboxes_jobs_indexes_and_tenants(api, 
     record_property("backup_seconds", evidence["duration_s"])
     record_property("restore_seconds", restored["duration_s"])
     record_property("encrypted_bytes", evidence["bytes"])
+
+
+def test_recovery_checks_exact_int64_receipts_and_rejects_float_values(api):
+    canonical = canonicalize(ProblemIn(
+        stocks=[{"code": "stock", "length_mm": "1000000"}],
+        parts=[{"code": "part", "length_mm": "1000000", "quantity": 30}],
+        objectives=["total_stock_length"],
+    ))
+    plan = exact_engine.construct(canonical)
+    published = hub.publish(canonical, plan)
+    report = verifier.verify_plan(canonical, published)
+    result = hub.finalize(canonical, [{
+        "solver": "constructive", "plan": plan, "published": published, "report": report,
+        "key": objective_key(canonical["objectives"], report["objective_values"]),
+    }])
+    assert result["status"] == "GLOBAL_OPTIMAL"
+    query = {"id": "job-int64", "org_id": "A"}
+    api.db.jobs.insert_one({**query, "canonical": canonical, "result": result})
+    stored = api.db.jobs.find_one(query)["result"]["objective_vector"][0]["value"]
+    assert type(stored) is Int64 and stored == 3_000_000_000
+    assert validate(api.db).get("mathematical_snapshot_or_receipt", 0) == 0
+
+    api.db.jobs.update_one(query, {"$set": {"result.objective_vector.0.value": float(stored)}})
+    assert validate(api.db)["mathematical_snapshot_or_receipt"] == 1
 
 
 @pytest.mark.parametrize("corruption", ["ciphertext", "wrong_key", "truncated"])

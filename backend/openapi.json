@@ -3105,7 +3105,9 @@
           "UNKNOWN",
           "INVALID_INPUT",
           "UNSUPPORTED_CONSTRAINT",
-          "SOLVER_CRASHED"
+          "SOLVER_CRASHED",
+          "CANCELLED",
+          "FAILED"
         ],
         "title": "ResultStatus",
         "type": "string"

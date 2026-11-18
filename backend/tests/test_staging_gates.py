@@ -110,18 +110,19 @@ def test_e2e_database_cleanup_failure_still_deletes_every_owned_identity(tmp_pat
         def __init__(self,*args,**kwargs):pass
         def __getitem__(self,name):return Database()
         def close(self):pass
-    def fail_build(*args,**kwargs):raise RuntimeError('synthetic pre-browser build failure')
+    def fail_typecheck(*args,**kwargs):raise RuntimeError('synthetic pre-browser typecheck failure')
     monkeypatch.setenv('CLERK_SECRET_KEY','sk_'+'test_fixture')
     monkeypatch.setenv('CLERK_PUBLISHABLE_KEY','pk_'+'test_fixture')
     monkeypatch.delenv('GITHUB_ACTIONS',raising=False)
     monkeypatch.setattr(gate.requests,'Session',Session)
     monkeypatch.setattr(gate,'MongoClient',Client)
     monkeypatch.setattr(gate.socket,'socket',lambda:nullcontext(SimpleNamespace(bind=lambda value:None,setsockopt=lambda *args:None)))
-    monkeypatch.setattr(gate.subprocess,'Popen',fail_build)
+    monkeypatch.setattr(gate.subprocess,'Popen',fail_typecheck)
     output=tmp_path/'cleanup.json'
-    assert gate.run(SimpleNamespace(output=output))==1
+    assert gate.run(SimpleNamespace(output=output,signup=False,large_input=False,browser_only=False))==1
     value=json.loads(output.read_text())
-    assert value['status']=='FAIL' and len(accounts)==len(deleted)==4
+    assert value['status']=='FAIL' and value['phase']=='frontend_typecheck'
+    assert len(accounts)==len(deleted)==4
     assert value['cleanup']=={'synthetic_identities':True,'owned_processes_and_databases':False}
     assert not list(tmp_path.glob('*identities*'))
 

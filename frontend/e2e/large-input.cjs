@@ -37,8 +37,8 @@ async function measureInteraction(page, selector, event, action) {
   return page.evaluate(() => Math.round(window.__linearoptInteractionMs * 10) / 10);
 }
 
-async function testLargeInput({ page, base, backend, api, terminal, report, save }) {
-  report.large_input = { thresholds, samples: [], backend_limits: {} };
+async function testLargeInput({ page, base, backend, terminal, report, save }) {
+  report.large_input = { status: 'FAIL', thresholds, samples: [], backend_limits: {} };
   const evidence = report.large_input;
   const openEditor = async () => {
     await page.goto(base + '/app/optimize');
@@ -164,7 +164,10 @@ async function testLargeInput({ page, base, backend, api, terminal, report, save
       sample.state = job.state;
       sample.proof_status = job.result_status ?? null;
       sample.verifier_valid = job.result?.verification?.valid ?? null;
-      sample.attempt_outcomes = (job.result?.attempts ?? []).map(attempt => attempt.outcome);
+      sample.attempts = (job.result?.attempts ?? []).map(attempt => ({
+        solver: attempt.solver, outcome: attempt.outcome,
+        duration_s: attempt.duration_s ?? null, peak_rss_mb: attempt.peak_rss_mb ?? null,
+      }));
       sample.verified_pieces = job.result?.kpis?.pieces ?? null;
       sample.gap = job.result?.bounds?.gap ?? null;
       sample.first_feasible_s = job.result?.timings?.first_feasible_s ?? null;
@@ -182,30 +185,54 @@ async function testLargeInput({ page, base, backend, api, terminal, report, save
           assert.equal(sample.proven_levels, body.problem.objectives.length);
         }
       }
-      if (evidence.backend_limits.rows === undefined) {
-        report.journey_step = 'industrial_backend_limits';
-        const count = await api(page, 'POST', '/jobs', {
-          ...body, problem: { ...body.problem, parts: fixture(2001, 2001) },
-        });
-        evidence.backend_limits.rows = count.status;
-        assert.equal(count.status, 422);
-        assert(count.data.error.details.some(detail => detail.loc.at(-1) === 'parts'));
-        const qty = await api(page, 'POST', '/jobs', {
-          ...body, problem: { ...body.problem, parts: [{ ...expected[0], quantity: 1_000_000_000_001 }] },
-        });
-        evidence.backend_limits.per_row_quantity = qty.status;
-        assert.equal(qty.status, 422);
-        assert(qty.data.error.details.some(detail => detail.loc.at(-1) === 'quantity'));
-        // The early payload-size gate runs before authentication and before the body is parsed.
-        const oversized = await page.request.post(backend + '/api/jobs', { data: { padding: 'x'.repeat(2 * 1024 * 1024) } });
-        evidence.backend_limits.body_bytes = oversized.status();
-        assert.equal(oversized.status(), 413);
-      }
     } finally {
       save();
       await cdp.detach();
     }
   }
+  report.journey_step = 'industrial_backend_limits';
+  const credentials = await page.evaluate(async () => ({
+    authorization: 'Bearer ' + await window.Clerk.session.getToken(),
+    'x-org-id': localStorage.getItem('lo.org'),
+  }));
+  const post = (data, headers = credentials) => page.request.post(backend + '/api/jobs', { data, headers, timeout: 15_000 });
+  const stocks = [{ code: 'S', length_mm: '1000' }];
+  const count = await post({ problem: { stocks, parts: fixture(2001, 2001) } });
+  evidence.backend_limits.rows = count.status();
+  assert.equal(count.status(), 422);
+  assert((await count.json()).error.details.some(detail => detail.loc.at(-1) === 'parts'));
+  const qty = await post({ problem: { stocks, parts: [{ ...fixture(1, 1)[0], quantity: 1_000_000_000_001 }] } });
+  evidence.backend_limits.per_row_quantity = qty.status();
+  assert.equal(qty.status(), 422);
+  assert((await qty.json()).error.details.some(detail => detail.loc.at(-1) === 'quantity'));
+  // The payload-size gate runs before authentication and body parsing.
+  const oversized = await post({ padding: 'x'.repeat(2 * 1024 * 1024) }, {});
+  evidence.backend_limits.body_bytes = oversized.status();
+  assert.equal(oversized.status(), 413);
+
+  report.journey_step = 'industrial_worker_timeout';
+  const timeoutProblem = fixture(600, 100_000);
+  const submittedAt = Date.now();
+  const stalled = await post({
+    name: 'Synthetic native solver timeout',
+    problem: { stocks, parts: timeoutProblem },
+    solvers: ['exact'],
+    time_limit_s: 1,
+    inject_failures: { exact: 'timeout' },
+  });
+  assert.equal(stalled.status(), 201);
+  const timed = await terminal(page, (await stalled.json()).id);
+  const attempt = timed.result?.attempts?.find(candidate => candidate.solver === 'exact');
+  evidence.worker_timeout = {
+    simulated_stall: true, rows: timeoutProblem.length, pieces: 100_000, solver_budget_s: 1,
+    terminal_ms: Date.now() - submittedAt, state: timed.state,
+    proof_status: timed.result_status, solver_outcome: attempt?.outcome ?? null,
+    verifier_valid: timed.result?.verification?.valid ?? null,
+  };
+  assert.equal(attempt?.outcome, 'timeout');
+  assert.equal(timed.result_status, 'FEASIBLE_NOT_PROVEN');
+  assert.equal(timed.result?.verification?.valid, true);
+
   for (const sample of evidence.samples) {
     for (const [metric, limit] of Object.entries(thresholds)) {
       assert(sample[metric] <= limit, `${metric} exceeded threshold for ${sample.rows}/${sample.pieces}`);
