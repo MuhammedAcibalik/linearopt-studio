@@ -48,7 +48,7 @@ Supply these variables through secure environment settings, never tracked
 | `MONGO_URL` | MongoDB connection; local development can use `mongodb://127.0.0.1:27017` |
 | `DB_NAME` | Existing development database name |
 | `CORS_ORIGINS` | Comma-separated frontend origins, including the local frontend origin |
-| `VITE_BACKEND_URL` | Browser-reachable backend base URL (`REACT_APP_BACKEND_URL` also accepted); locally `http://127.0.0.1:8000` |
+| `VITE_BACKEND_URL` | Browser-reachable backend origin. The development server defaults to `http://127.0.0.1:8000`; build and preview require an explicit non-loopback origin. |
 | `CLERK_PUBLISHABLE_KEY` | Complete Clerk Development publishable key |
 | `CLERK_SECRET_KEY` | Complete Clerk Development secret key from the same instance |
 
@@ -89,6 +89,10 @@ Check `/api/openapi.json`, CORS for the frontend origin, and HTTP 401 on protect
 routes without a token. Inspect only the enabled/presence fields of
 `/api/clerk/config`; do not dump its publishable-key value into logs.
 
+Vite exposes only the validated backend origin. The app reads the Clerk publishable
+key from `/api/clerk/config`. Use the Vite development server for local Clerk sessions.
+Build and preview are configured separately with the intended backend origin.
+
 From `frontend/`, run `pnpm run typecheck`, `pnpm run lint`, `pnpm test`, and
 `pnpm run build` for the verified production bundle (`frontend/build/`). In a browser,
 check that Clerk's real sign-in form loads, establish a Development session, and
@@ -112,3 +116,17 @@ run those helpers in shared logs. Porting that suite is a separate task.
 Before committing, inspect `git status --short --untracked-files=all`. Commit
 only reviewed setup files, with no credentials, browser profiles, data dumps,
 or generated build artifacts. Keep `main` unchanged.
+
+## OpenAPI contract checks
+
+With the locked Python dependencies installed, regenerate and check the API contract from the repository root.
+
+```bash
+python backend/scripts/export_openapi.py
+pnpm --dir frontend run generate:openapi
+python backend/scripts/export_openapi.py --check
+pnpm --dir frontend run generate:openapi --check
+```
+
+The exporter imports the FastAPI application with isolated environment settings and calls
+`app.openapi()` without starting the app lifespan.

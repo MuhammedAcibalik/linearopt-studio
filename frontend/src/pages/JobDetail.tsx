@@ -389,7 +389,7 @@ export default function JobDetail() {
           {can("cost:read") && (
             <Kpi
               label={t("cost")}
-              value={k.material_cost == null ? "—" : money(k.material_cost, k.currency)}
+              value={k.material_cost == null ? "—" : money(k.material_cost, k.currency ?? undefined)}
               hint={`${t("duration")}: ${r?.timings?.total_s ?? "—"} s`}
               testId="kpi-cost"
             />

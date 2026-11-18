@@ -39,6 +39,7 @@ with patch.dict(os.environ, {"MONGO_URL": TEST_URI, "DB_NAME": "linearopt_authz_
     import access
     import clerk_auth
     import core
+    from openapi_models import JobListOut, JobOut, MaterialListOut, OrganizationDetailOut, ProjectListOut, ProjectOut
     import presentation
     import server
     from routes import account, admin, jobs, materials, projects, team
@@ -195,12 +196,19 @@ def mongo_store():
         sync.close()
 
 
+FINANCIAL_RESPONSE_SCHEMAS = {
+    "/materials": MaterialListOut, "/jobs": JobListOut, "/jobs/job-A": JobOut,
+    "/projects": ProjectListOut, "/projects/project-A": ProjectOut, "/orgs/current": OrganizationDetailOut,
+}
+
+
 @pytest.mark.parametrize("role", ROLES)
 @pytest.mark.parametrize("path", ["/materials", "/jobs", "/jobs/job-A", "/projects", "/projects/project-A", "/orgs/current"])
 def test_financial_reads_all_roles_and_endpoints(api, role, path):
     response = api.client.get("/api"+path, headers=api.headers(role))
     assert response.status_code == 200
     body = response.json()
+    FINANCIAL_RESPONSE_SCHEMAS[path].model_validate(body)
     if role not in FINANCIAL:
         no_money(body)
     elif path == "/materials":

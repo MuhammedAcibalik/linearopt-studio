@@ -16,6 +16,7 @@ from requests.adapters import HTTPAdapter
 from starlette.concurrency import run_in_threadpool
 from urllib3.util.retry import Retry
 import telemetry
+from openapi_models import ClerkConfigOut
 
 CLERK_FRONTEND_API = "https://frontend-api.clerk.dev"
 CLERK_BACKEND_API = "https://api.clerk.com/v1"
@@ -104,7 +105,7 @@ def _client_ip(request: Request) -> str:
         return ""
 
 
-@clerk_router.get("/clerk/config")
+@clerk_router.get("/clerk/config", responses={200: {"model": ClerkConfigOut}})
 def clerk_config():
     """What the frontend needs to start Clerk (the publishable key is public)."""
     key = _publishable_key()
@@ -115,7 +116,7 @@ def clerk_config():
     }
 
 
-@clerk_router.api_route("/__clerk/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+@clerk_router.api_route("/__clerk/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
 async def clerk_proxy(path: str, request: Request):
     """Relay Clerk's Frontend API through this app's own domain."""
     if not _is_production():

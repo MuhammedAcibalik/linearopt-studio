@@ -11,7 +11,7 @@ export const meResponseSchema = z.object({
   user: z.object({
     user_id: z.string(),
     email: z.string(),
-    name: z.string(),
+    name: z.string().nullable(),
     platform_role: z.string().nullable(),
     personal_org_id: z.string(),
   }),

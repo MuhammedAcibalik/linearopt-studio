@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import PlainTextResponse
 
 from core import db, require_platform_admin
+from openapi_models import AdminOpsOut, ERROR_RESPONSES
 from worker import WORKER_ID, worker_state
 import presentation
 
@@ -30,7 +31,7 @@ async def metrics(_: dict = Depends(require_platform_admin)):
     return PlainTextResponse(telemetry.prometheus()+telemetry.worker_prometheus(signals)+gauges, media_type="text/plain; version=0.0.4")
 
 
-@router.get("/ops")
+@router.get("/ops", responses={200: {"model": AdminOpsOut}, **ERROR_RESPONSES})
 async def ops(_: dict = Depends(require_platform_admin)):
     """Operational metrics only — no tenant business data is exposed."""
     states = {d["_id"]: d["n"] async for d in db.jobs.aggregate([{"$group": {"_id": "$state", "n": {"$sum": 1}}}])}

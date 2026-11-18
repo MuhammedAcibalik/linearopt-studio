@@ -3,13 +3,15 @@ import { useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { Field, inp, PageHeader, Panel } from "@/components/Common";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, errMsg } from "@/lib/api";
+import { parsePastedParts, parseQuantity, partIssueText, validateParts, type PartRow } from "@/lib/part-input";
 import { OBJECTIVE_LABELS, useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
 import type {
   FailureInjectionKind,
   Job,
+  JobSubmission,
   Material,
   MaterialListResponse,
   ObjectiveKey,
@@ -22,6 +24,7 @@ import type {
 
 export { inp };
 
+const PART_PAGE_SIZE = 50;
 const btn2 =
   "inline-flex items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#F1F5F9]";
 const numStr = (v: string | number | null | undefined) => String(v ?? "").trim().replace(",", ".");
@@ -32,13 +35,6 @@ interface StockRow {
   length_mm: string;
   quantity: string;
   unit_cost?: string;
-}
-
-interface PartRow {
-  code: string;
-  material: string;
-  length_mm: string;
-  quantity: string;
 }
 
 interface RulesState {
@@ -61,6 +57,8 @@ interface RowsTableProps<T extends { code: string }> {
   setRows: (next: T[]) => void;
   prefix: string;
   blank: T;
+  page?: number;
+  setPage?: (page: number) => void;
 }
 
 function RowsTable<T extends { code: string }>({
@@ -69,10 +67,26 @@ function RowsTable<T extends { code: string }>({
   setRows,
   prefix,
   blank,
+  page = 0,
+  setPage,
 }: RowsTableProps<T>) {
-  const { t } = useI18n();
-  const setCell = (i: number, k: keyof T, v: string) =>
-    setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  const { t, lang } = useI18n();
+  const pageSize = setPage ? PART_PAGE_SIZE : Math.max(1, rows.length);
+  const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
+  const currentPage = Math.min(page, lastPage);
+  const first = currentPage * pageSize;
+  const stop = Math.min(first + pageSize, rows.length);
+  const setCell = (i: number, k: keyof T, v: string) => {
+    const row = rows[i];
+    if (!row) return;
+    const next = rows.slice();
+    next[i] = { ...row, [k]: v };
+    setRows(next);
+  };
+  const remove = (i: number) => {
+    setRows(rows.filter((_, j) => j !== i));
+    if (stop - first === 1 && currentPage > 0) setPage?.(currentPage - 1);
+  };
 
   return (
     <div>
@@ -89,37 +103,64 @@ function RowsTable<T extends { code: string }>({
             </tr>
           </thead>
           <tbody>
-            {rows.map((r, i) => (
-              <tr key={i}>
-                {cols.map((c) => (
-                  <td key={c.k} className="px-1 py-0.5" style={{ minWidth: c.w }}>
-                    <input
-                      className={inp}
-                      value={String(r[c.k] ?? "")}
-                      placeholder={c.ph}
-                      onChange={(e) => setCell(i, c.k, e.target.value)}
-                      data-testid={`${prefix}-${i}-${c.k}`}
-                    />
+            {rows.slice(first, stop).map((r, offset) => {
+              const i = first + offset;
+              return (
+                <tr key={i}>
+                  {cols.map((c) => (
+                    <td key={c.k} className="px-1 py-0.5" style={{ minWidth: c.w }}>
+                      <input
+                        className={inp}
+                        value={String(r[c.k] ?? "")}
+                        placeholder={c.ph}
+                        aria-label={`${c.label} · ${i + 1}`}
+                        onChange={(e) => setCell(i, c.k, e.target.value)}
+                        data-testid={`${prefix}-${i}-${c.k}`}
+                      />
+                    </td>
+                  ))}
+                  <td className="px-1">
+                    <button
+                      className="rounded p-1 text-[#94A3B8] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                      onClick={() => remove(i)}
+                      data-testid={`${prefix}-${i}-remove`}
+                      aria-label={lang === "tr" ? `${i + 1}. satırı kaldır` : `Remove row ${i + 1}`}
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   </td>
-                ))}
-                <td className="px-1">
-                  <button
-                    className="rounded p-1 text-[#94A3B8] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
-                    onClick={() => setRows(rows.filter((_, j) => j !== i))}
-                    data-testid={`${prefix}-${i}-remove`}
-                    aria-label="remove"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </td>
-              </tr>
-            ))}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
+      {setPage && rows.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {lastPage > 0 && (
+            <button type="button" className={`${btn2} disabled:opacity-50`} disabled={currentPage === 0}
+              onClick={() => setPage(currentPage - 1)} data-testid={`${prefix}-previous-page`}>
+              {lang === "tr" ? "Önceki" : "Previous"}
+            </button>
+          )}
+          <span role="status" className="text-xs text-[#475569]" data-testid={`${prefix}-row-range`}>
+            {first + 1}–{stop} / {rows.length} {lang === "tr" ? "satır" : "rows"}
+          </span>
+          {lastPage > 0 && (
+            <button type="button" className={`${btn2} disabled:opacity-50`} disabled={currentPage === lastPage}
+              onClick={() => setPage(currentPage + 1)} data-testid={`${prefix}-next-page`}>
+              {lang === "tr" ? "Sonraki" : "Next"}
+            </button>
+          )}
+        </div>
+      )}
       <button
+        type="button"
         className={`${btn2} mt-2`}
-        onClick={() => setRows([...rows, { ...blank, code: `${blank.code}${rows.length + 1}` }])}
+        onClick={() => {
+          setRows([...rows, { ...blank, code: `${blank.code}${rows.length + 1}` }]);
+          setPage?.(Math.floor(rows.length / pageSize));
+        }}
         data-testid={`${prefix}-add-row`}
       >
         <Plus size={13} />
@@ -140,45 +181,50 @@ const PasteDialog = ({
 }) => {
   const { t, lang } = useI18n();
   const [text, setText] = useState("");
+  const [issues, setIssues] = useState<ReturnType<typeof parsePastedParts>["issues"]>([]);
   const apply = () => {
-    const rows: PartRow[] = text
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .map((l) => l.split(/\t|;|\s{2,}/))
-      .filter((c) => c.length >= 3)
-      .map(([code = "", length_mm = "", quantity = "", material = "DEFAULT"]) => ({
-        code,
-        length_mm,
-        quantity,
-        material: material || "DEFAULT",
-      }));
-    if (!rows.length) {
-      toast.error(lang === "tr" ? "Satır bulunamadı" : "No rows found");
+    const parsed = parsePastedParts(text);
+    if (parsed.issues.length) {
+      setIssues(parsed.issues);
       return;
     }
-    onApply(rows);
+    onApply(parsed.rows);
+    setIssues([]);
     setText("");
     onClose();
   };
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("paste")}</DialogTitle>
         </DialogHeader>
-        <p className="text-xs text-[#64748B]">
+        <DialogDescription className="text-xs text-[#64748B]">
           {lang === "tr"
             ? "Excel'den kopyalayın: kod, uzunluk (mm), adet[, malzeme] — sekme veya ; ile ayrılmış"
             : "Paste from Excel: code, length (mm), qty[, material] — tab or ; separated"}
-        </p>
+        </DialogDescription>
         <textarea
           className="h-48 w-full rounded-md border border-[#E2E8F0] p-2 font-mono text-xs"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setIssues([]);
+          }}
+          aria-label={lang === "tr" ? "Yapıştırılacak parça satırları" : "Part rows to paste"}
+          aria-invalid={issues.length > 0}
+          aria-describedby={issues.length ? "paste-issues" : undefined}
           data-testid="paste-textarea"
         />
+        {issues.length > 0 && (
+          <div id="paste-issues" role="alert" tabIndex={0}
+            className="max-h-36 overflow-y-auto text-sm text-[#B91C1C]" data-testid="paste-issues">
+            <ul className="list-inside list-disc">
+              {issues.map((issue, index) => <li key={index}>{partIssueText(issue, lang)}</li>)}
+            </ul>
+          </div>
+        )}
         <button
           className="rounded-md bg-[#2563EB] px-3 py-2 text-sm font-medium text-white"
           onClick={apply}
@@ -292,6 +338,7 @@ export default function Optimize() {
   const [sp] = useSearchParams();
   const [stocks, setStocks] = useState<StockRow[]>(DEFAULT_STOCKS);
   const [parts, setParts] = useState<PartRow[]>(DEFAULT_PARTS);
+  const [partPage, setPartPage] = useState(0);
   const [rules, setRules] = useState<RulesState>({
     kerf_mm: "4",
     head_trim_mm: "0",
@@ -350,9 +397,24 @@ export default function Optimize() {
   const run = async () => {
     const targetOrg = org?.org.id;
     if (busy || !targetOrg) return;
+    const validated = validateParts(parts);
+    if (validated.issues.length) {
+      const issue = validated.issues[0]!;
+      if (issue.line) setPartPage(Math.floor((issue.line - 1) / PART_PAGE_SIZE));
+      toast.error(partIssueText(issue, lang));
+      return;
+    }
+    const stockQuantities = stocks.map(({ quantity }) => quantity.trim() ? parseQuantity(quantity) : null);
+    const invalidStock = stockQuantities.indexOf(undefined);
+    if (invalidStock >= 0) {
+      toast.error(lang === "tr"
+        ? `Stok satırı ${invalidStock + 1} · 0 ile 1.000.000.000.000 arasında tam sayı girin.`
+        : `Stock row ${invalidStock + 1} · Enter a whole quantity between 0 and 1,000,000,000,000.`);
+      return;
+    }
     setBusy(true);
     try {
-      const body = {
+      const body: JobSubmission = {
         name,
         project_id: projectId || null,
         mode,
@@ -360,18 +422,18 @@ export default function Optimize() {
         time_limit_s: parseInt(timeLimit, 10) || 30,
         inject_failures: inject,
         problem: {
-          stocks: stocks.map((s) => ({
+          stocks: stocks.map((s, index) => ({
             code: s.code,
             material: s.material || "DEFAULT",
             length_mm: numStr(s.length_mm),
-            quantity: numStr(s.quantity) === "" ? null : parseInt(numStr(s.quantity), 10),
+            quantity: stockQuantities[index],
             ...(financial ? { unit_cost: numStr(s.unit_cost) || "0" } : {}),
           })),
-          parts: parts.map((p) => ({
+          parts: validated.rows.map((p) => ({
             code: p.code,
             material: p.material || "DEFAULT",
             length_mm: numStr(p.length_mm),
-            quantity: parseInt(numStr(p.quantity), 10),
+            quantity: Number(p.quantity),
           })),
           rules: Object.fromEntries(
             Object.entries(rules).map(([k, v]) => [k, numStr(v) || "0"]),
@@ -497,6 +559,8 @@ export default function Optimize() {
               cols={partCols}
               rows={parts}
               setRows={setParts}
+              page={partPage}
+              setPage={setPartPage}
               prefix="part"
               blank={{ code: "P", material: "DEFAULT", length_mm: "", quantity: "1" }}
             />
@@ -652,7 +716,7 @@ export default function Optimize() {
           </Panel>
         </div>
       </div>
-      <PasteDialog open={paste} onClose={() => setPaste(false)} onApply={setParts} />
+      <PasteDialog open={paste} onClose={() => setPaste(false)} onApply={(rows) => { setParts(rows); setPartPage(0); }} />
     </div>
   );
 }

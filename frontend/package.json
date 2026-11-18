@@ -16,7 +16,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "test": "vitest run",
-    "generate:openapi": "openapi-typescript ../backend/openapi.json -o src/types/openapi.d.ts"
+    "generate:openapi": "openapi-typescript ../backend/openapi.json --default-non-nullable false -o src/types/openapi.d.ts"
   },
   "dependencies": {
     "@clerk/react": "6.18.8",

@@ -1,11 +1,6 @@
 import type { ApiErrorPayload } from "@/types/api";
 
-const RAW_BACKEND_URL =
-  import.meta.env.VITE_BACKEND_URL ||
-  import.meta.env.REACT_APP_BACKEND_URL ||
-  "http://127.0.0.1:8000";
-
-export const BACKEND_URL = RAW_BACKEND_URL.replace(/\/+$/, "");
+export const BACKEND_URL = import.meta.env.VITE_BACKEND_URL;
 export const API = `${BACKEND_URL}/api`;
 
 type TokenGetter = () => Promise<string | null>;

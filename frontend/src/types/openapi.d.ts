@@ -4,15 +4,15 @@
  */
 
 export interface paths {
-    "/api/health": {
+    "/api/admin/metrics": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Health */
-        get: operations["health_api_health_get"];
+        /** Metrics */
+        get: operations["metrics_api_admin_metrics_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -21,32 +21,18 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/live": {
+    "/api/admin/ops": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Live */
-        get: operations["live_api_live_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/ready": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Ready */
-        get: operations["ready_api_ready_get"];
+        /**
+         * Ops
+         * @description Operational metrics only — no tenant business data is exposed.
+         */
+        get: operations["ops_api_admin_ops_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -75,277 +61,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/__clerk/{path}": {
+    "/api/health": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Clerk Proxy
-         * @description Relay Clerk's Frontend API through this app's own domain.
-         */
-        get: operations["clerk_proxy_api___clerk__path__patch"];
-        /**
-         * Clerk Proxy
-         * @description Relay Clerk's Frontend API through this app's own domain.
-         */
-        put: operations["clerk_proxy_api___clerk__path__patch"];
-        /**
-         * Clerk Proxy
-         * @description Relay Clerk's Frontend API through this app's own domain.
-         */
-        post: operations["clerk_proxy_api___clerk__path__patch"];
-        /**
-         * Clerk Proxy
-         * @description Relay Clerk's Frontend API through this app's own domain.
-         */
-        delete: operations["clerk_proxy_api___clerk__path__patch"];
-        options?: never;
-        head?: never;
-        /**
-         * Clerk Proxy
-         * @description Relay Clerk's Frontend API through this app's own domain.
-         */
-        patch: operations["clerk_proxy_api___clerk__path__patch"];
-        trace?: never;
-    };
-    "/api/me": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Me */
-        get: operations["me_api_me_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/orgs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create Organization */
-        post: operations["create_organization_api_orgs_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/orgs/current": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Current Org */
-        get: operations["current_org_api_orgs_current_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Rename Org */
-        patch: operations["rename_org_api_orgs_current_patch"];
-        trace?: never;
-    };
-    "/api/team": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Team */
-        get: operations["list_team_api_team_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/team/invite": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Invite */
-        post: operations["invite_api_team_invite_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/team/invitations/{inv_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Revoke Invite */
-        delete: operations["revoke_invite_api_team_invitations__inv_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/team/{membership_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Remove Member */
-        delete: operations["remove_member_api_team__membership_id__delete"];
-        options?: never;
-        head?: never;
-        /** Change Role */
-        patch: operations["change_role_api_team__membership_id__patch"];
-        trace?: never;
-    };
-    "/api/projects": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Projects */
-        get: operations["list_projects_api_projects_get"];
-        put?: never;
-        /** Create Project */
-        post: operations["create_project_api_projects_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/projects/{pid}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Project */
-        get: operations["get_project_api_projects__pid__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Patch Project */
-        patch: operations["patch_project_api_projects__pid__patch"];
-        trace?: never;
-    };
-    "/api/projects/{pid}/duplicate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Duplicate Project */
-        post: operations["duplicate_project_api_projects__pid__duplicate_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/materials/families": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Families */
-        get: operations["families_api_materials_families_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/materials": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Materials */
-        get: operations["list_materials_api_materials_get"];
-        put?: never;
-        /** Create Material */
-        post: operations["create_material_api_materials_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/materials/{mid}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Update Material */
-        put: operations["update_material_api_materials__mid__put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/solvers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Solvers */
-        get: operations["solvers_api_solvers_get"];
+        /** Health */
+        get: operations["health_api_health_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -423,15 +147,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/metrics": {
+    "/api/live": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Metrics */
-        get: operations["metrics_api_admin_metrics_get"];
+        /** Live */
+        get: operations["live_api_live_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -440,30 +164,440 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/ops": {
+    "/api/materials": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Ops
-         * @description Operational metrics only — no tenant business data is exposed.
-         */
-        get: operations["ops_api_admin_ops_get"];
+        /** List Materials */
+        get: operations["list_materials_api_materials_get"];
+        put?: never;
+        /** Create Material */
+        post: operations["create_material_api_materials_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/materials/families": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Families */
+        get: operations["families_api_materials_families_get"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/materials/{mid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Material */
+        put: operations["update_material_api_materials__mid__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Me */
+        get: operations["me_api_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orgs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Organization */
+        post: operations["create_organization_api_orgs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orgs/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current Org */
+        get: operations["current_org_api_orgs_current_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename Org */
+        patch: operations["rename_org_api_orgs_current_patch"];
+        trace?: never;
+    };
+    "/api/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Projects */
+        get: operations["list_projects_api_projects_get"];
+        put?: never;
+        /** Create Project */
+        post: operations["create_project_api_projects_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Project */
+        get: operations["get_project_api_projects__pid__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Project */
+        patch: operations["patch_project_api_projects__pid__patch"];
+        trace?: never;
+    };
+    "/api/projects/{pid}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Duplicate Project */
+        post: operations["duplicate_project_api_projects__pid__duplicate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ready */
+        get: operations["ready_api_ready_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/solvers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Solvers */
+        get: operations["solvers_api_solvers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Team */
+        get: operations["list_team_api_team_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/team/invitations/{inv_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke Invite */
+        delete: operations["revoke_invite_api_team_invitations__inv_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/team/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Invite */
+        post: operations["invite_api_team_invite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/team/{membership_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Member */
+        delete: operations["remove_member_api_team__membership_id__delete"];
+        options?: never;
+        head?: never;
+        /** Change Role */
+        patch: operations["change_role_api_team__membership_id__patch"];
         trace?: never;
     };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActiveExecutionOut */
+        ActiveExecutionOut: {
+            /** Generation */
+            generation: number;
+            /** Job Id */
+            job_id: string;
+            /** Org Id */
+            org_id: string;
+        };
+        /** AdminOpsOut */
+        AdminOpsOut: {
+            /** Job States */
+            job_states: {
+                [key: string]: number;
+            };
+            /** Result Statuses */
+            result_statuses: {
+                [key: string]: number;
+            };
+            /** Solver Outcomes */
+            solver_outcomes: components["schemas"]["AdminSolverOutcomeOut"][];
+            /** Tenant Execution Usage */
+            tenant_execution_usage: components["schemas"]["TenantExecutionUsageOut"][];
+            /** Tenants */
+            tenants: number;
+            /** Users */
+            users: number;
+            worker: components["schemas"]["AdminWorkerOut"];
+            /** Workers */
+            workers: components["schemas"]["AdminWorkerOut"][];
+        };
+        /** AdminSolverOutcomeOut */
+        AdminSolverOutcomeOut: {
+            /** Avg Duration S */
+            avg_duration_s: number;
+            /** Count */
+            count: number;
+            /** Outcome */
+            outcome: string;
+            /** Solver */
+            solver: string;
+        };
+        /** AdminWorkerOut */
+        AdminWorkerOut: {
+            /** Active Executions */
+            active_executions?: components["schemas"]["ActiveExecutionOut"][];
+            /** Capacity Deferred */
+            capacity_deferred?: number | null;
+            /** Claim Conflict */
+            claim_conflict?: number | null;
+            /** Claim Success */
+            claim_success?: number | null;
+            /** Id */
+            id: string;
+            /** Last Seen */
+            last_seen?: string | null;
+            /** Last Tick */
+            last_tick?: string | null;
+            /** Lease Renewal Failure */
+            lease_renewal_failure?: number | null;
+            /** Oldest Queued Age S */
+            oldest_queued_age_s?: number | null;
+            /** Oldest Queued At */
+            oldest_queued_at?: string | null;
+            /** Orphan Processes */
+            orphan_processes?: number | null;
+            /** Peak Cgroup Memory Bytes */
+            peak_cgroup_memory_bytes?: number | null;
+            /** Peak Execution Rss Bytes */
+            peak_execution_rss_bytes?: number | null;
+            /** Peak Hub Rss Bytes */
+            peak_hub_rss_bytes?: number | null;
+            /** Peak Solver Children Rss Bytes */
+            peak_solver_children_rss_bytes?: number | null;
+            /** Processed */
+            processed: number;
+            /** Queue Depth */
+            queue_depth?: number | null;
+            /** Recovered */
+            recovered?: number | null;
+            /** Resource Domain */
+            resource_domain?: string | null;
+            /** Retry Exhausted */
+            retry_exhausted?: number | null;
+            /** Running */
+            running: number;
+            /** Slots */
+            slots?: number | null;
+            /** Started At */
+            started_at?: number | null;
+            /** Worker Rss Bytes */
+            worker_rss_bytes?: number | null;
+        };
+        /** ApiErrorBodyOut */
+        ApiErrorBodyOut: {
+            /** Code */
+            code?: string | null;
+            /** Details */
+            details?: components["schemas"]["ApiErrorDetailOut"][] | null;
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiErrorDetailOut */
+        ApiErrorDetailOut: {
+            /** Loc */
+            loc: string[];
+            /** Msg */
+            msg: string;
+        };
+        /** ApiErrorOut */
+        ApiErrorOut: {
+            /** Detail */
+            detail?: string | null;
+            error?: components["schemas"]["ApiErrorBodyOut"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** BillingInfoOut */
+        BillingInfoOut: {
+            /** Message */
+            message: string;
+            /** Provider */
+            provider: string;
+            /** Status */
+            status: string;
+        };
+        /** BoundsInfoOut */
+        BoundsInfoOut: {
+            /** Gap */
+            gap?: number | null;
+            /** Lower */
+            lower: number;
+            /** Normalization */
+            normalization?: string | null;
+            objective: components["schemas"]["ObjectiveKey"];
+            /** Upper */
+            upper: number;
+        };
+        /** CertificationInfoOut */
+        CertificationInfoOut: {
+            /** Certificates */
+            certificates?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Guarantee */
+            guarantee?: string | null;
+            /** Level Records */
+            level_records?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Levels Proven */
+            levels_proven?: number | null;
+            /** Method */
+            method?: string | null;
+            /** Rejected Evidence */
+            rejected_evidence?: string[] | null;
+            /** Version */
+            version?: string | null;
+        };
+        /** ClerkConfigOut */
+        ClerkConfigOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Environment */
+            environment?: string | null;
+            /** Proxy Url */
+            proxy_url?: string | null;
+            /** Publishable Key */
+            publishable_key: string;
+        };
         /** ConstraintIn */
         ConstraintIn: {
             /** Type */
@@ -471,10 +605,39 @@ export interface components {
             /** Value */
             value?: number | null;
         };
-        /** HTTPValidationError */
-        HTTPValidationError: {
-            /** Detail */
-            detail?: components["schemas"]["ValidationError"][];
+        /** CuttingPatternOut */
+        CuttingPatternOut: {
+            /** Counts */
+            counts?: {
+                [key: string]: number;
+            } | null;
+            /** Id */
+            id: string;
+            /** Material */
+            material?: string | null;
+            metrics?: components["schemas"]["PatternMetricsOut"] | null;
+            /** Repetitions */
+            repetitions?: number | null;
+            /** Segments */
+            segments: components["schemas"]["PatternSegmentOut"][];
+            /** Stock */
+            stock: string;
+            /** Stock Length */
+            stock_length: number;
+        };
+        /** CuttingPlanOut */
+        CuttingPlanOut: {
+            /** Patterns */
+            patterns: components["schemas"]["CuttingPatternOut"][];
+            /** Units */
+            units: string;
+        };
+        /** HealthOut */
+        HealthOut: {
+            /** Service */
+            service: string;
+            /** Status */
+            status: string;
         };
         /** InviteIn */
         InviteIn: {
@@ -486,154 +649,636 @@ export interface components {
             /** Role */
             role: string;
         };
+        /** JobEventOut */
+        JobEventOut: {
+            /** At */
+            at?: string | null;
+            /** Message */
+            message?: string | null;
+            /** Objective */
+            objective?: number | number[] | null;
+            /** Solver */
+            solver?: string | null;
+            /** Stage */
+            stage: string;
+        };
         /** JobIn */
         JobIn: {
-            /**
-             * Name
-             * @default
-             */
-            name: string;
-            /** Project Id */
-            project_id?: string | null;
-            problem: components["schemas"]["ProblemIn"];
+            /** Inject Failures */
+            inject_failures?: {
+                [key: string]: "crash" | "exception" | "timeout" | "invalid_output";
+            };
             /**
              * Mode
              * @default exact
              * @enum {string}
              */
-            mode: "fast" | "exact" | "adaptive" | "portfolio";
+            mode?: "fast" | "exact" | "adaptive" | "portfolio";
+            /**
+             * Name
+             * @default
+             */
+            name?: string;
+            problem: components["schemas"]["ProblemIn"];
+            /** Project Id */
+            project_id?: string | null;
             /** Solvers */
             solvers?: ("exact" | "ortools" | "highs" | "cg")[];
             /**
              * Time Limit S
              * @default 30
              */
-            time_limit_s: number;
-            /** Inject Failures */
-            inject_failures?: {
-                [key: string]: "crash" | "exception" | "timeout" | "invalid_output";
-            };
+            time_limit_s?: number;
         };
+        /** JobKpisOut */
+        JobKpisOut: {
+            /** Cost Units */
+            cost_units?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Distinct Patterns */
+            distinct_patterns?: number | null;
+            /** Material Cost */
+            material_cost?: number | null;
+            /** Parts Length */
+            parts_length?: number | null;
+            /** Pieces */
+            pieces: number;
+            /** Reusable Remnant */
+            reusable_remnant?: number | null;
+            /** Scrap Length */
+            scrap_length: number;
+            /** Scrap Pct */
+            scrap_pct?: number | null;
+            /** Stock Count */
+            stock_count: number;
+            /** Total Stock Length */
+            total_stock_length?: number | null;
+            /** Units */
+            units?: string | null;
+            /** Utilization */
+            utilization: number;
+        };
+        /** JobListOut */
+        JobListOut: {
+            /** Items */
+            items: components["schemas"]["JobOut"][];
+            /** Total */
+            total: number;
+        };
+        /** JobOut */
+        JobOut: {
+            /** Attempt */
+            attempt?: number | null;
+            /** Cancel Requested */
+            cancel_requested?: boolean | null;
+            /** Completed At */
+            completed_at?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Created By */
+            created_by: string;
+            /** Events */
+            events?: components["schemas"]["JobEventOut"][] | null;
+            /** Id */
+            id: string;
+            input?: components["schemas"]["ProblemOut"] | null;
+            mode: components["schemas"]["OptimizationMode"];
+            /** Name */
+            name: string;
+            /** Org Id */
+            org_id: string;
+            /** Problem Hash */
+            problem_hash?: string | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Queued At */
+            queued_at?: string | null;
+            result?: components["schemas"]["JobResultOut"] | null;
+            result_status?: components["schemas"]["ResultStatus"] | null;
+            /** Solvers */
+            solvers?: components["schemas"]["SolverKey"][] | null;
+            /** Stage */
+            stage?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            state: components["schemas"]["JobState"];
+            /** Time Limit S */
+            time_limit_s: number;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** JobResultOut */
+        JobResultOut: {
+            /** Attempts */
+            attempts?: components["schemas"]["SolverAttemptOut"][] | null;
+            /** Best Solver */
+            best_solver?: string | null;
+            bounds?: components["schemas"]["BoundsInfoOut"] | null;
+            certification?: components["schemas"]["CertificationInfoOut"] | null;
+            /** Certified Bounds */
+            certified_bounds?: {
+                [key: string]: number;
+            } | null;
+            /** Cut Policy */
+            cut_policy?: string | null;
+            /** Diagnostics */
+            diagnostics?: string[] | null;
+            /** Fallback Activated */
+            fallback_activated?: boolean | null;
+            /** Hub */
+            hub?: string | null;
+            kpis?: components["schemas"]["JobKpisOut"] | null;
+            legacy_solver_reported_bounds?: components["schemas"]["BoundsInfoOut"] | null;
+            /** Legacy Solver Reported Status */
+            legacy_solver_reported_status?: string | null;
+            /** Limitations */
+            limitations?: string[] | null;
+            mode?: components["schemas"]["OptimizationMode"] | null;
+            /** Objective Vector */
+            objective_vector?: components["schemas"]["ObjectiveVectorEntryOut"][] | null;
+            /** Objectives */
+            objectives?: components["schemas"]["ObjectiveKey"][] | null;
+            plan?: components["schemas"]["CuttingPlanOut"] | null;
+            /** Problem Hash */
+            problem_hash?: string | null;
+            /** Proof Basis */
+            proof_basis?: string | null;
+            /** Schema Version */
+            schema_version?: string | null;
+            /** Solution Hash */
+            solution_hash?: string | null;
+            status: components["schemas"]["ResultStatus"];
+            strategy?: components["schemas"]["StrategyInfoOut"] | null;
+            timings?: components["schemas"]["JobTimingsOut"] | null;
+            verification?: components["schemas"]["VerificationReportOut"] | null;
+        };
+        /**
+         * JobState
+         * @enum {string}
+         */
+        JobState: "CREATED" | "VALIDATING" | "QUEUED" | "RUNNING" | "VERIFYING" | "COMPLETED" | "FAILED" | "CANCELLED" | "EXPIRED";
+        /** JobSummaryOut */
+        JobSummaryOut: {
+            /** Best Solver */
+            best_solver?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Duration S */
+            duration_s?: number | null;
+            /** Id */
+            id: string;
+            kpis?: components["schemas"]["JobKpisOut"] | null;
+            mode: components["schemas"]["OptimizationMode"];
+            /** Name */
+            name: string;
+            result?: components["schemas"]["JobResultOut"] | null;
+            result_status?: components["schemas"]["ResultStatus"] | null;
+            state: components["schemas"]["JobState"];
+        };
+        /** JobTimingsOut */
+        JobTimingsOut: {
+            /** First Feasible S */
+            first_feasible_s?: number | null;
+            /** Presolve S */
+            presolve_s?: number | null;
+            /** Total S */
+            total_s?: number | null;
+        };
+        /** LiveOut */
+        LiveOut: {
+            /** Status */
+            status: string;
+        };
+        /** MaterialFamiliesOut */
+        MaterialFamiliesOut: {
+            /** Families */
+            families: components["schemas"]["MaterialFamily"][];
+            /** Note */
+            note: string;
+        };
+        /**
+         * MaterialFamily
+         * @enum {string}
+         */
+        MaterialFamily: "aluminum_profile" | "steel_bar" | "steel_tube" | "metal_profile" | "wood" | "plastic_profile" | "general_linear";
         /** MaterialIn */
         MaterialIn: {
-            /** Version */
-            version?: number | null;
+            /**
+             * Base Unit
+             * @default mm
+             * @constant
+             */
+            base_unit?: "mm";
             /** Code */
             code: string;
             /**
              * Description
              * @default
              */
-            description: string;
+            description?: string;
             /**
              * Family
              * @default general_linear
              * @enum {string}
              */
-            family: "aluminum_profile" | "steel_bar" | "steel_tube" | "metal_profile" | "wood" | "plastic_profile" | "general_linear";
-            /**
-             * Base Unit
-             * @default mm
-             * @constant
-             */
-            base_unit: "mm";
-            /**
-             * Supplier
-             * @default
-             */
-            supplier: string;
-            /** Stock Lengths */
-            stock_lengths?: components["schemas"]["StockLength"][];
+            family?: "aluminum_profile" | "steel_bar" | "steel_tube" | "metal_profile" | "wood" | "plastic_profile" | "general_linear";
             /**
              * Status
              * @default active
              * @enum {string}
              */
-            status: "active" | "inactive";
+            status?: "active" | "inactive";
+            /** Stock Lengths */
+            stock_lengths?: components["schemas"]["StockLength"][];
+            /**
+             * Supplier
+             * @default
+             */
+            supplier?: string;
+            /** Version */
+            version?: number | null;
         };
+        /** MaterialListOut */
+        MaterialListOut: {
+            /** Items */
+            items: components["schemas"]["MaterialOut"][];
+            /** Total */
+            total: number;
+        };
+        /** MaterialOut */
+        MaterialOut: {
+            /**
+             * Base Unit
+             * @default mm
+             * @constant
+             */
+            base_unit?: "mm";
+            /** Code */
+            code: string;
+            /** Created At */
+            created_at: string;
+            /** Description */
+            description: string;
+            family: components["schemas"]["MaterialFamily"];
+            /** History Status */
+            history_status?: string | null;
+            /** Id */
+            id: string;
+            /** Org Id */
+            org_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "inactive";
+            /** Stock Lengths */
+            stock_lengths: components["schemas"]["MaterialStockLengthOut"][];
+            /** Supplier */
+            supplier: string;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Version */
+            version: number;
+        };
+        /** MaterialStockLengthOut */
+        MaterialStockLengthOut: {
+            /** Id */
+            id: string;
+            /** Length Mm */
+            length_mm: string | number;
+            /** Quantity */
+            quantity?: number | null;
+            /** Unit Cost */
+            unit_cost?: string | number | null;
+        };
+        /** MeOut */
+        MeOut: {
+            user: components["schemas"]["UserProfileOut"];
+            /** Workspaces */
+            workspaces: components["schemas"]["WorkspaceSummaryOut"][];
+        };
+        /**
+         * ObjectiveKey
+         * @enum {string}
+         */
+        ObjectiveKey: "stock_count" | "material_cost" | "total_stock_length" | "scrap_length" | "distinct_patterns" | "reusable_remnant";
+        /** ObjectiveVectorEntryOut */
+        ObjectiveVectorEntryOut: {
+            key: components["schemas"]["ObjectiveKey"];
+            /** Proven */
+            proven: boolean;
+            /** Restricted */
+            restricted?: boolean | null;
+            /** Value */
+            value?: number | null;
+        };
+        /** OkOut */
+        OkOut: {
+            /** Ok */
+            ok: boolean;
+        };
+        /**
+         * OptimizationMode
+         * @enum {string}
+         */
+        OptimizationMode: "fast" | "exact" | "adaptive" | "portfolio";
         /** OrgIn */
         OrgIn: {
             /** Name */
             name: string;
         };
+        /**
+         * OrgRole
+         * @enum {string}
+         */
+        OrgRole: "owner" | "admin" | "planning_manager" | "planner" | "inventory_manager" | "operator" | "financial_viewer" | "viewer";
+        /** OrganizationDetailOut */
+        OrganizationDetailOut: {
+            billing: components["schemas"]["BillingInfoOut"];
+            entitlements: components["schemas"]["OrganizationEntitlementsOut"];
+            org: components["schemas"]["OrganizationSummaryOut"];
+            /** Permissions */
+            permissions: string[];
+            role: components["schemas"]["OrgRole"];
+            /** Roles */
+            roles: components["schemas"]["OrgRole"][];
+            usage: components["schemas"]["OrganizationUsageOut"];
+        };
+        /** OrganizationEntitlementsOut */
+        OrganizationEntitlementsOut: {
+            /** Concurrent Jobs */
+            concurrent_jobs: number;
+            /** Max Members */
+            max_members: number;
+            /** Max Projects */
+            max_projects: number;
+            /** Max Time Limit S */
+            max_time_limit_s: number;
+        };
+        /** OrganizationSummaryOut */
+        OrganizationSummaryOut: {
+            /** Created At */
+            created_at: string;
+            /** Created By */
+            created_by: string;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "personal" | "organization";
+            /** Name */
+            name: string;
+            plan: components["schemas"]["PlanTier"];
+        };
+        /** OrganizationUsageOut */
+        OrganizationUsageOut: {
+            /** Active Jobs */
+            active_jobs: number;
+            /** Jobs Total */
+            jobs_total: number;
+            /** Members */
+            members: number;
+            /** Projects */
+            projects: number;
+        };
         /** PartIn */
         PartIn: {
             /** Code */
             code: string;
+            /** Length Mm */
+            length_mm: number | string;
             /**
              * Material
              * @default DEFAULT
              */
-            material: string;
-            /** Length Mm */
-            length_mm: number | string;
+            material?: string;
             /** Quantity */
             quantity: number;
         };
+        /** PatternMetricsOut */
+        PatternMetricsOut: {
+            /** L */
+            L?: number | null;
+            /** Cost */
+            cost?: number | null;
+            /** Kerf */
+            kerf: number;
+            /** Leftover */
+            leftover?: number | null;
+            /** Leftover Scrap */
+            leftover_scrap?: number | null;
+            /** N */
+            n?: number | null;
+            /** Parts Len */
+            parts_len: number;
+            /** Remnant */
+            remnant: number;
+            /** Scrap */
+            scrap: number;
+            /** Trim */
+            trim?: number | null;
+        };
+        /** PatternSegmentOut */
+        PatternSegmentOut: {
+            kind: components["schemas"]["SegmentKind"];
+            /** Length */
+            length: number;
+            /** Part */
+            part?: string | null;
+            /** Start */
+            start: number;
+        };
+        /**
+         * PlanTier
+         * @enum {string}
+         */
+        PlanTier: "personal" | "professional" | "business" | "enterprise";
+        /** ProblemConstraintOut */
+        ProblemConstraintOut: {
+            /** Type */
+            type: string;
+            /** Value */
+            value?: number | null;
+        };
         /** ProblemIn */
         ProblemIn: {
-            /** Stocks */
-            stocks: components["schemas"]["StockIn"][];
-            /** Parts */
-            parts: components["schemas"]["PartIn"][];
-            /**
-             * @default {
-             *       "kerf_mm": "0",
-             *       "head_trim_mm": "0",
-             *       "tail_trim_mm": "0",
-             *       "min_remnant_mm": "0"
-             *     }
-             */
-            rules: components["schemas"]["RulesIn"];
-            /** Objectives */
-            objectives?: string[];
             /** Constraints */
             constraints?: components["schemas"]["ConstraintIn"][];
             /**
              * Currency
              * @default TRY
              */
-            currency: string;
+            currency?: string;
+            /** Objectives */
+            objectives?: string[];
+            /** Parts */
+            parts: components["schemas"]["PartIn"][];
+            /**
+             * @default {
+             *       "head_trim_mm": "0",
+             *       "kerf_mm": "0",
+             *       "min_remnant_mm": "0",
+             *       "tail_trim_mm": "0"
+             *     }
+             */
+            rules?: components["schemas"]["RulesIn"];
+            /** Stocks */
+            stocks: components["schemas"]["StockIn"][];
+        };
+        /** ProblemOut */
+        ProblemOut: {
+            /** Constraints */
+            constraints?: components["schemas"]["ProblemConstraintOut"][] | null;
+            /** Currency */
+            currency?: string | null;
+            /** Objectives */
+            objectives: components["schemas"]["ObjectiveKey"][];
+            /** Parts */
+            parts: components["schemas"]["ProblemPartOut"][];
+            rules?: components["schemas"]["ProblemRulesOut"] | null;
+            /** Stocks */
+            stocks: components["schemas"]["ProblemStockOut"][];
+        };
+        /** ProblemPartOut */
+        ProblemPartOut: {
+            /** Code */
+            code: string;
+            /** Length Mm */
+            length_mm: string | number;
+            /** Material */
+            material?: string | null;
+            /** Quantity */
+            quantity: number;
+        };
+        /** ProblemRulesOut */
+        ProblemRulesOut: {
+            /** Head Trim Mm */
+            head_trim_mm?: string | number | null;
+            /** Kerf Mm */
+            kerf_mm?: string | number | null;
+            /** Min Remnant Mm */
+            min_remnant_mm?: string | number | null;
+            /** Tail Trim Mm */
+            tail_trim_mm?: string | number | null;
+        };
+        /** ProblemStockOut */
+        ProblemStockOut: {
+            /** Code */
+            code: string;
+            /** Length Mm */
+            length_mm: string | number;
+            /** Material */
+            material?: string | null;
+            /** Quantity */
+            quantity?: number | null;
+            /** Unit Cost */
+            unit_cost?: string | number | null;
         };
         /** ProjectIn */
         ProjectIn: {
-            /** Name */
-            name: string;
-            /**
-             * Description
-             * @default
-             */
-            description: string;
             /**
              * Category
              * @default
              */
-            category: string;
-            /** Tags */
-            tags?: string[];
+            category?: string;
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+            /** Name */
+            name: string;
             /**
              * Notes
              * @default
              */
+            notes?: string;
+            /** Tags */
+            tags?: string[];
+        };
+        /** ProjectListOut */
+        ProjectListOut: {
+            /** Items */
+            items: components["schemas"]["ProjectOut"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
+        };
+        /** ProjectOut */
+        ProjectOut: {
+            /** Category */
+            category: string;
+            /** Created At */
+            created_at: string;
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+            /** Jobs */
+            jobs?: components["schemas"]["JobSummaryOut"][] | null;
+            /** Name */
+            name: string;
+            /** Notes */
             notes: string;
+            /** Org Id */
+            org_id: string;
+            /** Owner Id */
+            owner_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "archived";
+            /** Tags */
+            tags: string[];
+            /** Updated At */
+            updated_at: string;
+            /** Version */
+            version: number;
         };
         /** ProjectPatch */
         ProjectPatch: {
-            /** Version */
-            version: number;
-            /** Name */
-            name?: string | null;
-            /** Description */
-            description?: string | null;
             /** Category */
             category?: string | null;
-            /** Tags */
-            tags?: string[] | null;
+            /** Description */
+            description?: string | null;
+            /** Name */
+            name?: string | null;
             /** Notes */
             notes?: string | null;
             /** Status */
             status?: ("active" | "archived") | null;
+            /** Tags */
+            tags?: string[] | null;
+            /** Version */
+            version: number;
         };
+        /** ReadyOut */
+        ReadyOut: {
+            /** Database */
+            database: string;
+            /** Identity */
+            identity: string;
+            /** Production Ready */
+            production_ready: boolean;
+            /** Release Blockers */
+            release_blockers: string[];
+            /** Status */
+            status: string;
+            /** Storage */
+            storage: string;
+        };
+        /**
+         * ResultStatus
+         * @enum {string}
+         */
+        ResultStatus: "GLOBAL_OPTIMAL" | "FEASIBLE_NOT_PROVEN" | "PROVEN_INFEASIBLE" | "UNKNOWN" | "INVALID_INPUT" | "UNSUPPORTED_CONSTRAINT" | "SOLVER_CRASHED";
         /** RoleIn */
         RoleIn: {
             /** Role */
@@ -642,44 +1287,133 @@ export interface components {
         /** RulesIn */
         RulesIn: {
             /**
-             * Kerf Mm
-             * @default 0
-             */
-            kerf_mm: number | string;
-            /**
              * Head Trim Mm
              * @default 0
              */
-            head_trim_mm: number | string;
+            head_trim_mm?: number | string;
             /**
-             * Tail Trim Mm
+             * Kerf Mm
              * @default 0
              */
-            tail_trim_mm: number | string;
+            kerf_mm?: number | string;
             /**
              * Min Remnant Mm
              * @default 0
              */
-            min_remnant_mm: number | string;
+            min_remnant_mm?: number | string;
+            /**
+             * Tail Trim Mm
+             * @default 0
+             */
+            tail_trim_mm?: number | string;
+        };
+        /**
+         * SegmentKind
+         * @enum {string}
+         */
+        SegmentKind: "part" | "kerf" | "head_trim" | "tail_trim" | "remnant" | "scrap";
+        /** SolverAttemptOut */
+        SolverAttemptOut: {
+            /** Basis */
+            basis?: string | null;
+            /** Cpu S */
+            cpu_s?: number | null;
+            /** Duration S */
+            duration_s?: number | null;
+            /** Error */
+            error?: string | null;
+            /** First Feasible S */
+            first_feasible_s?: number | null;
+            /** Injected */
+            injected?: string | null;
+            /** Levels Proven */
+            levels_proven?: number | null;
+            /** Lower Bound */
+            lower_bound?: number | number[] | null;
+            /** Lp Bound */
+            lp_bound?: number | null;
+            /** Memory Cap Mb */
+            memory_cap_mb?: number | null;
+            /** Model */
+            model?: {
+                [key: string]: unknown;
+            } | null;
+            /** Name */
+            name: string;
+            /** Nodes */
+            nodes?: number | null;
+            /** Objective */
+            objective?: number | number[] | null;
+            /** Outcome */
+            outcome: string;
+            /** Peak Rss Mb */
+            peak_rss_mb?: number | null;
+            /** Proof Trust */
+            proof_trust?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Reported Objective Rejected */
+            reported_objective_rejected?: boolean | null;
+            /** Solver */
+            solver: components["schemas"]["SolverKey"] | string;
+            /** Solver Reported Levels */
+            solver_reported_levels?: number | null;
+            /** Solver Reported Status */
+            solver_reported_status?: string | null;
+            /** Verification Errors */
+            verification_errors?: string[] | null;
+            /** Verified */
+            verified?: boolean | null;
+            /** Version */
+            version?: string | null;
+        };
+        /** SolverCapabilityOut */
+        SolverCapabilityOut: {
+            /** Available */
+            available: boolean;
+            /** Constraints */
+            constraints?: string[] | null;
+            /** Key */
+            key: components["schemas"]["SolverKey"] | string;
+            /** Name */
+            name: string;
+            /** Objectives */
+            objectives?: components["schemas"]["ObjectiveKey"][] | null;
+            /** Reason */
+            reason?: string | null;
+        };
+        /**
+         * SolverKey
+         * @enum {string}
+         */
+        SolverKey: "exact" | "ortools" | "highs" | "cg";
+        /** SolversOut */
+        SolversOut: {
+            /** Failure Injection Enabled */
+            failure_injection_enabled: boolean;
+            /** Hub */
+            hub: string;
+            /** Solvers */
+            solvers: components["schemas"]["SolverCapabilityOut"][];
         };
         /** StockIn */
         StockIn: {
             /** Code */
             code: string;
+            /** Length Mm */
+            length_mm: number | string;
             /**
              * Material
              * @default DEFAULT
              */
-            material: string;
-            /** Length Mm */
-            length_mm: number | string;
+            material?: string;
             /** Quantity */
             quantity?: number | null;
             /**
              * Unit Cost
              * @default 0
              */
-            unit_cost: number | string;
+            unit_cost?: number | string;
         };
         /** StockLength */
         StockLength: {
@@ -693,16 +1427,115 @@ export interface components {
              * Unit Cost
              * @default 0
              */
-            unit_cost: number | string;
+            unit_cost?: number | string;
         };
-        /** ValidationError */
-        ValidationError: {
-            /** Location */
-            loc: (string | number)[];
-            /** Message */
-            msg: string;
-            /** Error Type */
-            type: string;
+        /** StrategyInfoOut */
+        StrategyInfoOut: {
+            /** Incompatible */
+            incompatible?: components["schemas"]["StrategySolverNoteOut"][] | null;
+            /** Rationale */
+            rationale?: string | null;
+            /** Selected */
+            selected?: string[] | null;
+            /** Unavailable */
+            unavailable?: components["schemas"]["StrategySolverNoteOut"][] | null;
+        };
+        /** StrategySolverNoteOut */
+        StrategySolverNoteOut: {
+            /** Reason */
+            reason: string;
+            /** Solver */
+            solver: string;
+        };
+        /** TeamInvitationOut */
+        TeamInvitationOut: {
+            /** Created At */
+            created_at: string;
+            /** Email */
+            email: string;
+            /** Id */
+            id: string;
+            /** Invited By */
+            invited_by: string;
+            /** Org Id */
+            org_id: string;
+            role: components["schemas"]["OrgRole"];
+            /** Status */
+            status: string;
+        };
+        /** TeamMemberOut */
+        TeamMemberOut: {
+            /** Created At */
+            created_at: string;
+            /** Email */
+            email: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name?: string | null;
+            /** Org Id */
+            org_id: string;
+            role: components["schemas"]["OrgRole"];
+            /** User Id */
+            user_id: string;
+        };
+        /** TeamOut */
+        TeamOut: {
+            /** Invitations */
+            invitations: components["schemas"]["TeamInvitationOut"][];
+            /** Members */
+            members: components["schemas"]["TeamMemberOut"][];
+            /** Roles */
+            roles: components["schemas"]["OrgRole"][];
+        };
+        /** TenantExecutionUsageOut */
+        TenantExecutionUsageOut: {
+            /** Org Id */
+            org_id: string;
+            /** Reserved Jobs */
+            reserved_jobs: number;
+        };
+        /** UserProfileOut */
+        UserProfileOut: {
+            /** Email */
+            email: string;
+            /** Name */
+            name: string | null;
+            /** Personal Org Id */
+            personal_org_id: string;
+            /** Platform Role */
+            platform_role: string | null;
+            /** User Id */
+            user_id: string;
+        };
+        /** VerificationReportOut */
+        VerificationReportOut: {
+            /** Checks */
+            checks: string[];
+            /** Errors */
+            errors?: string[] | null;
+            /** Objective Values */
+            objective_values: {
+                [key: string]: number;
+            };
+            /** Valid */
+            valid: boolean;
+            /** Verifier */
+            verifier: string;
+        };
+        /** WorkspaceSummaryOut */
+        WorkspaceSummaryOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "personal" | "organization";
+            /** Name */
+            name: string;
+            /** Org Id */
+            org_id: string;
+            plan: components["schemas"]["PlanTier"];
+            role: components["schemas"]["OrgRole"];
         };
     };
     responses: never;
@@ -713,973 +1546,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    health_api_health_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
-    live_api_live_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
-    ready_api_ready_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
-    clerk_config_api_clerk_config_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
-    clerk_proxy_api___clerk__path__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                path: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    clerk_proxy_api___clerk__path__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                path: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    clerk_proxy_api___clerk__path__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                path: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    clerk_proxy_api___clerk__path__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                path: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    clerk_proxy_api___clerk__path__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                path: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    me_api_me_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
-    create_organization_api_orgs_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "idempotency-key"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OrgIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    current_org_api_orgs_current_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
-    rename_org_api_orgs_current_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OrgIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_team_api_team_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
-    invite_api_team_invite_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["InviteIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    revoke_invite_api_team_invitations__inv_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                inv_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    remove_member_api_team__membership_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                membership_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    change_role_api_team__membership_id__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                membership_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RoleIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_projects_api_projects_get: {
-        parameters: {
-            query?: {
-                q?: string;
-                status?: "active" | "archived" | "all";
-                page?: number;
-                size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_project_api_projects_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "idempotency-key"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProjectIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_project_api_projects__pid__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    patch_project_api_projects__pid__patch: {
-        parameters: {
-            query?: never;
-            header?: {
-                "idempotency-key"?: string | null;
-            };
-            path: {
-                pid: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProjectPatch"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    duplicate_project_api_projects__pid__duplicate_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "idempotency-key"?: string | null;
-            };
-            path: {
-                pid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    families_api_materials_families_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
-    list_materials_api_materials_get: {
-        parameters: {
-            query?: {
-                q?: string;
-                page?: number;
-                size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_material_api_materials_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MaterialIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_material_api_materials__mid__put: {
-        parameters: {
-            query?: never;
-            header?: {
-                "idempotency-key"?: string | null;
-            };
-            path: {
-                mid: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MaterialIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    solvers_api_solvers_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
-    list_jobs_api_jobs_get: {
-        parameters: {
-            query?: {
-                project_id?: string | null;
-                page?: number;
-                size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    submit_job_api_jobs_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "idempotency-key"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["JobIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_job_api_jobs__jid__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                jid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    cancel_job_api_jobs__jid__cancel_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                jid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    export_csv_api_jobs__jid__cutting_list_csv_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                jid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     metrics_api_admin_metrics_get: {
         parameters: {
             query?: never;
@@ -1715,7 +1581,2079 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AdminOpsOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    clerk_config_api_clerk_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClerkConfigOut"];
+                };
+            };
+        };
+    };
+    health_api_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    list_jobs_api_jobs_get: {
+        parameters: {
+            query?: {
+                project_id?: string | null;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobListOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    submit_job_api_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    get_job_api_jobs__jid__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    cancel_job_api_jobs__jid__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    export_csv_api_jobs__jid__cutting_list_csv_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    live_api_live_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveOut"];
+                };
+            };
+        };
+    };
+    list_materials_api_materials_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaterialListOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    create_material_api_materials_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaterialIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaterialOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    families_api_materials_families_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaterialFamiliesOut"];
+                };
+            };
+        };
+    };
+    update_material_api_materials__mid__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                mid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaterialIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaterialOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    me_api_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    create_organization_api_orgs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationSummaryOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    current_org_api_orgs_current_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationDetailOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    rename_org_api_orgs_current_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    list_projects_api_projects_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                status?: "active" | "archived" | "all";
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectListOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    create_project_api_projects_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    get_project_api_projects__pid__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    patch_project_api_projects__pid__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    duplicate_project_api_projects__pid__duplicate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    ready_api_ready_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadyOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    solvers_api_solvers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SolversOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    list_team_api_team_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    revoke_invite_api_team_invitations__inv_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inv_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    invite_api_team_invite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInvitationOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    remove_member_api_team__membership_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    change_role_api_team__membership_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
                 };
             };
         };

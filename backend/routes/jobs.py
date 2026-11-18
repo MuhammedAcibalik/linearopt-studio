@@ -14,6 +14,7 @@ from job_store import JobStore, request_fingerprint, submission_id
 from throttling import Throttle
 
 from core import Principal, Repo, audit, db, now_iso, require
+from openapi_models import ERROR_RESPONSES, JobListOut, JobOut, SolversOut
 from optimization import hub
 from optimization.canonical import InvalidInput, ProblemIn, UnsupportedConstraint, canonicalize
 import presentation
@@ -35,13 +36,13 @@ class JobIn(BaseModel):
     inject_failures: Dict[str, Literal["crash", "exception", "timeout", "invalid_output"]] = Field(default_factory=dict)
 
 
-@router.get("/solvers")
+@router.get("/solvers", responses={200: {"model": SolversOut}, **ERROR_RESPONSES})
 async def solvers(p: Principal = Depends(require("job:read"))):
     return {"solvers": hub.capabilities(), "hub": hub.HUB_VERSION,
             "failure_injection_enabled": failure_injection_enabled()}
 
 
-@router.post("/jobs", status_code=201)
+@router.post("/jobs", status_code=201, responses={201: {"model": JobOut}, **ERROR_RESPONSES})
 async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
                      idempotency_key: Optional[str] = Header(default=None, max_length=100)):
     idempotency_key = idempotency_key or None
@@ -76,7 +77,7 @@ async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
     return presentation.job(job, p)
 
 
-@router.get("/jobs")
+@router.get("/jobs", responses={200: {"model": JobListOut}, **ERROR_RESPONSES})
 async def list_jobs(p: Principal = Depends(require("job:read")), project_id: Optional[str] = None,
                     page: int = Query(1, ge=1), size: int = Query(25, ge=1, le=100)):
     flt = {"project_id": project_id} if project_id else {}
@@ -89,13 +90,13 @@ async def list_jobs(p: Principal = Depends(require("job:read")), project_id: Opt
     return {"items": [presentation.job(j, p) for j in items], "total": await repo.count(flt)}
 
 
-@router.get("/jobs/{jid}")
+@router.get("/jobs/{jid}", responses={200: {"model": JobOut}, **ERROR_RESPONSES})
 async def get_job(jid: str, p: Principal = Depends(require("job:read"))):
     j = await Repo("jobs", p).get(jid)
     return presentation.job(j, p)
 
 
-@router.post("/jobs/{jid}/cancel")
+@router.post("/jobs/{jid}/cancel", responses={200: {"model": JobOut}, **ERROR_RESPONSES})
 async def cancel_job(jid: str, p: Principal = Depends(require("job:cancel"))):
     await Repo("jobs", p).get(jid)
     try:
@@ -106,7 +107,11 @@ async def cancel_job(jid: str, p: Principal = Depends(require("job:cancel"))):
     return presentation.job(job, p)
 
 
-@router.get("/jobs/{jid}/cutting-list.csv")
+@router.get(
+    "/jobs/{jid}/cutting-list.csv",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/csv": {"schema": {"type": "string"}}}}, **ERROR_RESPONSES},
+)
 async def export_csv(jid: str, p: Principal = Depends(require("job:read"))):
     j = presentation.job(await Repo("jobs", p).get(jid), p)
     plan = (j.get("result") or {}).get("plan")

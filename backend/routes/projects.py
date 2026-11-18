@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from core import Principal, Repo, audit, new_id, now_iso, require
 import core
+from openapi_models import ERROR_RESPONSES, ProjectListOut, ProjectOut
 from project_store import ProjectStore
 import presentation
 
@@ -32,7 +33,7 @@ class ProjectPatch(BaseModel):
     status: Optional[Literal["active", "archived"]] = None
 
 
-@router.get("")
+@router.get("", responses={200: {"model": ProjectListOut}, **ERROR_RESPONSES})
 async def list_projects(p: Principal = Depends(require("project:read")), q: str = Query("", max_length=100),
                         status: Literal["active", "archived", "all"] = "active",
                         page: int = Query(1, ge=1), size: int = Query(25, ge=1, le=100)):
@@ -45,7 +46,7 @@ async def list_projects(p: Principal = Depends(require("project:read")), q: str 
     return {"items": items, "total": await repo.count(flt), "page": page, "size": size}
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, responses={201: {"model": ProjectOut}, **ERROR_RESPONSES})
 async def create_project(body: ProjectIn, p: Principal = Depends(require("project:write")),
                          idempotency_key: Optional[str] = Header(default=None, max_length=100)):
     ts = now_iso()
@@ -56,14 +57,14 @@ async def create_project(body: ProjectIn, p: Principal = Depends(require("projec
     return presentation.project(doc, p)
 
 
-@router.get("/{pid}")
+@router.get("/{pid}", responses={200: {"model": ProjectOut}, **ERROR_RESPONSES})
 async def get_project(pid: str, p: Principal = Depends(require("project:read"))):
     proj = await Repo("projects", p).get(pid)
     jobs = await Repo("jobs", p).find({"project_id": pid}, limit=200)
     return presentation.project(proj, p, jobs)
 
 
-@router.patch("/{pid}")
+@router.patch("/{pid}", responses={200: {"model": ProjectOut}, **ERROR_RESPONSES})
 async def patch_project(pid: str, body: ProjectPatch, p: Principal = Depends(require("project:write")),
                         idempotency_key: Optional[str] = Header(default=None, max_length=100)):
     changes = body.model_dump(exclude_unset=True)
@@ -75,7 +76,7 @@ async def patch_project(pid: str, body: ProjectPatch, p: Principal = Depends(req
     return presentation.project(doc, p)
 
 
-@router.post("/{pid}/duplicate", status_code=201)
+@router.post("/{pid}/duplicate", status_code=201, responses={201: {"model": ProjectOut}, **ERROR_RESPONSES})
 async def duplicate_project(pid: str, p: Principal = Depends(require("project:write")),
                             idempotency_key: Optional[str] = Header(default=None, max_length=100)):
     repo = Repo("projects", p)

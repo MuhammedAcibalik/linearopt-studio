@@ -5,6 +5,7 @@ Credentials/archives live in a private temporary directory, never artifacts.
 No production keys, deployment, auth mocks or Chromium/TLS security bypass.
 """
 import argparse
+import base64
 import json
 import os
 from pathlib import Path
@@ -84,6 +85,7 @@ def run(args):
     except OSError:
         report['reason']='isolated_loopback_port_unavailable';private(args.output,report);return 2
     nonce=uuid4().hex[:16];users=[];processes=[];databases=[]
+    signup=None
     original='linearopt_authz_test_clerk_'+nonce
     cloned='linearopt_task005_clerk_'+nonce
     restored='linearopt_authz_test_restore_'+nonce
@@ -107,18 +109,30 @@ def run(args):
             except requests.RequestException:pass
             time.sleep(.2)
         raise RuntimeError('real_backend_not_ready')
+    def find_users(email):
+        response=session.get('https://api.clerk.com/v1/users',params={'email_address':email,'limit':10},timeout=15)
+        if response.status_code!=200 or not isinstance(response.json(),list):
+            raise RuntimeError('synthetic_user_lookup_failed')
+        return response.json()
     def clean_users():
         okay=True
-        for u in users:
+        for u in users + ([signup] if signup else []):
             try:
-                response=session.get('https://api.clerk.com/v1/users',params={'email_address':u['email'],'limit':10},timeout=15)
-                if response.status_code!=200:raise RuntimeError()
-                found=response.json()
+                found=find_users(u['email'])
+                if len(found)>1:raise RuntimeError('unexpected_identity_match')
                 for account in found:
-                    if account.get('private_metadata',{}).get('linearopt_staging_nonce')!=nonce:raise RuntimeError()
-                    assert any(e['email_address']==u['email'] for e in account['email_addresses'])
+                    if not any(e['email_address']==u['email'] for e in account['email_addresses']):
+                        raise RuntimeError('synthetic_address_mismatch')
+                    if u is signup:
+                        # The browser creates this identity. Its high-entropy address was
+                        # checked for absence before sign-up and is unique to this run.
+                        if account['created_at']<u['started_at_ms'] or (u.get('id') and account['id']!=u['id']):
+                            raise RuntimeError('synthetic_signup_ownership_not_confirmed')
+                        if not u.get('id'):report['accounts_created']+=1
+                    elif account.get('private_metadata',{}).get('linearopt_staging_nonce')!=nonce:
+                        raise RuntimeError('synthetic_user_nonce_mismatch')
                     result=session.delete('https://api.clerk.com/v1/users/'+account['id'],timeout=15)
-                    if result.status_code not in (200,404):raise RuntimeError()
+                    if result.status_code not in (200,404):raise RuntimeError('synthetic_user_deletion_failed')
                     report['accounts_deleted']+=1
             except Exception:okay=False
         return okay
@@ -135,6 +149,22 @@ def run(args):
                 if r.status_code not in (200,201):raise RuntimeError('synthetic_user_creation_failed')
                 user['id']=r.json()['id'];report['accounts_created']+=1
                 private(manifest,{'nonce':nonce,'users':users})
+            if args.signup:
+                encoded_domain=os.environ['CLERK_PUBLISHABLE_KEY'].removeprefix('pk_test_')
+                domain=base64.b64decode(encoded_domain+'='*(-len(encoded_domain)%4),validate=True).decode().removesuffix('$')
+                if not domain.endswith(('.clerk.accounts.dev','.lcl.dev')):
+                    raise RuntimeError('development_frontend_api_required')
+                token_response=session.post('https://api.clerk.com/v1/testing_tokens',timeout=15)
+                if token_response.status_code not in (200,201):raise RuntimeError('clerk_testing_token_unavailable')
+                testing_token=token_response.json().get('token')
+                if not isinstance(testing_token,str) or not testing_token:
+                    raise RuntimeError('clerk_testing_token_missing')
+                email='linearopt-staging-'+nonce+'-signup+clerk_test@example.com'
+                if find_users(email):raise RuntimeError('fresh_signup_identity_required')
+                signup={'email':email,'started_at_ms':int(time.time()*1000)-60_000,
+                        'password':secrets.token_urlsafe(36)+'!Aa1',
+                        'testing_origin':'https://'+domain,'testing_token':testing_token}
+                private(manifest,{'nonce':nonce,'users':users,'signup':signup})
             guarded_database(client,original)
             env={**os.environ,'MONGO_URL':'mongodb://127.0.0.1:27018','DB_NAME':original,
                  'CORS_ORIGINS':'http://127.0.0.1:3005','CLERK_AUTHORIZED_PARTIES':'http://127.0.0.1:3005',
@@ -142,27 +172,20 @@ def run(args):
                  'OPENBLAS_NUM_THREADS':'1','OMP_NUM_THREADS':'1','MKL_NUM_THREADS':'1','NUMEXPR_NUM_THREADS':'1'}
             browser_env={k:v for k,v in env.items() if not any(w in k.upper() for w in ('CLERK','TOKEN','PASSWORD','MONGO','DB_NAME'))}
             browser_env.update(E2E_IDENTITIES=str(manifest),E2E_REPORT=str(temporary/'journeys.json'),
-                E2E_FRONTEND_URL='http://127.0.0.1:3005',E2E_BACKEND_URL='http://127.0.0.1:8005',TMPDIR=td)
-            build_env={**browser_env,'CI':'true','VITE_BACKEND_URL':'http://127.0.0.1:8005','REACT_APP_BACKEND_URL':'http://127.0.0.1:8005'}
-            frontend_pm=os.environ.get('STAGING_YARN') or shutil.which('pnpm') or 'pnpm'
-            report['phase']='frontend_build'
-            build=process([frontend_pm,'build'],build_env,ROOT.parent/'frontend',temporary/'build.log')
+                E2E_FRONTEND_URL='http://127.0.0.1:3005',E2E_BACKEND_URL='http://127.0.0.1:8005',
+                E2E_LARGE_INPUT='true' if args.large_input else 'false',TMPDIR=td)
+            frontend_env={**browser_env,'CI':'true','VITE_BACKEND_URL':'http://127.0.0.1:8005'}
+            frontend_root=ROOT.parent/'frontend'
+            frontend_pm=shutil.which('pnpm') or 'pnpm'
+            report['phase']='frontend_typecheck'
+            typecheck=process([frontend_pm,'run','typecheck'],frontend_env,frontend_root,temporary/'typecheck.log')
             try:
-                if build.wait(timeout=300):raise RuntimeError('frontend_build_failed')
-            finally:stop(build)
-            serve=temporary/'serve.py'
-            serve.write_text('''from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
-from urllib.parse import urlsplit
-import os,sys
-os.chdir(sys.argv[1])
-class SPA(SimpleHTTPRequestHandler):
- def log_message(self,*args):pass
- def do_GET(self):
-  if urlsplit(self.path).path.startswith(('/app','/sign-in','/sign-up')):self.path='/index.html'
-  super().do_GET()
-ThreadingHTTPServer(('127.0.0.1',3005),SPA).serve_forever()
-''')
-            process([sys.executable,str(serve),str(ROOT.parent/'frontend/build')],browser_env,td,temporary/'frontend.log')
+                if typecheck.wait(timeout=120):raise RuntimeError('frontend_typecheck_failed')
+            finally:stop(typecheck)
+            report['phase']='vite_development_server'
+            process(['node','node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','3005','--strictPort'],
+                    frontend_env,frontend_root,temporary/'frontend.log')
+            report['frontend']='Vite development server (strict TypeScript checked)'
             def backend(which,uri):
                 env.update(DB_NAME=which,MONGO_URL=uri)
                 return process([sys.executable,'-m','uvicorn','server:app','--host','127.0.0.1','--port','8005','--no-access-log','--log-level','warning'],env,ROOT,temporary/'backend.log')
@@ -174,7 +197,7 @@ ThreadingHTTPServer(('127.0.0.1',3005),SPA).serve_forever()
                 output=temporary/('restored-journeys.json' if restored_context else 'journeys.json');browser_env['E2E_REPORT']=str(output)
                 browser_exit=1
                 browser_process=process(['node','e2e/production-readiness.cjs'],browser_env,ROOT.parent/'frontend',temporary/'browser.log')
-                try:browser_exit=browser_process.wait(timeout=300)
+                try:browser_exit=browser_process.wait(timeout=480 if args.large_input and not restored_context else 300)
                 except subprocess.TimeoutExpired:report['browser_deadline_exceeded']=True
                 finally:
                     stop(browser_process)
@@ -184,32 +207,41 @@ ThreadingHTTPServer(('127.0.0.1',3005),SPA).serve_forever()
                 raw=json.loads(output.read_text()) if output.exists() else {'status':'FAIL'}
                 # Retain only the helper's finite diagnostic fields on failure;
                 # raw browser logs/authentication artifacts are always deleted.
-                evidence={k:raw[k] for k in ('status','browser','sandbox','authentication','scenarios','login_phase','journey_step') if k in raw}
+                evidence={k:raw[k] for k in ('status','browser','sandbox','authentication','scenarios','login_phase','journey_step','diagnostic','page_states','large_input','signup') if k in raw}
                 report['restored_journeys' if restored_context else 'journeys']=evidence
                 if browser_exit or evidence.get('status')!='PASS':raise RuntimeError('browser_journey_failed')
                 return evidence
             report['phase']='real_login_journeys'
             report['journeys']=browser();stop(active)
-            report['phase']='synthetic_backup_restore'
-            source=client[original]
-            assert source.jobs.count_documents({'state':{'$in':['QUEUED','RUNNING','VERIFYING','VALIDATING']}})==0
-            assert set(source.users.distinct('user_id'))=={u['id'] for u in users}
-            assert not set(recovery.list_database_names())-{'admin','local','config'},'dedicated_recovery_server_required'
-            raw=temporary/'snapshot.archive'
-            fd=os.open(raw,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
-            with os.fdopen(fd,'wb') as log:_tool('mongodump','mongodb://127.0.0.1:27018',['--db',original,'--archive'],td,log)
-            databases.append((recovery,cloned))
-            _tool('mongorestore','mongodb://127.0.0.1:27019',['--archive='+str(raw),'--nsFrom='+original+'.*','--nsTo='+cloned+'.*','--stopOnError'],td)
-            key=temporary/'recovery.key';archive=temporary/'snapshot.enc';create_key(key)
-            report['backup']=backup('mongodb://127.0.0.1:27019',cloned,archive,key)
-            databases.append((recovery,restored))
-            report['restore']=restore('mongodb://127.0.0.1:27019',restored,archive,key)
-            report['recovery']=recover_restored('mongodb://127.0.0.1:27019',restored)
-            good=recovery[restored].jobs.find_one({'result_status':'GLOBAL_OPTIMAL'},sort=[('created_at',-1)])
-            context=temporary/'restore-context.json';private(context,{'org':good['org_id'],'project':good['project_id'],'proven_job':good['id']})
-            active=backend(restored,'mongodb://127.0.0.1:27019');wait_api()
-            report['phase']='restored_real_login_journeys'
-            report['restored_journeys']=browser(context)
+            if signup:
+                found=find_users(signup['email'])
+                if len(found)!=1 or found[0]['created_at']<signup['started_at_ms']:
+                    raise RuntimeError('synthetic_signup_identity_not_verified')
+                signup['id']=found[0]['id']
+                report['accounts_created']+=1
+            if args.browser_only:
+                report['backup_restore']={'status':'BLOCKED','reason':'browser_only_run'}
+            else:
+                report['phase']='synthetic_backup_restore'
+                source=client[original]
+                assert source.jobs.count_documents({'state':{'$in':['QUEUED','RUNNING','VERIFYING','VALIDATING']}})==0
+                assert set(source.users.distinct('user_id'))=={u['id'] for u in users + ([signup] if signup else [])}
+                assert not set(recovery.list_database_names())-{'admin','local','config'},'dedicated_recovery_server_required'
+                raw=temporary/'snapshot.archive'
+                fd=os.open(raw,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+                with os.fdopen(fd,'wb') as log:_tool('mongodump','mongodb://127.0.0.1:27018',['--db',original,'--archive'],td,log)
+                databases.append((recovery,cloned))
+                _tool('mongorestore','mongodb://127.0.0.1:27019',['--archive='+str(raw),'--nsFrom='+original+'.*','--nsTo='+cloned+'.*','--stopOnError'],td)
+                key=temporary/'recovery.key';archive=temporary/'snapshot.enc';create_key(key)
+                report['backup']=backup('mongodb://127.0.0.1:27019',cloned,archive,key)
+                databases.append((recovery,restored))
+                report['restore']=restore('mongodb://127.0.0.1:27019',restored,archive,key)
+                report['recovery']=recover_restored('mongodb://127.0.0.1:27019',restored)
+                good=recovery[restored].jobs.find_one({'result_status':'GLOBAL_OPTIMAL','project_id':{'$type':'string'}},sort=[('created_at',-1)])
+                context=temporary/'restore-context.json';private(context,{'org':good['org_id'],'project':good['project_id'],'proven_job':good['id']})
+                active=backend(restored,'mongodb://127.0.0.1:27019');wait_api()
+                report['phase']='restored_real_login_journeys'
+                report['restored_journeys']=browser(context)
             report['phase']='completed'
             report['status']='PASS'
     except Exception:
@@ -237,6 +269,9 @@ ThreadingHTTPServer(('127.0.0.1',3005),SPA).serve_forever()
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--signup',action='store_true',help='Register and verify one additional synthetic Clerk identity')
+    p.add_argument('--large-input',action='store_true',help='Measure the authenticated industrial browser workload')
+    p.add_argument('--browser-only',action='store_true',help='Skip the dedicated encrypted backup/restore stage')
     try:raise SystemExit(run(p.parse_args()))
     except Exception:
         print(json.dumps({'status':'BLOCKED','reason':'staging_prerequisite_or_cleanup_failure'}));raise SystemExit(2)

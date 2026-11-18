@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from core import Principal, Repo, db, new_id, now_iso, require
+from openapi_models import ERROR_RESPONSES, MaterialFamiliesOut, MaterialListOut, MaterialOut
 import presentation
 import material_history as history
 
@@ -82,13 +83,13 @@ def _ser(body: MaterialIn, p: Principal, current=None) -> dict:
     return doc
 
 
-@router.get("/families")
+@router.get("/families", responses={200: {"model": MaterialFamiliesOut}})
 async def families():
     return {"families": FAMILIES,
             "note": "Bar/profile cutting semantics (lo-cut/1.0) apply to all families in this release; roll cutting is not supported."}
 
 
-@router.get("")
+@router.get("", responses={200: {"model": MaterialListOut}, **ERROR_RESPONSES})
 async def list_materials(p: Principal = Depends(require("material:read")), q: str = Query("", max_length=100),
                          page: int = Query(1, ge=1), size: int = Query(50, ge=1, le=200)):
     repo = Repo("materials", p)
@@ -104,7 +105,7 @@ async def _response(doc, p):
     return {**presentation.material(doc, p), "history_status": status}
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, responses={201: {"model": MaterialOut}, **ERROR_RESPONSES})
 async def create_material(body: MaterialIn, p: Principal = Depends(require("material:write"))):
     repo = Repo("materials", p)
     repo.c = repo.c.with_options(write_concern=history.DURABLE)
@@ -122,7 +123,7 @@ async def create_material(body: MaterialIn, p: Principal = Depends(require("mate
     return await _response(doc, p)
 
 
-@router.put("/{mid}")
+@router.put("/{mid}", responses={200: {"model": MaterialOut}, **ERROR_RESPONSES})
 async def update_material(mid: str, body: MaterialIn, p: Principal = Depends(require("material:write")),
                           idempotency_key: Optional[str] = Header(None, max_length=100)):
     repo = Repo("materials", p)

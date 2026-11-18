@@ -370,8 +370,7 @@ jobs:
     timeout-minutes: 15
     env:
       CI: 'true'
-      VITE_BACKEND_URL: http://127.0.0.1:8000
-      REACT_APP_BACKEND_URL: http://127.0.0.1:8000
+      VITE_BACKEND_URL: https://backend.example.com
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -394,15 +393,18 @@ jobs:
         run: |
           pnpm run typecheck
           pnpm run lint
+      - name: Verify generated TypeScript API contracts
+        working-directory: frontend
+        run: pnpm run generate:openapi --check
       - name: Build production frontend
         working-directory: frontend
         run: |
           pnpm run build
-          if grep -Eqi 'emergent\.sh|posthog' build/index.html; then
-            echo '::error::Unexpected external overlay or telemetry script found in build/index.html'
+          if grep -ERqi 'emergent\.sh|posthog|sk_test_|sk_live_|mongodb(\+srv)?://' build; then
+            echo '::error::Unexpected external script or secret marker found in build artifacts'
             exit 1
           fi
-      - name: Test proof-bound presentation
+      - name: Test API contracts, editor and proof presentation
         working-directory: frontend
         run: pnpm exec vitest run --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/frontend-tests.json"
       - name: Publish actual frontend test counts

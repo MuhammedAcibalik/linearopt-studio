@@ -4,6 +4,7 @@ from pymongo.errors import DuplicateKeyError
 
 from core import RANK, ROLES, Principal, audit, db, new_id, now_iso, require
 import access
+from openapi_models import ERROR_RESPONSES, OkOut, TeamInvitationOut, TeamOut
 import presentation
 
 router = APIRouter(prefix="/api/team")
@@ -22,7 +23,7 @@ def _check_grant(p: Principal, role: str):
     access.grant({"role": p.org_role}, role)
 
 
-@router.get("")
+@router.get("", responses={200: {"model": TeamOut}, **ERROR_RESPONSES})
 async def list_team(p: Principal = Depends(require("team:read"))):
     org = await access.organization(p.org_id)
     members = [presentation.membership(m) for m in org["members"]]
@@ -39,7 +40,7 @@ async def list_team(p: Principal = Depends(require("team:read"))):
             "roles": [r for r in ROLES if RANK[r] <= RANK[p.org_role]]}
 
 
-@router.post("/invite", status_code=201)
+@router.post("/invite", status_code=201, responses={201: {"model": TeamInvitationOut}, **ERROR_RESPONSES})
 async def invite(body: InviteIn, p: Principal = Depends(require("team:manage"))):
     _check_grant(p, body.role)
     email = body.email.lower()
@@ -63,7 +64,7 @@ async def invite(body: InviteIn, p: Principal = Depends(require("team:manage")))
     return presentation.invitation(inv)
 
 
-@router.delete("/invitations/{inv_id}")
+@router.delete("/invitations/{inv_id}", responses={200: {"model": OkOut}, **ERROR_RESPONSES})
 async def revoke_invite(inv_id: str, p: Principal = Depends(require("team:manage"))):
     inv = await db.invitations.find_one({"id": inv_id, "org_id": p.org_id}, {"_id": 0})
     if not inv:
@@ -74,7 +75,7 @@ async def revoke_invite(inv_id: str, p: Principal = Depends(require("team:manage
     return {"ok": True}
 
 
-@router.patch("/{membership_id}")
+@router.patch("/{membership_id}", responses={200: {"model": OkOut}, **ERROR_RESPONSES})
 async def change_role(membership_id: str, body: RoleIn, p: Principal = Depends(require("team:manage"))):
     _check_grant(p, body.role)
     previous = await access.change(p.org_id, p.user_id, membership_id, body.role)
@@ -82,7 +83,7 @@ async def change_role(membership_id: str, body: RoleIn, p: Principal = Depends(r
     return {"ok": True}
 
 
-@router.delete("/{membership_id}")
+@router.delete("/{membership_id}", responses={200: {"model": OkOut}, **ERROR_RESPONSES})
 async def remove_member(membership_id: str, p: Principal = Depends(require("team:manage"))):
     await access.change(p.org_id, p.user_id, membership_id, remove=True)
     await audit(p, "team.remove", "membership", membership_id)

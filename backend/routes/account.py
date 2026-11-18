@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 from core import PLANS, ROLES, Principal, audit, create_org, current_user, db, get_principal, require
 import access
+from openapi_models import ERROR_RESPONSES, MeOut, OkOut, OrganizationDetailOut, OrganizationSummaryOut
 import presentation
 
 router = APIRouter(prefix="/api")
@@ -13,7 +14,7 @@ class OrgIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
 
 
-@router.get("/me")
+@router.get("/me", responses={200: {"model": MeOut}, 401: ERROR_RESPONSES[401]})
 async def me(u: dict = Depends(current_user)):
     orgs = await access.workspaces(u["user_id"])
     return {"user": {k: u.get(k) for k in ("user_id", "email", "name", "platform_role", "personal_org_id")},
@@ -22,14 +23,14 @@ async def me(u: dict = Depends(current_user)):
                            for o in orgs if access.member(o, user_id=u["user_id"]).get("role") in ROLES]}
 
 
-@router.post("/orgs", status_code=201)
+@router.post("/orgs", status_code=201, responses={201: {"model": OrganizationSummaryOut}, **ERROR_RESPONSES})
 async def create_organization(body: OrgIn, u: dict = Depends(current_user),
                               idempotency_key: Optional[str] = Header(default=None, min_length=1, max_length=100)):
     org = await create_org(body.name, "organization", u, idempotency_key)
     return presentation.organization(org)
 
 
-@router.get("/orgs/current")
+@router.get("/orgs/current", responses={200: {"model": OrganizationDetailOut}, 401: ERROR_RESPONSES[401], 403: ERROR_RESPONSES[403]})
 async def current_org(p: Principal = Depends(get_principal)):
     org = await access.organization(p.org_id)
     usage = {"members": len(org["members"]),
@@ -43,7 +44,7 @@ async def current_org(p: Principal = Depends(get_principal)):
                         "message": "Iyzico merchant credentials are not configured; plans cannot be purchased yet."}}
 
 
-@router.patch("/orgs/current")
+@router.patch("/orgs/current", responses={200: {"model": OkOut}, **ERROR_RESPONSES})
 async def rename_org(body: OrgIn, p: Principal = Depends(require("org:manage"))):
     await db.organizations.update_one({"id": p.org_id}, {"$set": {"name": body.name.strip()}})
     await audit(p, "org.rename", "organization", p.org_id)

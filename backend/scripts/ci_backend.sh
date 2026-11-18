@@ -48,6 +48,7 @@ fi
     python -c "import sys; assert sys.version_info[:3] == (3, 11, 17), sys.version; print(sys.version)"
     python -m venv /tmp/linearopt-ci-python
     /tmp/linearopt-ci-python/bin/python -m pip install --disable-pip-version-check --no-cache-dir -r requirements.txt
+    /tmp/linearopt-ci-python/bin/python scripts/export_openapi.py --check
     WORKER_EVIDENCE_PATH="$RUNNER_TEMP/worker-measurements.json" \
     MATH_ORACLE_EVIDENCE_PATH="$RUNNER_TEMP/math-oracle.json" \
     /tmp/linearopt-ci-python/bin/python -m pytest tests/test_authorization.py tests/test_data_integrity.py \

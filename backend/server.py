@@ -19,6 +19,7 @@ from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 from clerk_auth import clerk_router  # noqa: E402
 from core import client, db
 from job_store import JobStore  # noqa: E402
+from openapi_models import ERROR_RESPONSES, HealthOut, LiveOut, ReadyOut  # noqa: E402
 from routes import account, admin, jobs, materials, projects, team  # noqa: E402
 from material_history import recovery_loop  # noqa: E402
 from project_store import recovery_loop as project_recovery_loop
@@ -155,7 +156,7 @@ async def unhandled(request: Request, exc: Exception):
                                                   "request_id": getattr(request.state, "request_id", None)})
 
 
-@app.get("/api/health")
+@app.get("/api/health", responses={200: {"model": HealthOut}, 503: ERROR_RESPONSES[503]})
 async def health():
     try:
         await db.command("ping")
@@ -165,12 +166,12 @@ async def health():
     return {"status": "ok", "service": "LinearOpt Studio API"}
 
 
-@app.get("/api/live")
+@app.get("/api/live", responses={200: {"model": LiveOut}})
 async def live():
     return {"status": "ok"}
 
 
-@app.get("/api/ready")
+@app.get("/api/ready", responses={200: {"model": ReadyOut}, 503: ERROR_RESPONSES[503]})
 async def ready():
     from clerk_auth import configuration_status
     import containment
