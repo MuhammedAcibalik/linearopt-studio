@@ -48,3 +48,19 @@ TASK 004 adds versioned v2 relaxation/Farley certificates and bounded caching of
 independently checked computations; v1 artifacts remain replayable. Physical
 units, demand, material compatibility, kerf/trims, remnant classification and
 the six lexicographic objectives are unchanged. See `TASK_004_EXACT_PERFORMANCE.md`.
+
+TASK 006C adds `farley/v3`. For each material, nonnegative integer witness
+profits `p_i` give a fixed demand `D = Σ d_i p_i`. Independently checked
+pricing ceilings `z_s` bound the profit of each compatible bar. The verifier
+minimizes `Σ c_s x_s` subject to `Σ z_s x_s ≥ D` and stock-availability
+limits, with fractional bar purchases allowed. It uses rational arithmetic
+and sums the material-wise ceilings of the minima. The resulting bound is
+unconditional for the named additive objective. Equality with an independently
+verified plan proves that objective only after each preceding objective has
+been proven. Legacy certificates retain their corresponding replay rules.
+
+Column generation can join part codes with equal material and padded width
+inside its additive subproblem. The adapter expands the resulting plan into
+exact original code demands before independent verification. Code-sensitive
+objectives keep their existing adapter capability checks. The original
+ungrouped CG path handles scrap objectives with a positive remnant threshold.

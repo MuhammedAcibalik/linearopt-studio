@@ -1,5 +1,6 @@
 """HiGHS column-generation adapter (Gilmore–Gomory). Produces LP duals (certified exactly by bounds.py in the Hub)
 and an LP-rounding incumbent. It never claims optimality itself; proof comes from certified-bound equality."""
+from collections import Counter
 import time
 from math import floor
 
@@ -182,10 +183,8 @@ def _restricted_ip(cp, kind, cols, time_limit):
     return _trim(cp, plan)
 
 
-def solve(cp, time_limit, incumbent=None):
+def _solve(cp, time_limit, incumbent):
     t0 = time.monotonic()
-    if set(cp["objectives"]) - SUPPORTED_OBJECTIVES or set(cp["constraints"]) - SUPPORTED_CONSTRAINTS:
-        return {"status": "incompatible", "reason": "column generation does not model this objective/constraint contract"}
     kinds = _kinds(cp)
     if not kinds:
         return {"status": "incompatible", "reason": "no objective with a column-generation bound"}
@@ -210,3 +209,96 @@ def solve(cp, time_limit, incumbent=None):
     return {"status": "feasible" if plan else "unknown", "plan": plan, "levels_proven": 0, "duals": duals,
             "lp_bound": lp, "first_feasible_s": time.monotonic() - t0 if plan else None,
             "duration_s": round(time.monotonic() - t0, 4), "model": {"rows": len(cp["parts"]), **stats}}
+
+def _equivalent_parts(cp, incumbent):
+    """Collapse physically exchangeable codes for the additive CG subproblem."""
+    parts = cp["parts"]
+    classes = {}
+    for i, part in enumerate(parts):
+        classes.setdefault((part["material"], part["w"]), []).append(i)
+    if len(classes) * 3 > len(parts) * 2:
+        return cp, incumbent, None
+    groups = list(classes.values())
+    reduced = {**cp, "parts": [
+        {**parts[group[0]], "d": sum(parts[i]["d"] for i in group)} for group in groups
+    ]}
+    # This is a private subproblem, not a canonical snapshot for certification.
+    reduced.pop("hash")
+    seeds = Counter()
+    for stock, counts, repeat in incumbent or ():
+        seeds[stock, tuple(sum(counts[i] for i in group) for group in groups)] += repeat
+    return reduced, [(s, counts, repeat) for (s, counts), repeat in seeds.items()] or None, groups
+
+
+def _restore_part_codes(cp, plan, groups, deadline):
+    """Split grouped repetitions into exact original demand, with bounded work."""
+    remaining = [p["d"] for p in cp["parts"]]
+    next_member = [0] * len(groups)
+    output = Counter()
+    for stock, counts, repeats in plan:
+        active = [(j, count) for j, count in enumerate(counts) if count]
+        while repeats:
+            if time.monotonic() >= deadline:
+                return None
+            assigned = []
+            take_repeats = repeats
+            for j, count in active:
+                group = groups[j]
+                cursor = next_member[j]
+                while cursor < len(group) and remaining[group[cursor]] == 0:
+                    cursor += 1
+                next_member[j] = cursor
+                for i in range(cursor, len(group)):
+                    idx = group[i]
+                    take = min(count, remaining[idx])
+                    if take:
+                        assigned.append((idx, take))
+                        take_repeats = min(take_repeats, remaining[idx] // take)
+                        count -= take
+                    if not count:
+                        break
+                if count:
+                    return None
+            dense = [0] * len(remaining)
+            for i, count in assigned:
+                dense[i] = count
+                remaining[i] -= count * take_repeats
+            output[stock, tuple(dense)] += take_repeats
+            repeats -= take_repeats
+    if any(remaining):
+        return None
+    return [(s, counts, repeat) for (s, counts), repeat in output.items()]
+
+
+def solve(cp, time_limit, incumbent=None):
+    started = time.monotonic()
+    if set(cp["objectives"]) - SUPPORTED_OBJECTIVES or set(cp["constraints"]) - SUPPORTED_CONSTRAINTS:
+        return {"status": "incompatible", "reason": "column generation does not model this objective/constraint contract"}
+    # Retained remnants make scrap pattern-dependent. The restricted master
+    # prices only additive bar costs, so keep the original columns in this case.
+    if cp["rules"]["rmin"] and "scrap_length" in cp["objectives"]:
+        return _solve(cp, time_limit, incumbent)
+    reduced, seed, groups = _equivalent_parts(cp, incumbent)
+    if groups is None:
+        return _solve(cp, time_limit, incumbent)
+    elapsed = time.monotonic() - started
+    # Reserve a small portion of the existing budget for exact code recovery.
+    recovery_budget = min(.25, max(.02, time_limit * .05))
+    result = _solve(reduced, max(0, time_limit - elapsed - recovery_budget), seed)
+    if result.get("plan") is not None:
+        restored = _restore_part_codes(cp, result["plan"], groups, started + time_limit)
+        if restored is None:
+            result.update(plan=incumbent, status="feasible" if incumbent else "unknown",
+                          first_feasible_s=0.0 if incumbent else None)
+        else:
+            result["plan"] = restored
+    for objective, vector in result.get("duals", {}).items():
+        expanded = [0] * len(cp["parts"])
+        for value, group in zip(vector, groups, strict=True):
+            for i in group:
+                expanded[i] = value
+        result["duals"][objective] = expanded
+    if "model" in result:
+        result["model"].update(effective_rows=len(groups), rows=len(cp["parts"]))
+    result["duration_s"] = round(time.monotonic() - started, 4)
+    return result

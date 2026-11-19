@@ -247,7 +247,7 @@ def check_certificate(cp, certificate, deadline=None):
             _require(isinstance(certificate["bounds"], dict) and all(integer(v) for v in certificate["bounds"].values()))
             _require(certificate["bounds"] == (_legacy_relaxation_bounds(cp) if kind == "relaxation/v1" else relaxation_bounds(cp)))
             return certificate["bounds"]
-        if kind in ("farley/v1", "farley/v2"):
+        if kind in ("farley/v1", "farley/v2", "farley/v3"):
             from . import bounds
             profits, objective = certificate["profits"], certificate["objective"]
             _require(objective in ("stock_count", "material_cost", "total_stock_length"))
@@ -255,14 +255,15 @@ def check_certificate(cp, certificate, deadline=None):
             _require(all(integer(p) and p >= 0 and p.bit_length() <= 1024 for p in profits))
             # Cache only a previously INDEPENDENTLY checked exact computation,
             # never a solver proposal or mutable certificate. Snapshot validation
-            # above binds every demand/rule/availability/price to this hash. V1/V2
-            # are separate keys, and strict ints prevent bool/float key aliases.
+            # above binds every demand/rule/availability/price to this hash.
+            # Formats are separate keys, and strict ints prevent bool/float aliases.
             cache_key = (cp["hash"], kind, objective, tuple(profits))
             if cache_key in _checked_farley:
                 value = _checked_farley[cache_key]
                 _checked_farley.move_to_end(cache_key)
             else:
-                value = bounds.certify(cp, objective, profits, node_limit=PRICING_NODES, dynamic=kind != "farley/v1")
+                value = bounds.certify(cp, objective, profits, node_limit=PRICING_NODES,
+                                       dynamic=kind != "farley/v1", separated=kind == "farley/v3")
             _require(value is not None and integer(certificate["value"]) and value == certificate["value"])
             _checked_farley[cache_key] = value
             if len(_checked_farley) > CHECKED_BOUND_CACHE:
@@ -336,7 +337,7 @@ def evaluate_certificates(cp, certificates, key=None):
         elif kind in ("relaxation/v1", "relaxation/v2"):
             for o, v in value.items():
                 lower[o] = max(lower.get(o, v), v)
-        elif kind in ("farley/v1", "farley/v2"):
+        elif kind in ("farley/v1", "farley/v2", "farley/v3"):
             o = certificate["objective"]
             lower[o] = max(lower.get(o, value), value)
             if o == "total_stock_length" and cp["rules"]["rmin"] == 0:
@@ -371,22 +372,41 @@ def certify(cp, key=None, duals=None, enumerate_small=True):
         needed = set(cp["objectives"]) & {"stock_count", "material_cost", "total_stock_length"}
         if "scrap_length" in cp["objectives"] and cp["rules"]["rmin"] == 0:
             needed.add("total_stock_length")
-        proposals = {o: [p["w"] for p in cp["parts"]] for o in sorted(needed)}
-        for o, profits in proposals.items():
-            value = bounds.certify(cp, o, profits, node_limit=PRICING_NODES)
-            if value is not None:
-                certificates.append({"format": "farley/v2", "canonical_hash": cp["hash"], "objective": o, "profits": profits, "value": value})
+        primary = cp["objectives"][0]
+        if primary == "scrap_length" and cp["rules"]["rmin"] == 0:
+            primary = "total_stock_length"
+        separated = (len({p["material"] for p in cp["parts"]}) > 1
+                     or any(s["avail"] not in (None, 0) for s in cp["stocks"])
+                     or "max_pieces_per_pattern" in cp["constraints"])
+
+        def add_farley(objective, profits, stricter_than=None):
+            use_separation = separated and objective == primary
+            value = bounds.certify(cp, objective, profits, node_limit=PRICING_NODES, separated=use_separation)
+            if value is None:
+                return False
+            # Keep one slot for the independently enumerated certificate.
+            if len(certificates) < 15 and (stricter_than is None or value > stricter_than):
+                certificates.append({"format": "farley/v3" if use_separation else "farley/v2",
+                                     "canonical_hash": cp["hash"], "objective": objective,
+                                     "profits": profits, "value": value})
+            return True
+
+        for objective in sorted(needed):
+            add_farley(objective, [p["w"] for p in cp["parts"]])
+        if separated and primary == "stock_count":
+            old = max([certificates[0]["bounds"][primary]] +
+                      [c["value"] for c in certificates if c.get("objective") == primary])
+            add_farley(primary, [1] * len(cp["parts"]), stricter_than=old)
         for ys in list((duals or {}).values())[:4]:
             if not isinstance(ys, dict):
                 rejected.append("invalid_dual_mapping")
                 continue
-            for o, y in list(ys.items())[:3]:
+            for objective, y in list(ys.items())[:3]:
                 try:
-                    profits = bounds.scaled(y)
-                    value = bounds.certify(cp, o, profits, node_limit=PRICING_NODES)
-                    if value is None:
+                    if objective not in needed:
+                        continue
+                    if not add_farley(objective, bounds.scaled(y)):
                         raise ValueError()
-                    certificates.append({"format": "farley/v2", "canonical_hash": cp["hash"], "objective": o, "profits": profits, "value": value})
                 except (ValueError, TypeError, OverflowError):
                     rejected.append("invalid_or_vacuous_dual")
         if enumerate_small:

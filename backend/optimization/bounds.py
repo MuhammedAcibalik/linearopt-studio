@@ -137,7 +137,7 @@ def bar_costs(cp, kind):
     return [1 if kind == "stock_count" else s["L"] if kind == "total_stock_length" else s["cost"] for s in cp["stocks"]]
 
 
-def certify(cp, kind, profits, node_limit=NODE_LIMIT, dynamic=True):
+def certify(cp, kind, profits, node_limit=NODE_LIMIT, dynamic=True, separated=False):
     """Valid integer lower bound on objective `kind` (stock_count | total_stock_length | material_cost) or None."""
     parts, stocks = cp["parts"], cp["stocks"]
     if kind not in ("stock_count", "total_stock_length", "material_cost") or not isinstance(profits, (list, tuple)) or \
@@ -146,6 +146,8 @@ def certify(cp, kind, profits, node_limit=NODE_LIMIT, dynamic=True):
     num = sum(p["d"] * profits[i] for i, p in enumerate(parts))
     if num == 0:
         return None
+    if separated:
+        return _separated_bound(cp, kind, profits, node_limit, dynamic)
     costs = bar_costs(cp, kind)
     ratio = None
     for s_idx, s in enumerate(stocks):
@@ -162,6 +164,75 @@ def certify(cp, kind, profits, node_limit=NODE_LIMIT, dynamic=True):
     if ratio is None:
         return None
     return ceil(Fraction(num) / ratio)
+
+
+def _separated_bound(cp, kind, profits, node_limit, dynamic):
+    """Fractional cover by material with per-stock checked pricing capacities.
+
+    For each material, the real plan buys x_s bars and must cover dual demand:
+        sum(z_s * x_s) >= sum(d_i * p_i), 0 <= x_s <= availability_s.
+    Each z_s bounds one bar's dual profit. Allowing fractional purchases and
+    filling by increasing exact cost per dual unit gives the relaxation minimum.
+    Costs are integer and materials independent, so each minimum is rounded up.
+    """
+    by_material = {}
+    for p, profit in zip(cp["parts"], profits):
+        if profit:
+            by_material.setdefault(p["material"], []).append((p["w"], p["d"], profit))
+    costs = bar_costs(cp, kind)
+    total = 0
+    max_pieces = cp["constraints"].get("max_pieces_per_pattern")
+    for material, items in by_material.items():
+        remaining = sum(q * p for _, q, p in items)
+        weight, demand, profit = zip(*items)
+        constant = len(set(profit)) == 1
+        shortest = sorted(zip(weight, demand)) if constant else []
+        prices, offers = {}, []
+        for stock, cost in zip(cp["stocks"], costs):
+            if stock["material"] != material or stock["avail"] == 0:
+                continue
+            capacity = stock["C"]
+            if capacity not in prices:
+                if constant:
+                    # With equal profits the shortest pieces maximize count.
+                    free, slots = capacity, max_pieces if max_pieces is not None else sum(demand)
+                    unit_count = 0
+                    for w, q in shortest:
+                        take = min(q, free // w, slots)
+                        if not take:
+                            break
+                        unit_count += take
+                        free -= w * take
+                        slots -= take
+                    prices[capacity] = unit_count * profit[0]
+                else:
+                    prices[capacity], _, _ = knapsack_upper(profit, weight, demand, capacity,
+                                                            node_limit=node_limit, dynamic=dynamic)
+            z = prices[capacity]
+            if not constant and max_pieces is not None and z:
+                # Ignore widths for a separate profit ceiling, retaining the
+                # necessary cardinality constraint and only compatible types.
+                slots, count_bound = max_pieces, 0
+                for p, q in sorted(((p, q) for w, q, p in items if w <= capacity), reverse=True):
+                    take = min(slots, q)
+                    count_bound += take * p
+                    slots -= take
+                    if not slots:
+                        break
+                z = min(z, count_bound)
+            if z:
+                offers.append((Fraction(cost, z), z, stock["avail"]))
+        value = Fraction(0)
+        for rate, z, available in sorted(offers, key=lambda offer: offer[0]):
+            take = remaining if available is None else min(remaining, z * available)
+            value += take * rate
+            remaining -= take
+            if not remaining:
+                break
+        if remaining:
+            return None  # this proposal cannot yield a usable finite bound
+        total += ceil(value)
+    return total
 
 
 def scaled(y):

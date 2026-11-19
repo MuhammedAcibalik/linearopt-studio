@@ -6,4 +6,6 @@ TypeScript 6.0.3, ESLint ve OpenAPI araç uyumluluğu nedeniyle korunuyor. FastA
 
 TASK 006B, Exact Engine’in 768 MiB sınırında tükenen arama durumunu ve ikincil IPC hatasını düzeltti. 11 hedefli endüstriyel Hub koşusunda Exact doğrulanabilir aday döndürdü. Sonuçlar `FEASIBLE_NOT_PROVEN` olarak kaldı. [TASK 006B teknik karar ve kanıt indeksi](TASK_006B_EXACT_ENGINE.md)
 
+TASK 006C, sonlu stokları ve malzeme ayrımını hesaba katan bağımsız `farley/v3` sertifikasını ekledi. 100.000 parçalı sonlu stok örneğinde ilk hedefin sertifikalı alt sınırı 33.334’ten 49.760’a yükseldi ve doğrulanmış plana eşitlendi. CG’nin eşdeğer parça kodlarını gruplaması, ayrı endüstriyel örneklerde daha iyi doğrulanmış planlar üretti. [TASK 006C yöntem ve kanıt indeksi](TASK_006C_CERTIFIED_GAP.md)
+
 Üretim açılışı blokeli. Yerel Docker çalıştırıcısında yetki devredilmiş cgroup v2 iş izolasyonu bulunmuyor. Korunan staging koşusu ve harici uyarı teslimatı ayrı doğrulama gerektiriyor. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)

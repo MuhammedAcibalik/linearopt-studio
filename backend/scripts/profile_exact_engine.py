@@ -44,8 +44,8 @@ def fixture(case):
                                   parts=parts, objectives=objectives))
 
 
-def measure(case, budget, repetition, cancel=False):
-    cp = fixture(case)
+def measure(case, budget, repetition, cancel=False, canonical=None):
+    cp = canonical if canonical is not None else fixture(case)
     claim = {"execution_id": str(uuid4()), "canonical": cp, "mode": "exact", "solvers": [],
              "time_limit_s": budget, "inject_failures": {}}
     bound = certification.relaxation_bounds(cp)[cp["objectives"][0]]
@@ -89,7 +89,7 @@ def measure(case, budget, repetition, cancel=False):
     attempts = []
     for attempt in result.get("attempts", []):
         data = {k: attempt[k] for k in ("solver", "version", "outcome", "verified", "objective", "duration_s",
-                                       "cpu_s", "peak_rss_mb", "process_diagnostics") if k in attempt}
+                                       "cpu_s", "peak_rss_mb", "reason", "model", "process_diagnostics") if k in attempt}
         # Preserve baseline's safe numeric exit code in the comparison.
         match = re.fullmatch(r"process exited with code (-?\d+)", attempt.get("error") or "")
         if match:
@@ -105,6 +105,10 @@ def measure(case, budget, repetition, cancel=False):
             "status": result.get("status"), "verified": result.get("verification", {}).get("valid"),
             "best_solver": result.get("best_solver"), "bounds": result.get("bounds"),
             "proof_levels": result.get("certification", {}).get("levels_proven"),
+            "proof_formats": [c["format"] for c in result.get("certification", {}).get("certificates", [])],
+            "objective_vector": result.get("objective_vector"),
+            "certified_bounds": result.get("certified_bounds"),
+            "primary_absolute_gap": (result["bounds"]["upper"] - result["bounds"]["lower"]) if result.get("bounds") else None,
             "attempts": attempts, "cleanup": metrics,
             "cancellation_cleanup_s": round(time.monotonic() - cancellation_at, 4) if cancellation_at else None,
             "container_memory_events_delta": {k: after[k] - before[k] for k in before} if before is not None else None}
