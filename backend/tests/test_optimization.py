@@ -62,14 +62,14 @@ def oracle(cp):
     return best(tuple(p["d"] for p in parts), tuple(s["avail"] for s in stocks))
 
 
-def isolated(module, cp):
+def isolated(module, cp, inject=None):
     """Native solvers run in their own process, exactly as in production (OR-Tools and HiGHS bundle conflicting symbols)."""
     import multiprocessing as mp
     key = {exact_engine: "exact", adapter_highs: "highs", adapter_cpsat: "ortools"}[module]
     ctx = mp.get_context("spawn")
     with TemporaryDirectory() as directory:
         mailbox = SolverMailbox(Path(directory) / "solver.json")
-        p = ctx.Process(target=hub._child, args=(key, cp, 20, exact_engine.construct(cp), None, mailbox))
+        p = ctx.Process(target=hub._child, args=(key, cp, 20, exact_engine.construct(cp), inject, mailbox))
         p.start()
         try:
             p.join(60)
@@ -162,13 +162,28 @@ def test_max_pieces_constraint_enforced():
     assert res["status"] == "GLOBAL_OPTIMAL" and res["kpis"]["stock_count"] == 3
 
 
-@pytest.mark.parametrize("mode", ["crash", "exception", "invalid_output", "timeout"])
+@pytest.mark.parametrize("mode", ["crash", "exception", "timeout"])
 def test_failure_injection_fallback(mode):
     cp = mk([(1000, None, 0)], [(450, 3), (300, 4)], kerf=3)
     res = hub.run(cp, mode="portfolio", time_limit=4, inject={"ortools": mode, "highs": mode})
     assert res["status"] == "GLOBAL_OPTIMAL"
     assert res["best_solver"] in ("exact", "constructive")
     assert res["verification"]["valid"]
-    outcomes = {a["solver"]: a for a in res["attempts"]}
-    if mode == "invalid_output":
-        assert all(outcomes[s]["outcome"] == "stopped" or outcomes[s].get("verified") is False for s in ("ortools", "highs"))
+
+
+def test_invalid_output_preserves_verified_fallback():
+    cp = mk([(1000, None, 0)], [(450, 3), (300, 4)], kerf=3)
+    _, fallback, _ = hub.inspect_evidence(cp, "exact", isolated(exact_engine, cp))
+    assert fallback is not None
+    attempts = []
+    # Require both real corrupt replies. A portfolio may stop either child
+    # after a proof arrives or exhaust the shared budget before a reply.
+    for solver, module in (("ortools", adapter_cpsat), ("highs", adapter_highs)):
+        payload = isolated(module, cp, inject="invalid_output")
+        attempt, candidate, _ = hub.inspect_evidence(cp, solver, payload)
+        assert candidate is None and attempt.get("verified") is False, attempt
+        assert attempt["solver_reported_levels"] == 1 and attempt["levels_proven"] == 0
+        attempts.append(attempt)
+    res = hub.finalize(cp, [fallback], {"attempts": attempts, "diagnostics": [], "limitations": []})
+    assert res["status"] == "GLOBAL_OPTIMAL"
+    assert res["best_solver"] == "exact" and res["fallback_activated"] and res["verification"]["valid"]

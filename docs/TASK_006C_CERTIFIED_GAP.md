@@ -110,4 +110,8 @@ Hedefli algoritma paketi `python -m pytest -q -p no:cacheprovider tests/test_per
 
 `python -m pytest -q -p no:cacheprovider tests/test_performance_algorithms.py tests/test_proof_adversarial.py tests/test_authorization.py tests/test_worker_reliability.py` komutuyla 1.056 test geçti. İlk çalıştırmada yetki testlerinin yerel MongoDB adresi kontrolü, konteyner adını reddetti ve üç modül toplanamadı. Aynı izole MongoDB ağ ad alanında loopback üzerinden yapılan tekrar 0 hata ve 0 atlama ile tamamlandı.
 
+İlk uzak koşuda 10.750 backend testi geçti, 5.942 test atlandı ve `test_failure_injection_fallback[invalid_output]` başarısız oldu. Paylaşılan bütçe tükenirse plan dönmeden duran solver için eski assertion yerelde kontrollü olarak yeniden üretildi. GitHub makbuzunda başarısız girişimlerin ayrıntılı duruş nedeni bulunmuyor. Güncel test, iki gerçek solver sürecinden ayrı ayrı bozulmuş plan alıyor ve ikisinin de geçerli Exact adayının yerini alamadığını doğruluyor. Çökme, istisna ve zaman aşımı portföy testleri çalışmaya devam ediyor. [İlk CI makbuzu](https://github.com/MuhammedAcibalik/linearopt-studio/actions/runs/44590241406)
+
+Düzeltmeden sonra `python -m pytest -q -p no:cacheprovider tests/test_optimization.py` ile 77 test geçti ve adaptör yetenek matrisi gereği 8 test atlandı.
+
 Eski endüstriyel örneklerde ilk hedef açığı, bazı fabrika örneklerinde sonraki hedeflerin koşullu kanıtı açık. Bir sonraki matematik çalışması, ilk hedef sabitken ikincil maliyet veya artık hedefi için bağımsız geçerli alt sınır üretmek. Yereldeki Docker koşuları `supervised` modundadır. Yetki devredilmiş cgroup v2 iş izolasyonu, korunan staging ve harici uyarı teslimatı üretim açılışı için ayrı kapılardır. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)
