@@ -54,7 +54,8 @@ def main():
     try:
         from optimization import certification, hub, verifier
         result = hub.run(payload["canonical"], mode=payload["mode"], requested=payload["solvers"],
-                         time_limit=payload["time_limit_s"], inject=payload.get("inject_failures"), on_event=event)
+                         time_limit=payload["time_limit_s"], inject=payload.get("inject_failures"),
+                         on_event=event, workspace=output_path.parent)
         if result.get("plan") is not None:
             report = verifier.verify_plan(payload["canonical"], result["plan"])
             if not report["valid"]:

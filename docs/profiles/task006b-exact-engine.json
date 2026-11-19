@@ -1,0 +1,6524 @@
+{
+  "baseline_commit": "78136ba7b61c047ef01a2dd1eb14984d8db6f79c",
+  "candidate_engine": "lo-exact/0.3.0",
+  "container_limits": {
+    "exact_rlimit_as_mib": 768,
+    "hub_profile_memory_gib": 7,
+    "hub_profile_cpus": 4,
+    "exact_only_memory_gib": 3,
+    "exact_only_cpus": 2,
+    "network": "none",
+    "hub_cpu_sets": {
+      "baseline": "0-3",
+      "candidate": "4-7"
+    },
+    "exact_only_cpu_set": "12-13"
+  },
+  "exact_only_before": [
+    {
+      "rows": 300,
+      "demand": 50000,
+      "hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+      "exitcode": 1,
+      "elapsed": 3.783127272999991,
+      "metrics": {
+        "VmPeak": 786348,
+        "VmHWM": 762596,
+        "rlimit_as_kib": 786432,
+        "cpu_s": 3.63
+      },
+      "pid": 9,
+      "signal": null,
+      "stack_soft_bytes": 8388608,
+      "dfs_repeated_frames": 5289,
+      "memory_error": true,
+      "feeder_thread_failure": true,
+      "reaped": true
+    },
+    {
+      "rows": 300,
+      "demand": 100000,
+      "hash": "d1af90be5cf44dd8d2910623d3f3aa7c483b7ad7818ee721f1960a5b50d3df39",
+      "exitcode": 1,
+      "elapsed": 3.0563673189999463,
+      "metrics": {
+        "VmPeak": 786432,
+        "VmHWM": 763392,
+        "rlimit_as_kib": 786432,
+        "cpu_s": 2.91
+      },
+      "pid": 10,
+      "signal": null,
+      "stack_soft_bytes": 8388608,
+      "dfs_repeated_frames": 4689,
+      "memory_error": true,
+      "feeder_thread_failure": true,
+      "reaped": true
+    },
+    {
+      "rows": 600,
+      "demand": 50000,
+      "hash": "7e6b773d599cc2a4c789c0762a944b136166f87e289f87a70d3dabc28cf023bc",
+      "exitcode": 1,
+      "elapsed": 2.8625883869999598,
+      "metrics": {
+        "VmPeak": 786324,
+        "VmHWM": 762336,
+        "rlimit_as_kib": 786432,
+        "cpu_s": 2.73
+      },
+      "pid": 11,
+      "signal": null,
+      "stack_soft_bytes": 8388608,
+      "dfs_repeated_frames": 2376,
+      "memory_error": true,
+      "feeder_thread_failure": true,
+      "reaped": true
+    },
+    {
+      "rows": 600,
+      "demand": 100000,
+      "hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+      "exitcode": 1,
+      "elapsed": 2.900536881999983,
+      "metrics": {
+        "VmPeak": 786396,
+        "VmHWM": 762820,
+        "rlimit_as_kib": 786432,
+        "cpu_s": 2.77
+      },
+      "pid": 12,
+      "signal": null,
+      "stack_soft_bytes": 8388608,
+      "dfs_repeated_frames": 2327,
+      "memory_error": true,
+      "feeder_thread_failure": true,
+      "reaped": true
+    }
+  ],
+  "exact_only_after": [
+    {
+      "rows": 300,
+      "demand": 50000,
+      "hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+      "exitcode": 0,
+      "pid": 9,
+      "elapsed": 5.463843209000061,
+      "metrics": {
+        "VmPeak": 106996,
+        "VmHWM": 93364,
+        "rlimit_as_kib": 786432,
+        "cpu_s": 5.31
+      },
+      "verified": true,
+      "observation": {
+        "start_ticks": 86934,
+        "cpu_s": 5.25645,
+        "peak_virtual_bytes": 109563904,
+        "peak_rss_bytes": 95604736,
+        "rlimit_stack_bytes": [
+          8388608,
+          -1
+        ],
+        "rlimit_as_bytes": [
+          805306368,
+          805306368
+        ],
+        "version": "lo-exact/0.3.0",
+        "exception": null,
+        "solver_wall_s": 5.181702,
+        "reason": "search_time_limit",
+        "search": {
+          "nodes": 182284,
+          "max_search_depth": 18706,
+          "search_depth_limit": 18724,
+          "patterns_generated": 182283,
+          "pattern_generation_s": 3.0254,
+          "memo_entries": 2737,
+          "memo_limit": 2737,
+          "bound_cache_hits": 162498,
+          "bound_cache_misses": 19027
+        }
+      }
+    },
+    {
+      "rows": 300,
+      "demand": 100000,
+      "hash": "d1af90be5cf44dd8d2910623d3f3aa7c483b7ad7818ee721f1960a5b50d3df39",
+      "exitcode": 0,
+      "pid": 10,
+      "elapsed": 2.259812684000053,
+      "metrics": {
+        "VmPeak": 107236,
+        "VmHWM": 92416,
+        "rlimit_as_kib": 786432,
+        "cpu_s": 2.1
+      },
+      "verified": true,
+      "observation": {
+        "start_ticks": 87480,
+        "cpu_s": 2.049928,
+        "peak_virtual_bytes": 109809664,
+        "peak_rss_bytes": 94633984,
+        "rlimit_stack_bytes": [
+          8388608,
+          -1
+        ],
+        "rlimit_as_bytes": [
+          805306368,
+          805306368
+        ],
+        "version": "lo-exact/0.3.0",
+        "exception": null,
+        "solver_wall_s": 1.975177,
+        "reason": "search_state_budget",
+        "search": {
+          "nodes": 18725,
+          "max_search_depth": 18724,
+          "search_depth_limit": 18724,
+          "patterns_generated": 18724,
+          "pattern_generation_s": 0.5732,
+          "memo_entries": 2737,
+          "memo_limit": 2737,
+          "bound_cache_hits": 0,
+          "bound_cache_misses": 18725
+        }
+      }
+    },
+    {
+      "rows": 600,
+      "demand": 50000,
+      "hash": "7e6b773d599cc2a4c789c0762a944b136166f87e289f87a70d3dabc28cf023bc",
+      "exitcode": 0,
+      "pid": 11,
+      "elapsed": 5.5852699970000685,
+      "metrics": {
+        "VmPeak": 110716,
+        "VmHWM": 96768,
+        "rlimit_as_kib": 786432,
+        "cpu_s": 5.36
+      },
+      "verified": true,
+      "observation": {
+        "start_ticks": 87706,
+        "cpu_s": 5.243201,
+        "peak_virtual_bytes": 113373184,
+        "peak_rss_bytes": 99090432,
+        "rlimit_stack_bytes": [
+          8388608,
+          -1
+        ],
+        "rlimit_as_bytes": [
+          805306368,
+          805306368
+        ],
+        "version": "lo-exact/0.3.0",
+        "exception": null,
+        "solver_wall_s": 5.175127,
+        "reason": "search_time_limit",
+        "search": {
+          "nodes": 52029,
+          "max_search_depth": 18706,
+          "search_depth_limit": 18724,
+          "patterns_generated": 52029,
+          "pattern_generation_s": 2.5173,
+          "memo_entries": 1383,
+          "memo_limit": 1383,
+          "bound_cache_hits": 32554,
+          "bound_cache_misses": 18949
+        }
+      }
+    },
+    {
+      "rows": 600,
+      "demand": 100000,
+      "hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+      "exitcode": 0,
+      "pid": 12,
+      "elapsed": 4.0219419419998985,
+      "metrics": {
+        "VmPeak": 109648,
+        "VmHWM": 94720,
+        "rlimit_as_kib": 786432,
+        "cpu_s": 3.78
+      },
+      "verified": true,
+      "observation": {
+        "start_ticks": 88265,
+        "cpu_s": 3.66875,
+        "peak_virtual_bytes": 112279552,
+        "peak_rss_bytes": 96993280,
+        "rlimit_stack_bytes": [
+          8388608,
+          -1
+        ],
+        "rlimit_as_bytes": [
+          805306368,
+          805306368
+        ],
+        "version": "lo-exact/0.3.0",
+        "exception": null,
+        "solver_wall_s": 3.596362,
+        "reason": "search_state_budget",
+        "search": {
+          "nodes": 18725,
+          "max_search_depth": 18724,
+          "search_depth_limit": 18724,
+          "patterns_generated": 18724,
+          "pattern_generation_s": 1.1136,
+          "memo_entries": 1383,
+          "memo_limit": 1383,
+          "bound_cache_hits": 0,
+          "bound_cache_misses": 18725
+        }
+      }
+    }
+  ],
+  "hub_before": [
+    {
+      "case": "small",
+      "problem_hash": "e12e5eeb02bcd79f23052d8b8ef04eb153c85d0c2c6b821a274cd570f4dde381",
+      "rows": 2,
+      "pieces": 6,
+      "objectives": [
+        "stock_count"
+      ],
+      "budget_s": 5,
+      "repetition": 1,
+      "wall_s": 0.9508,
+      "incumbent_events": [
+        {
+          "at_s": 0.4461,
+          "key": [
+            3
+          ],
+          "relaxation_gap": 0.0
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0002,
+        "presolve_s": 0.0002,
+        "first_feasible_s": 0.0003,
+        "best_incumbent_s": 0.0003,
+        "heuristics_s": 0.0007,
+        "selection_s": 0.0,
+        "prefix_proven_by_s": {
+          "0": 0.4309
+        },
+        "solver_wait_s": 0.419,
+        "solver_cleanup_s": 0.0118,
+        "certification_s": 0.0151,
+        "total_s": 0.4588,
+        "final_verification_s": 0.0009
+      },
+      "status": "GLOBAL_OPTIMAL",
+      "verified": true,
+      "best_solver": "constructive",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 3,
+        "lower": 3,
+        "normalization": "minimization_key",
+        "gap": 0.0
+      },
+      "proof_levels": 1,
+      "attempts": [
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.2.0",
+          "outcome": "optimal",
+          "verified": true,
+          "objective": [
+            3
+          ],
+          "duration_s": 0.418,
+          "cpu_s": 0.271,
+          "peak_rss_mb": 57.7
+        },
+        {
+          "solver": "ortools",
+          "outcome": "stopped",
+          "duration_s": 0.417
+        },
+        {
+          "solver": "highs",
+          "outcome": "stopped",
+          "duration_s": 0.416
+        },
+        {
+          "solver": "cg",
+          "outcome": "stopped",
+          "duration_s": 0.416
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0002542619999985618,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 0.9508018410000432,
+        "hub_peak_rss_bytes": 61018112,
+        "solver_children_peak_rss_bytes": 247042048,
+        "execution_peak_rss_bytes": 307535872
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "medium",
+      "problem_hash": "49bce7b312ae19a2b59cf2145a8d0f4a6623bac59839acd613b604402f729ead",
+      "rows": 24,
+      "pieces": 360,
+      "objectives": [
+        "stock_count"
+      ],
+      "budget_s": 5,
+      "repetition": 1,
+      "wall_s": 6.1713,
+      "incumbent_events": [
+        {
+          "at_s": 0.4461,
+          "key": [
+            90
+          ],
+          "relaxation_gap": 0.044444
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0003,
+        "presolve_s": 0.0003,
+        "first_feasible_s": 0.0014,
+        "best_incumbent_s": 0.0014,
+        "heuristics_s": 0.0307,
+        "selection_s": 0.0,
+        "solver_wait_s": 5.644,
+        "solver_cleanup_s": 0.0045,
+        "certification_s": 0.0194,
+        "total_s": 5.7029,
+        "final_verification_s": 0.0007
+      },
+      "status": "GLOBAL_OPTIMAL",
+      "verified": true,
+      "best_solver": "constructive",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 90,
+        "lower": 90,
+        "normalization": "minimization_key",
+        "gap": 0.0
+      },
+      "proof_levels": 1,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.454,
+          "cpu_s": 0.299,
+          "peak_rss_mb": 76.5
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            90
+          ],
+          "duration_s": 0.488,
+          "cpu_s": 0.304,
+          "peak_rss_mb": 74.0
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.2.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            90
+          ],
+          "duration_s": 5.367,
+          "cpu_s": 5.225,
+          "peak_rss_mb": 71.9
+        },
+        {
+          "solver": "ortools",
+          "version": "ortools-cpsat/9.15.6755",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            90
+          ],
+          "duration_s": 5.643,
+          "cpu_s": 5.381,
+          "peak_rss_mb": 151.7
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0002721659999451731,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 6.1715602430000445,
+        "hub_peak_rss_bytes": 60030976,
+        "solver_children_peak_rss_bytes": 321667072,
+        "execution_peak_rss_bytes": 380911616
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "300x50k",
+      "problem_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+      "rows": 300,
+      "pieces": 50000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 1,
+      "wall_s": 5.298,
+      "incumbent_events": [
+        {
+          "at_s": 0.4056,
+          "key": [
+            18706,
+            124100100
+          ],
+          "relaxation_gap": 0.066342
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.001,
+        "presolve_s": 0.0011,
+        "first_feasible_s": 0.0427,
+        "best_incumbent_s": 4.5317,
+        "heuristics_s": 0.0437,
+        "selection_s": 0.0,
+        "solver_wait_s": 4.4844,
+        "solver_cleanup_s": 0.0026,
+        "certification_s": 0.2308,
+        "total_s": 4.7775,
+        "final_verification_s": 0.0065
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 18602,
+        "lower": 17465,
+        "normalization": "minimization_key",
+        "gap": 0.061122
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.416,
+          "cpu_s": 0.587,
+          "peak_rss_mb": 120.5
+        },
+        {
+          "solver": "exact",
+          "outcome": "crashed",
+          "duration_s": 3.535,
+          "legacy_exit_code": 1
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            18602,
+            113700100
+          ],
+          "duration_s": 3.354,
+          "cpu_s": 3.588,
+          "peak_rss_mb": 82.0
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0002553740000621474,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.298302781999951,
+        "hub_peak_rss_bytes": 65331200,
+        "solver_children_peak_rss_bytes": 878813184,
+        "execution_peak_rss_bytes": 939368448
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "300x100k",
+      "problem_hash": "d1af90be5cf44dd8d2910623d3f3aa7c483b7ad7818ee721f1960a5b50d3df39",
+      "rows": 300,
+      "pieces": 100000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 1,
+      "wall_s": 5.2512,
+      "incumbent_events": [
+        {
+          "at_s": 0.4056,
+          "key": [
+            37427,
+            248700100
+          ],
+          "relaxation_gap": 0.066449
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.001,
+        "presolve_s": 0.001,
+        "first_feasible_s": 0.0489,
+        "best_incumbent_s": 4.4885,
+        "heuristics_s": 0.0503,
+        "selection_s": 0.0,
+        "solver_wait_s": 4.4343,
+        "solver_cleanup_s": 0.0025,
+        "certification_s": 0.2247,
+        "total_s": 4.7271,
+        "final_verification_s": 0.0065
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 37191,
+        "lower": 34940,
+        "normalization": "minimization_key",
+        "gap": 0.060525
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.348,
+          "cpu_s": 0.541,
+          "peak_rss_mb": 119.8
+        },
+        {
+          "solver": "exact",
+          "outcome": "crashed",
+          "duration_s": 2.972,
+          "legacy_exit_code": 1
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37191,
+            225100100
+          ],
+          "duration_s": 3.363,
+          "cpu_s": 3.567,
+          "peak_rss_mb": 88.3
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0002534200000354758,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.251570825000044,
+        "hub_peak_rss_bytes": 64880640,
+        "solver_children_peak_rss_bytes": 884293632,
+        "execution_peak_rss_bytes": 945111040
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "600x50k",
+      "problem_hash": "7e6b773d599cc2a4c789c0762a944b136166f87e289f87a70d3dabc28cf023bc",
+      "rows": 600,
+      "pieces": 50000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 1,
+      "wall_s": 5.2056,
+      "incumbent_events": [
+        {
+          "at_s": 0.5275,
+          "key": [
+            18706,
+            124091800
+          ],
+          "relaxation_gap": 0.066289
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0018,
+        "presolve_s": 0.0019,
+        "first_feasible_s": 0.1692,
+        "best_incumbent_s": 4.5636,
+        "heuristics_s": 0.1755,
+        "selection_s": 0.0,
+        "solver_wait_s": 4.3845,
+        "solver_cleanup_s": 0.0001,
+        "certification_s": 0.1059,
+        "total_s": 4.7049,
+        "final_verification_s": 0.0182
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 18675,
+        "lower": 17466,
+        "normalization": "minimization_key",
+        "gap": 0.064739
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.394,
+          "cpu_s": 0.624,
+          "peak_rss_mb": 169.5
+        },
+        {
+          "solver": "exact",
+          "outcome": "crashed",
+          "duration_s": 2.762,
+          "legacy_exit_code": 1
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            18675,
+            120991800
+          ],
+          "duration_s": 3.297,
+          "cpu_s": 3.434,
+          "peak_rss_mb": 88.8
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0004218859999127744,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.2061611889999995,
+        "hub_peak_rss_bytes": 75558912,
+        "solver_children_peak_rss_bytes": 886308864,
+        "execution_peak_rss_bytes": 950857728
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "600x100k",
+      "problem_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+      "rows": 600,
+      "pieces": 100000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 1,
+      "wall_s": 5.2053,
+      "incumbent_events": [
+        {
+          "at_s": 0.5676,
+          "key": [
+            37427,
+            248663400
+          ],
+          "relaxation_gap": 0.066423
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0017,
+        "presolve_s": 0.0018,
+        "first_feasible_s": 0.1808,
+        "best_incumbent_s": 4.5691,
+        "heuristics_s": 0.1876,
+        "selection_s": 0.0,
+        "solver_wait_s": 4.3781,
+        "solver_cleanup_s": 0.0001,
+        "certification_s": 0.0997,
+        "total_s": 4.7037,
+        "final_verification_s": 0.0181
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 37358,
+        "lower": 34941,
+        "normalization": "minimization_key",
+        "gap": 0.064698
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.389,
+          "cpu_s": 0.601,
+          "peak_rss_mb": 169.5
+        },
+        {
+          "solver": "exact",
+          "outcome": "crashed",
+          "duration_s": 2.487,
+          "legacy_exit_code": 1
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37358,
+            241763400
+          ],
+          "duration_s": 3.354,
+          "cpu_s": 3.485,
+          "peak_rss_mb": 87.8
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.00026591400001052534,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.205649523000034,
+        "hub_peak_rss_bytes": 71880704,
+        "solver_children_peak_rss_bytes": 885260288,
+        "execution_peak_rss_bytes": 950153216
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "adversarial",
+      "problem_hash": "8d5479540d76699c3bf7f90ee125810203a7802e1965b9a5108ab1ceb92ff09c",
+      "rows": 48,
+      "pieces": 576,
+      "objectives": [
+        "stock_count",
+        "distinct_patterns",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 1,
+      "wall_s": 5.7434,
+      "incumbent_events": [
+        {
+          "at_s": 0.3646,
+          "key": [
+            171,
+            52,
+            82925
+          ],
+          "relaxation_gap": 0.140351
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0003,
+        "presolve_s": 0.0004,
+        "first_feasible_s": 0.0025,
+        "best_incumbent_s": 5.3227,
+        "heuristics_s": 0.0718,
+        "selection_s": 0.0,
+        "solver_wait_s": 5.2475,
+        "solver_cleanup_s": 0.0023,
+        "certification_s": 0.0075,
+        "total_s": 5.334,
+        "final_verification_s": 0.001
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "exact",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 171,
+        "lower": 147,
+        "normalization": "minimization_key",
+        "gap": 0.140351
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.381,
+          "cpu_s": 0.28,
+          "peak_rss_mb": 80.8
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.2.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            171,
+            42,
+            92900
+          ],
+          "duration_s": 5.246,
+          "cpu_s": 5.15,
+          "peak_rss_mb": 64.5
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.00031350599999768747,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.743786216999979,
+        "hub_peak_rss_bytes": 60227584,
+        "solver_children_peak_rss_bytes": 159092736,
+        "execution_peak_rss_bytes": 218533888
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "small",
+      "problem_hash": "e12e5eeb02bcd79f23052d8b8ef04eb153c85d0c2c6b821a274cd570f4dde381",
+      "rows": 2,
+      "pieces": 6,
+      "objectives": [
+        "stock_count"
+      ],
+      "budget_s": 5,
+      "repetition": 2,
+      "wall_s": 0.7731,
+      "incumbent_events": [
+        {
+          "at_s": 0.3642,
+          "key": [
+            3
+          ],
+          "relaxation_gap": 0.0
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0002,
+        "presolve_s": 0.0002,
+        "first_feasible_s": 0.0003,
+        "best_incumbent_s": 0.0003,
+        "heuristics_s": 0.0006,
+        "selection_s": 0.0,
+        "prefix_proven_by_s": {
+          "0": 0.3569
+        },
+        "solver_wait_s": 0.3531,
+        "solver_cleanup_s": 0.0084,
+        "certification_s": 0.0088,
+        "total_s": 0.3744,
+        "final_verification_s": 0.0002
+      },
+      "status": "GLOBAL_OPTIMAL",
+      "verified": true,
+      "best_solver": "constructive",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 3,
+        "lower": 3,
+        "normalization": "minimization_key",
+        "gap": 0.0
+      },
+      "proof_levels": 1,
+      "attempts": [
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.2.0",
+          "outcome": "optimal",
+          "verified": true,
+          "objective": [
+            3
+          ],
+          "duration_s": 0.353,
+          "cpu_s": 0.23,
+          "peak_rss_mb": 57.0
+        },
+        {
+          "solver": "cg",
+          "outcome": "stopped",
+          "duration_s": 0.35
+        },
+        {
+          "solver": "ortools",
+          "outcome": "stopped",
+          "duration_s": 0.352
+        },
+        {
+          "solver": "highs",
+          "outcome": "stopped",
+          "duration_s": 0.351
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0002515160000484684,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 0.773416281999971,
+        "hub_peak_rss_bytes": 60030976,
+        "solver_children_peak_rss_bytes": 260898816,
+        "execution_peak_rss_bytes": 320667648
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "medium",
+      "problem_hash": "49bce7b312ae19a2b59cf2145a8d0f4a6623bac59839acd613b604402f729ead",
+      "rows": 24,
+      "pieces": 360,
+      "objectives": [
+        "stock_count"
+      ],
+      "budget_s": 5,
+      "repetition": 2,
+      "wall_s": 5.9192,
+      "incumbent_events": [
+        {
+          "at_s": 0.3641,
+          "key": [
+            90
+          ],
+          "relaxation_gap": 0.044444
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0003,
+        "presolve_s": 0.0003,
+        "first_feasible_s": 0.0013,
+        "best_incumbent_s": 0.0013,
+        "heuristics_s": 0.0291,
+        "selection_s": 0.0,
+        "solver_wait_s": 5.4597,
+        "solver_cleanup_s": 0.0047,
+        "certification_s": 0.0172,
+        "total_s": 5.5145,
+        "final_verification_s": 0.0007
+      },
+      "status": "GLOBAL_OPTIMAL",
+      "verified": true,
+      "best_solver": "constructive",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 90,
+        "lower": 90,
+        "normalization": "minimization_key",
+        "gap": 0.0
+      },
+      "proof_levels": 1,
+      "attempts": [
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            90
+          ],
+          "duration_s": 0.378,
+          "cpu_s": 0.266,
+          "peak_rss_mb": 74.2
+        },
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.391,
+          "cpu_s": 0.281,
+          "peak_rss_mb": 76.7
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.2.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            90
+          ],
+          "duration_s": 5.312,
+          "cpu_s": 5.201,
+          "peak_rss_mb": 70.8
+        },
+        {
+          "solver": "ortools",
+          "version": "ortools-cpsat/9.15.6755",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            90
+          ],
+          "duration_s": 5.459,
+          "cpu_s": 5.336,
+          "peak_rss_mb": 152.2
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.00033476700002665893,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.9198577170000135,
+        "hub_peak_rss_bytes": 59355136,
+        "solver_children_peak_rss_bytes": 323510272,
+        "execution_peak_rss_bytes": 382603264
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "300x50k",
+      "problem_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+      "rows": 300,
+      "pieces": 50000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 2,
+      "wall_s": 5.1502,
+      "incumbent_events": [
+        {
+          "at_s": 0.4056,
+          "key": [
+            18706,
+            124100100
+          ],
+          "relaxation_gap": 0.066342
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.001,
+        "presolve_s": 0.001,
+        "first_feasible_s": 0.0431,
+        "best_incumbent_s": 4.4716,
+        "heuristics_s": 0.0444,
+        "selection_s": 0.0,
+        "solver_wait_s": 4.4233,
+        "solver_cleanup_s": 0.0026,
+        "certification_s": 0.2268,
+        "total_s": 4.7133,
+        "final_verification_s": 0.0064
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 18602,
+        "lower": 17465,
+        "normalization": "minimization_key",
+        "gap": 0.061122
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.348,
+          "cpu_s": 0.528,
+          "peak_rss_mb": 120.4
+        },
+        {
+          "solver": "exact",
+          "outcome": "crashed",
+          "duration_s": 3.205,
+          "legacy_exit_code": 1
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            18602,
+            113700100
+          ],
+          "duration_s": 3.326,
+          "cpu_s": 3.521,
+          "peak_rss_mb": 81.8
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0002539010000646158,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.150494878000018,
+        "hub_peak_rss_bytes": 64651264,
+        "solver_children_peak_rss_bytes": 878370816,
+        "execution_peak_rss_bytes": 938553344
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "300x100k",
+      "problem_hash": "d1af90be5cf44dd8d2910623d3f3aa7c483b7ad7818ee721f1960a5b50d3df39",
+      "rows": 300,
+      "pieces": 100000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 2,
+      "wall_s": 5.253,
+      "incumbent_events": [
+        {
+          "at_s": 0.4052,
+          "key": [
+            37427,
+            248700100
+          ],
+          "relaxation_gap": 0.066449
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.001,
+        "presolve_s": 0.0011,
+        "first_feasible_s": 0.0517,
+        "best_incumbent_s": 4.4648,
+        "heuristics_s": 0.053,
+        "selection_s": 0.0,
+        "solver_wait_s": 4.408,
+        "solver_cleanup_s": 0.0029,
+        "certification_s": 0.2233,
+        "total_s": 4.704,
+        "final_verification_s": 0.0072
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 37181,
+        "lower": 34940,
+        "normalization": "minimization_key",
+        "gap": 0.060273
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.341,
+          "cpu_s": 0.522,
+          "peak_rss_mb": 120.5
+        },
+        {
+          "solver": "exact",
+          "outcome": "crashed",
+          "duration_s": 2.942,
+          "legacy_exit_code": 1
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37181,
+            224100100
+          ],
+          "duration_s": 3.365,
+          "cpu_s": 3.558,
+          "peak_rss_mb": 86.9
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0002523680000194872,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.253346942000007,
+        "hub_peak_rss_bytes": 65564672,
+        "solver_children_peak_rss_bytes": 882216960,
+        "execution_peak_rss_bytes": 942206976
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "600x50k",
+      "problem_hash": "7e6b773d599cc2a4c789c0762a944b136166f87e289f87a70d3dabc28cf023bc",
+      "rows": 600,
+      "pieces": 50000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 2,
+      "wall_s": 5.3362,
+      "incumbent_events": [
+        {
+          "at_s": 0.6091,
+          "key": [
+            18706,
+            124091800
+          ],
+          "relaxation_gap": 0.066289
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0018,
+        "presolve_s": 0.0019,
+        "first_feasible_s": 0.1716,
+        "best_incumbent_s": 4.6219,
+        "heuristics_s": 0.178,
+        "selection_s": 0.0,
+        "solver_wait_s": 4.4401,
+        "solver_cleanup_s": 0.0001,
+        "certification_s": 0.1009,
+        "total_s": 4.7629,
+        "final_verification_s": 0.0207
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 18676,
+        "lower": 17466,
+        "normalization": "minimization_key",
+        "gap": 0.064789
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.413,
+          "cpu_s": 0.65,
+          "peak_rss_mb": 168.5
+        },
+        {
+          "solver": "exact",
+          "outcome": "crashed",
+          "duration_s": 2.795,
+          "legacy_exit_code": 1
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            18676,
+            121091800
+          ],
+          "duration_s": 3.344,
+          "cpu_s": 3.47,
+          "peak_rss_mb": 88.0
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.000349575999962326,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.336727246999999,
+        "hub_peak_rss_bytes": 78270464,
+        "solver_children_peak_rss_bytes": 884912128,
+        "execution_peak_rss_bytes": 950185984
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "600x100k",
+      "problem_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+      "rows": 600,
+      "pieces": 100000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 2,
+      "wall_s": 5.2449,
+      "incumbent_events": [
+        {
+          "at_s": 0.5274,
+          "key": [
+            37427,
+            248663400
+          ],
+          "relaxation_gap": 0.066423
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0019,
+        "presolve_s": 0.002,
+        "first_feasible_s": 0.1781,
+        "best_incumbent_s": 4.6344,
+        "heuristics_s": 0.1847,
+        "selection_s": 0.0,
+        "solver_wait_s": 4.4458,
+        "solver_cleanup_s": 0.0001,
+        "certification_s": 0.1025,
+        "total_s": 4.7728,
+        "final_verification_s": 0.0193
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 37358,
+        "lower": 34941,
+        "normalization": "minimization_key",
+        "gap": 0.064698
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.407,
+          "cpu_s": 0.622,
+          "peak_rss_mb": 169.2
+        },
+        {
+          "solver": "exact",
+          "outcome": "crashed",
+          "duration_s": 2.765,
+          "legacy_exit_code": 1
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37358,
+            241763400
+          ],
+          "duration_s": 3.39,
+          "cpu_s": 3.526,
+          "peak_rss_mb": 87.5
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0003090850000262435,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.245320865999929,
+        "hub_peak_rss_bytes": 72523776,
+        "solver_children_peak_rss_bytes": 884654080,
+        "execution_peak_rss_bytes": 950538240
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "adversarial",
+      "problem_hash": "8d5479540d76699c3bf7f90ee125810203a7802e1965b9a5108ab1ceb92ff09c",
+      "rows": 48,
+      "pieces": 576,
+      "objectives": [
+        "stock_count",
+        "distinct_patterns",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 2,
+      "wall_s": 5.7448,
+      "incumbent_events": [
+        {
+          "at_s": 0.3645,
+          "key": [
+            171,
+            52,
+            82925
+          ],
+          "relaxation_gap": 0.140351
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0003,
+        "presolve_s": 0.0004,
+        "first_feasible_s": 0.0024,
+        "best_incumbent_s": 5.3243,
+        "heuristics_s": 0.0708,
+        "selection_s": 0.0,
+        "solver_wait_s": 5.2504,
+        "solver_cleanup_s": 0.0026,
+        "certification_s": 0.0089,
+        "total_s": 5.3369,
+        "final_verification_s": 0.0007
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "exact",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 171,
+        "lower": 147,
+        "normalization": "minimization_key",
+        "gap": 0.140351
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.384,
+          "cpu_s": 0.278,
+          "peak_rss_mb": 80.5
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.2.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            171,
+            42,
+            92900
+          ],
+          "duration_s": 5.249,
+          "cpu_s": 5.149,
+          "peak_rss_mb": 65.2
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.00031054800001584226,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.745153171999959,
+        "hub_peak_rss_bytes": 60030976,
+        "solver_children_peak_rss_bytes": 159907840,
+        "execution_peak_rss_bytes": 219414528
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "300x50k",
+      "problem_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+      "rows": 300,
+      "pieces": 50000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 30,
+      "repetition": 1,
+      "wall_s": 24.6028,
+      "incumbent_events": [
+        {
+          "at_s": 0.406,
+          "key": [
+            18706,
+            124100100
+          ],
+          "relaxation_gap": 0.066342
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0009,
+        "presolve_s": 0.001,
+        "first_feasible_s": 0.0434,
+        "best_incumbent_s": 23.8338,
+        "heuristics_s": 0.0445,
+        "selection_s": 0.0,
+        "solver_wait_s": 23.7858,
+        "solver_cleanup_s": 0.0046,
+        "certification_s": 0.2218,
+        "total_s": 24.0732,
+        "final_verification_s": 0.0076
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 18239,
+        "lower": 17465,
+        "normalization": "minimization_key",
+        "gap": 0.042437
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.347,
+          "cpu_s": 0.543,
+          "peak_rss_mb": 120.2
+        },
+        {
+          "solver": "exact",
+          "outcome": "crashed",
+          "duration_s": 3.199,
+          "legacy_exit_code": 1
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            18239,
+            77400100
+          ],
+          "duration_s": 22.747,
+          "cpu_s": 22.917,
+          "peak_rss_mb": 99.1
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0005158779999874241,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 24.60328158699997,
+        "hub_peak_rss_bytes": 64876544,
+        "solver_children_peak_rss_bytes": 884178944,
+        "execution_peak_rss_bytes": 944951296
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "600x100k",
+      "problem_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+      "rows": 600,
+      "pieces": 100000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 30,
+      "repetition": 1,
+      "wall_s": 15.1228,
+      "incumbent_events": [
+        {
+          "at_s": 0.5282,
+          "key": [
+            37427,
+            248663400
+          ],
+          "relaxation_gap": 0.066423
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0017,
+        "presolve_s": 0.0019,
+        "first_feasible_s": 0.1774,
+        "best_incumbent_s": 14.4765,
+        "heuristics_s": 0.1839,
+        "selection_s": 0.0,
+        "solver_wait_s": 14.2889,
+        "solver_cleanup_s": 0.0001,
+        "certification_s": 0.1093,
+        "total_s": 14.6248,
+        "final_verification_s": 0.0202
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 37144,
+        "lower": 34941,
+        "normalization": "minimization_key",
+        "gap": 0.05931
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.396,
+          "cpu_s": 0.619,
+          "peak_rss_mb": 169.0
+        },
+        {
+          "solver": "exact",
+          "outcome": "crashed",
+          "duration_s": 2.762,
+          "legacy_exit_code": 1
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37144,
+            220363400
+          ],
+          "duration_s": 13.238,
+          "cpu_s": 13.366,
+          "peak_rss_mb": 102.8
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.00026268900001014117,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 15.123175653999965,
+        "hub_peak_rss_bytes": 77148160,
+        "solver_children_peak_rss_bytes": 890990592,
+        "execution_peak_rss_bytes": 956608512
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "600x100k",
+      "problem_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+      "rows": 600,
+      "pieces": 100000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 120,
+      "repetition": 1,
+      "wall_s": 15.7046,
+      "incumbent_events": [
+        {
+          "at_s": 0.5296,
+          "key": [
+            37427,
+            248663400
+          ],
+          "relaxation_gap": 0.066423
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0017,
+        "presolve_s": 0.0018,
+        "first_feasible_s": 0.1701,
+        "best_incumbent_s": 15.0562,
+        "heuristics_s": 0.1766,
+        "selection_s": 0.0,
+        "solver_wait_s": 14.8757,
+        "solver_cleanup_s": 0.0001,
+        "certification_s": 0.1006,
+        "total_s": 15.1952,
+        "final_verification_s": 0.0198
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 37051,
+        "lower": 34941,
+        "normalization": "minimization_key",
+        "gap": 0.056949
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.408,
+          "cpu_s": 0.643,
+          "peak_rss_mb": 169.2
+        },
+        {
+          "solver": "exact",
+          "outcome": "crashed",
+          "duration_s": 2.783,
+          "legacy_exit_code": 1
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37051,
+            211063400
+          ],
+          "duration_s": 13.822,
+          "cpu_s": 13.965,
+          "peak_rss_mb": 119.4
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.00026310900000225956,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 15.703637349000019,
+        "hub_peak_rss_bytes": 76918784,
+        "solver_children_peak_rss_bytes": 880279552,
+        "execution_peak_rss_bytes": 945926144
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "600x100k",
+      "problem_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+      "rows": 600,
+      "pieces": 100000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 30,
+      "repetition": 1,
+      "wall_s": 1.1758,
+      "incumbent_events": [
+        {
+          "at_s": 0.5275,
+          "key": [
+            37427,
+            248663400
+          ],
+          "relaxation_gap": 0.066423
+        }
+      ],
+      "timings": null,
+      "status": null,
+      "verified": null,
+      "best_solver": null,
+      "bounds": null,
+      "proof_levels": null,
+      "attempts": [],
+      "cleanup": {
+        "cleanup_s": 0.020717923999995946,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 1.1965006070000754,
+        "hub_peak_rss_bytes": 66060288,
+        "solver_children_peak_rss_bytes": 226779136,
+        "execution_peak_rss_bytes": 292274176
+      },
+      "cancellation_cleanup_s": 0.0212,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "baseline",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    }
+  ],
+  "hub_after": [
+    {
+      "case": "small",
+      "problem_hash": "e12e5eeb02bcd79f23052d8b8ef04eb153c85d0c2c6b821a274cd570f4dde381",
+      "rows": 2,
+      "pieces": 6,
+      "objectives": [
+        "stock_count"
+      ],
+      "budget_s": 5,
+      "repetition": 1,
+      "wall_s": 0.9072,
+      "incumbent_events": [
+        {
+          "at_s": 0.4053,
+          "key": [
+            3
+          ],
+          "relaxation_gap": 0.0
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0002,
+        "presolve_s": 0.0003,
+        "first_feasible_s": 0.0003,
+        "best_incumbent_s": 0.0003,
+        "heuristics_s": 0.0006,
+        "selection_s": 0.0,
+        "prefix_proven_by_s": {
+          "0": 0.4454
+        },
+        "solver_wait_s": 0.4446,
+        "solver_cleanup_s": 0.0083,
+        "certification_s": 0.0106,
+        "total_s": 0.4651,
+        "final_verification_s": 0.0002
+      },
+      "status": "GLOBAL_OPTIMAL",
+      "verified": true,
+      "best_solver": "constructive",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 3,
+        "lower": 3,
+        "normalization": "minimization_key",
+        "gap": 0.0
+      },
+      "proof_levels": 1,
+      "attempts": [
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "optimal",
+          "verified": true,
+          "objective": [
+            3
+          ],
+          "duration_s": 0.444,
+          "cpu_s": 0.254316,
+          "peak_rss_mb": 57.2,
+          "process_diagnostics": {
+            "pid": 12,
+            "solver": "exact",
+            "canonical_hash": "e12e5eeb02bcd79f23052d8b8ef04eb153c85d0c2c6b821a274cd570f4dde381",
+            "part_types": 2,
+            "stock_types": 1,
+            "total_demand": 6,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 57229,
+            "cpu_s": 0.254316,
+            "peak_virtual_bytes": 75165696,
+            "peak_rss_bytes": 60030976,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 0.443526,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.000396,
+            "search": {
+              "nodes": 0,
+              "max_search_depth": 0,
+              "search_depth_limit": 21845,
+              "patterns_generated": 0,
+              "pattern_generation_s": 0.0,
+              "memo_entries": 0,
+              "memo_limit": 99864,
+              "bound_cache_hits": 0,
+              "bound_cache_misses": 0
+            },
+            "verified_fallback_completed": true
+          }
+        },
+        {
+          "solver": "ortools",
+          "version": null,
+          "outcome": "stopped",
+          "duration_s": 0.447,
+          "cpu_s": 0.26,
+          "peak_rss_mb": 61.8,
+          "process_diagnostics": {
+            "pid": 13,
+            "solver": "ortools",
+            "canonical_hash": "e12e5eeb02bcd79f23052d8b8ef04eb153c85d0c2c6b821a274cd570f4dde381",
+            "part_types": 2,
+            "stock_types": 1,
+            "total_demand": 6,
+            "version": null,
+            "requested_rlimit_as_bytes": 1610612736,
+            "reason": "proof_race",
+            "exit_code": -15,
+            "signal": "SIGTERM",
+            "verified_incumbent_retained": true,
+            "start_ticks": 57229,
+            "cpu_s": 0.26,
+            "peak_virtual_bytes": 152674304,
+            "peak_rss_bytes": 64749568,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1610612736,
+              1610612736
+            ],
+            "observed_wall_s": 0.446522,
+            "child_reaped": true,
+            "job_memory_events_delta": null
+          }
+        },
+        {
+          "solver": "highs",
+          "version": null,
+          "outcome": "stopped",
+          "duration_s": 0.446,
+          "cpu_s": 0.27,
+          "peak_rss_mb": 64.2,
+          "process_diagnostics": {
+            "pid": 14,
+            "solver": "highs",
+            "canonical_hash": "e12e5eeb02bcd79f23052d8b8ef04eb153c85d0c2c6b821a274cd570f4dde381",
+            "part_types": 2,
+            "stock_types": 1,
+            "total_demand": 6,
+            "version": null,
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "proof_race",
+            "exit_code": -15,
+            "signal": "SIGTERM",
+            "verified_incumbent_retained": true,
+            "start_ticks": 57229,
+            "cpu_s": 0.27,
+            "peak_virtual_bytes": 160378880,
+            "peak_rss_bytes": 67313664,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.44626,
+            "child_reaped": true,
+            "job_memory_events_delta": null
+          }
+        },
+        {
+          "solver": "cg",
+          "version": null,
+          "outcome": "stopped",
+          "duration_s": 0.445,
+          "cpu_s": 0.24,
+          "peak_rss_mb": 57.4,
+          "process_diagnostics": {
+            "pid": 15,
+            "solver": "cg",
+            "canonical_hash": "e12e5eeb02bcd79f23052d8b8ef04eb153c85d0c2c6b821a274cd570f4dde381",
+            "part_types": 2,
+            "stock_types": 1,
+            "total_demand": 6,
+            "version": null,
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "proof_race",
+            "exit_code": -15,
+            "signal": "SIGTERM",
+            "verified_incumbent_retained": true,
+            "start_ticks": 57229,
+            "cpu_s": 0.24,
+            "peak_virtual_bytes": 75153408,
+            "peak_rss_bytes": 60174336,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.444547,
+            "child_reaped": true,
+            "job_memory_events_delta": null
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0002561860000014349,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 12,
+          "solver": "exact",
+          "canonical_hash": "e12e5eeb02bcd79f23052d8b8ef04eb153c85d0c2c6b821a274cd570f4dde381",
+          "part_types": 2,
+          "stock_types": 1,
+          "total_demand": 6,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "solver_returned",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 57229,
+          "cpu_s": 0.254316,
+          "peak_virtual_bytes": 75165696,
+          "peak_rss_bytes": 60030976,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 0.443526,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 0.000396,
+          "search": {
+            "nodes": 0,
+            "max_search_depth": 0,
+            "search_depth_limit": 21845,
+            "patterns_generated": 0,
+            "pattern_generation_s": 0.0,
+            "memo_entries": 0,
+            "memo_limit": 99864,
+            "bound_cache_hits": 0,
+            "bound_cache_misses": 0
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 0.907400196000026,
+        "hub_peak_rss_bytes": 60411904,
+        "solver_children_peak_rss_bytes": 249335808,
+        "execution_peak_rss_bytes": 309223424
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "medium",
+      "problem_hash": "49bce7b312ae19a2b59cf2145a8d0f4a6623bac59839acd613b604402f729ead",
+      "rows": 24,
+      "pieces": 360,
+      "objectives": [
+        "stock_count"
+      ],
+      "budget_s": 5,
+      "repetition": 1,
+      "wall_s": 6.2905,
+      "incumbent_events": [
+        {
+          "at_s": 0.4051,
+          "key": [
+            90
+          ],
+          "relaxation_gap": 0.044444
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0002,
+        "presolve_s": 0.0003,
+        "first_feasible_s": 0.0014,
+        "best_incumbent_s": 0.0014,
+        "heuristics_s": 0.0309,
+        "selection_s": 0.0,
+        "solver_wait_s": 5.8297,
+        "solver_cleanup_s": 0.0,
+        "certification_s": 0.0147,
+        "total_s": 5.8769,
+        "final_verification_s": 0.0007
+      },
+      "status": "GLOBAL_OPTIMAL",
+      "verified": true,
+      "best_solver": "constructive",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 90,
+        "lower": 90,
+        "normalization": "minimization_key",
+        "gap": 0.0
+      },
+      "proof_levels": 1,
+      "attempts": [
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            90
+          ],
+          "duration_s": 0.491,
+          "cpu_s": 0.276397,
+          "peak_rss_mb": 74.6,
+          "process_diagnostics": {
+            "pid": 22,
+            "solver": "cg",
+            "canonical_hash": "49bce7b312ae19a2b59cf2145a8d0f4a6623bac59839acd613b604402f729ead",
+            "part_types": 24,
+            "stock_types": 1,
+            "total_demand": 360,
+            "version": "highs-cg/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 57323,
+            "cpu_s": 0.276397,
+            "peak_virtual_bytes": 166219776,
+            "peak_rss_bytes": 78270464,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.489422,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.080193,
+            "search": {}
+          }
+        },
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.518,
+          "cpu_s": 0.299612,
+          "peak_rss_mb": 76.7,
+          "process_diagnostics": {
+            "pid": 21,
+            "solver": "highs",
+            "canonical_hash": "49bce7b312ae19a2b59cf2145a8d0f4a6623bac59839acd613b604402f729ead",
+            "part_types": 24,
+            "stock_types": 1,
+            "total_demand": 360,
+            "version": "highs/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 57323,
+            "cpu_s": 0.299612,
+            "peak_virtual_bytes": 170622976,
+            "peak_rss_bytes": 80396288,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.517925,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.092034,
+            "search": {}
+          }
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            90
+          ],
+          "duration_s": 5.397,
+          "cpu_s": 5.199994,
+          "peak_rss_mb": 72.1,
+          "process_diagnostics": {
+            "pid": 19,
+            "solver": "exact",
+            "canonical_hash": "49bce7b312ae19a2b59cf2145a8d0f4a6623bac59839acd613b604402f729ead",
+            "part_types": 24,
+            "stock_types": 1,
+            "total_demand": 360,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "search_time_limit",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 57323,
+            "cpu_s": 5.199994,
+            "peak_virtual_bytes": 90349568,
+            "peak_rss_bytes": 75595776,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 5.395271,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 4.974825,
+            "search": {
+              "nodes": 1133676,
+              "max_search_depth": 85,
+              "search_depth_limit": 18724,
+              "patterns_generated": 1133675,
+              "pattern_generation_s": 1.0574,
+              "memo_entries": 27594,
+              "memo_limit": 27594,
+              "bound_cache_hits": 1011678,
+              "bound_cache_misses": 121998
+            },
+            "verified_fallback_completed": true
+          }
+        },
+        {
+          "solver": "ortools",
+          "version": "ortools-cpsat/9.15.6755",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            90
+          ],
+          "duration_s": 5.827,
+          "cpu_s": 5.436927,
+          "peak_rss_mb": 152.0,
+          "process_diagnostics": {
+            "pid": 20,
+            "solver": "ortools",
+            "canonical_hash": "49bce7b312ae19a2b59cf2145a8d0f4a6623bac59839acd613b604402f729ead",
+            "part_types": 24,
+            "stock_types": 1,
+            "total_demand": 360,
+            "version": "ortools-cpsat/9.15.6755",
+            "requested_rlimit_as_bytes": 1610612736,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 57323,
+            "cpu_s": 5.436927,
+            "peak_virtual_bytes": 296529920,
+            "peak_rss_bytes": 159375360,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1610612736,
+              1610612736
+            ],
+            "observed_wall_s": 5.824841,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 5.389793,
+            "search": {}
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.00025188699999034725,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 19,
+          "solver": "exact",
+          "canonical_hash": "49bce7b312ae19a2b59cf2145a8d0f4a6623bac59839acd613b604402f729ead",
+          "part_types": 24,
+          "stock_types": 1,
+          "total_demand": 360,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_time_limit",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 57323,
+          "cpu_s": 5.199994,
+          "peak_virtual_bytes": 90349568,
+          "peak_rss_bytes": 75595776,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 5.395271,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 4.974825,
+          "search": {
+            "nodes": 1133676,
+            "max_search_depth": 85,
+            "search_depth_limit": 18724,
+            "patterns_generated": 1133675,
+            "pattern_generation_s": 1.0574,
+            "memo_entries": 27594,
+            "memo_limit": 27594,
+            "bound_cache_hits": 1011678,
+            "bound_cache_misses": 121998
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 6.290929171000016,
+        "hub_peak_rss_bytes": 59633664,
+        "solver_children_peak_rss_bytes": 306720768,
+        "execution_peak_rss_bytes": 365830144
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "300x50k",
+      "problem_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+      "rows": 300,
+      "pieces": 50000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 1,
+      "wall_s": 6.1836,
+      "incumbent_events": [
+        {
+          "at_s": 0.365,
+          "key": [
+            18706,
+            124100100
+          ],
+          "relaxation_gap": 0.066342
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.001,
+        "presolve_s": 0.0011,
+        "first_feasible_s": 0.043,
+        "best_incumbent_s": 4.6179,
+        "heuristics_s": 0.044,
+        "selection_s": 0.0,
+        "solver_wait_s": 5.3863,
+        "solver_cleanup_s": 0.0,
+        "certification_s": 0.2165,
+        "total_s": 5.6597,
+        "final_verification_s": 0.0067
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 18590,
+        "lower": 17465,
+        "normalization": "minimization_key",
+        "gap": 0.060516
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.776,
+          "cpu_s": 0.559646,
+          "peak_rss_mb": 120.5,
+          "process_diagnostics": {
+            "pid": 27,
+            "solver": "highs",
+            "canonical_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+            "part_types": 300,
+            "stock_types": 1,
+            "total_demand": 50000,
+            "version": "highs/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 57980,
+            "cpu_s": 0.559646,
+            "peak_virtual_bytes": 216453120,
+            "peak_rss_bytes": 126341120,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.776327,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.348749,
+            "search": {}
+          }
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            18590,
+            112500100
+          ],
+          "duration_s": 3.923,
+          "cpu_s": 3.681556,
+          "peak_rss_mb": 82.1,
+          "process_diagnostics": {
+            "pid": 28,
+            "solver": "cg",
+            "canonical_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+            "part_types": 300,
+            "stock_types": 1,
+            "total_demand": 50000,
+            "version": "highs-cg/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 58013,
+            "cpu_s": 3.681556,
+            "peak_virtual_bytes": 172744704,
+            "peak_rss_bytes": 86093824,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 3.897386,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 3.444211,
+            "search": {}
+          }
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            18706,
+            124100100
+          ],
+          "duration_s": 5.386,
+          "cpu_s": 5.178669,
+          "peak_rss_mb": 92.0,
+          "process_diagnostics": {
+            "pid": 26,
+            "solver": "exact",
+            "canonical_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+            "part_types": 300,
+            "stock_types": 1,
+            "total_demand": 50000,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "search_time_limit",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 57949,
+            "cpu_s": 5.178669,
+            "peak_virtual_bytes": 111579136,
+            "peak_rss_bytes": 96468992,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 5.357187,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 4.964441,
+            "search": {
+              "nodes": 183853,
+              "max_search_depth": 18706,
+              "search_depth_limit": 18724,
+              "patterns_generated": 183853,
+              "pattern_generation_s": 3.0311,
+              "memo_entries": 2737,
+              "memo_limit": 2737,
+              "bound_cache_hits": 164057,
+              "bound_cache_misses": 19027
+            },
+            "verified_fallback_completed": true
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0003201990000434307,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 26,
+          "solver": "exact",
+          "canonical_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+          "part_types": 300,
+          "stock_types": 1,
+          "total_demand": 50000,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_time_limit",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 57949,
+          "cpu_s": 5.178669,
+          "peak_virtual_bytes": 111579136,
+          "peak_rss_bytes": 96468992,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 5.357187,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 4.964441,
+          "search": {
+            "nodes": 183853,
+            "max_search_depth": 18706,
+            "search_depth_limit": 18724,
+            "patterns_generated": 183853,
+            "pattern_generation_s": 3.0311,
+            "memo_entries": 2737,
+            "memo_limit": 2737,
+            "bound_cache_hits": 164057,
+            "bound_cache_misses": 19027
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 6.184129341000016,
+        "hub_peak_rss_bytes": 66818048,
+        "solver_children_peak_rss_bytes": 292126720,
+        "execution_peak_rss_bytes": 352796672
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "300x100k",
+      "problem_hash": "d1af90be5cf44dd8d2910623d3f3aa7c483b7ad7818ee721f1960a5b50d3df39",
+      "rows": 300,
+      "pieces": 100000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 1,
+      "wall_s": 5.3371,
+      "incumbent_events": [
+        {
+          "at_s": 0.4056,
+          "key": [
+            37427,
+            248700100
+          ],
+          "relaxation_gap": 0.066449
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0009,
+        "presolve_s": 0.001,
+        "first_feasible_s": 0.0494,
+        "best_incumbent_s": 4.5813,
+        "heuristics_s": 0.0508,
+        "selection_s": 0.0,
+        "solver_wait_s": 4.5298,
+        "solver_cleanup_s": 0.0,
+        "certification_s": 0.2227,
+        "total_s": 4.8178,
+        "final_verification_s": 0.0077
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 37181,
+        "lower": 34940,
+        "normalization": "minimization_key",
+        "gap": 0.060273
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.715,
+          "cpu_s": 0.53375,
+          "peak_rss_mb": 121.7,
+          "process_diagnostics": {
+            "pid": 33,
+            "solver": "highs",
+            "canonical_hash": "d1af90be5cf44dd8d2910623d3f3aa7c483b7ad7818ee721f1960a5b50d3df39",
+            "part_types": 300,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "highs/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 58602,
+            "cpu_s": 0.53375,
+            "peak_virtual_bytes": 216596480,
+            "peak_rss_bytes": 127598592,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.714443,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.316657,
+            "search": {}
+          }
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37427,
+            248700100
+          ],
+          "duration_s": 2.203,
+          "cpu_s": 1.992952,
+          "peak_rss_mb": 91.2,
+          "process_diagnostics": {
+            "pid": 32,
+            "solver": "exact",
+            "canonical_hash": "d1af90be5cf44dd8d2910623d3f3aa7c483b7ad7818ee721f1960a5b50d3df39",
+            "part_types": 300,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "search_state_budget",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 58568,
+            "cpu_s": 1.992952,
+            "peak_virtual_bytes": 110964736,
+            "peak_rss_bytes": 95682560,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 2.171073,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 1.76131,
+            "search": {
+              "nodes": 18725,
+              "max_search_depth": 18724,
+              "search_depth_limit": 18724,
+              "patterns_generated": 18724,
+              "pattern_generation_s": 0.5466,
+              "memo_entries": 2737,
+              "memo_limit": 2737,
+              "bound_cache_hits": 0,
+              "bound_cache_misses": 18725
+            },
+            "verified_fallback_completed": true
+          }
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37181,
+            224100100
+          ],
+          "duration_s": 3.86,
+          "cpu_s": 3.632368,
+          "peak_rss_mb": 87.0,
+          "process_diagnostics": {
+            "pid": 34,
+            "solver": "cg",
+            "canonical_hash": "d1af90be5cf44dd8d2910623d3f3aa7c483b7ad7818ee721f1960a5b50d3df39",
+            "part_types": 300,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "highs-cg/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 58635,
+            "cpu_s": 3.632368,
+            "peak_virtual_bytes": 181202944,
+            "peak_rss_bytes": 91254784,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 3.833444,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 3.416379,
+            "search": {}
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.00025311000001693174,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 32,
+          "solver": "exact",
+          "canonical_hash": "d1af90be5cf44dd8d2910623d3f3aa7c483b7ad7818ee721f1960a5b50d3df39",
+          "part_types": 300,
+          "stock_types": 1,
+          "total_demand": 100000,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_state_budget",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 58568,
+          "cpu_s": 1.992952,
+          "peak_virtual_bytes": 110964736,
+          "peak_rss_bytes": 95682560,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 2.171073,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 1.76131,
+          "search": {
+            "nodes": 18725,
+            "max_search_depth": 18724,
+            "search_depth_limit": 18724,
+            "patterns_generated": 18724,
+            "pattern_generation_s": 0.5466,
+            "memo_entries": 2737,
+            "memo_limit": 2737,
+            "bound_cache_hits": 0,
+            "bound_cache_misses": 18725
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.337551458999997,
+        "hub_peak_rss_bytes": 68132864,
+        "solver_children_peak_rss_bytes": 279195648,
+        "execution_peak_rss_bytes": 339595264
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "600x50k",
+      "problem_hash": "7e6b773d599cc2a4c789c0762a944b136166f87e289f87a70d3dabc28cf023bc",
+      "rows": 600,
+      "pieces": 50000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 1,
+      "wall_s": 6.1754,
+      "incumbent_events": [
+        {
+          "at_s": 0.4872,
+          "key": [
+            18706,
+            124091800
+          ],
+          "relaxation_gap": 0.066289
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0017,
+        "presolve_s": 0.0018,
+        "first_feasible_s": 0.1693,
+        "best_incumbent_s": 4.6881,
+        "heuristics_s": 0.1762,
+        "selection_s": 0.0,
+        "solver_wait_s": 5.4014,
+        "solver_cleanup_s": 0.0,
+        "certification_s": 0.095,
+        "total_s": 5.7065,
+        "final_verification_s": 0.0175
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 18675,
+        "lower": 17466,
+        "normalization": "minimization_key",
+        "gap": 0.064739
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.802,
+          "cpu_s": 0.613882,
+          "peak_rss_mb": 170.2,
+          "process_diagnostics": {
+            "pid": 39,
+            "solver": "highs",
+            "canonical_hash": "7e6b773d599cc2a4c789c0762a944b136166f87e289f87a70d3dabc28cf023bc",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 50000,
+            "version": "highs/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 59147,
+            "cpu_s": 0.613882,
+            "peak_virtual_bytes": 267669504,
+            "peak_rss_bytes": 178499584,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.802027,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.410174,
+            "search": {}
+          }
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            18675,
+            120991800
+          ],
+          "duration_s": 3.868,
+          "cpu_s": 3.543252,
+          "peak_rss_mb": 88.5,
+          "process_diagnostics": {
+            "pid": 40,
+            "solver": "cg",
+            "canonical_hash": "7e6b773d599cc2a4c789c0762a944b136166f87e289f87a70d3dabc28cf023bc",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 50000,
+            "version": "highs-cg/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 59179,
+            "cpu_s": 3.543252,
+            "peak_virtual_bytes": 180416512,
+            "peak_rss_bytes": 92798976,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 3.779642,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 3.327373,
+            "search": {}
+          }
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            18706,
+            124091800
+          ],
+          "duration_s": 5.401,
+          "cpu_s": 5.054195,
+          "peak_rss_mb": 97.7,
+          "process_diagnostics": {
+            "pid": 38,
+            "solver": "exact",
+            "canonical_hash": "7e6b773d599cc2a4c789c0762a944b136166f87e289f87a70d3dabc28cf023bc",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 50000,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "search_time_limit",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 59115,
+            "cpu_s": 5.054195,
+            "peak_virtual_bytes": 117604352,
+            "peak_rss_bytes": 102469632,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 5.294693,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 4.832913,
+            "search": {
+              "nodes": 52606,
+              "max_search_depth": 18706,
+              "search_depth_limit": 18724,
+              "patterns_generated": 52606,
+              "pattern_generation_s": 2.437,
+              "memo_entries": 1383,
+              "memo_limit": 1383,
+              "bound_cache_hits": 33120,
+              "bound_cache_misses": 18949
+            },
+            "verified_fallback_completed": true
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.00037044699990929075,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 38,
+          "solver": "exact",
+          "canonical_hash": "7e6b773d599cc2a4c789c0762a944b136166f87e289f87a70d3dabc28cf023bc",
+          "part_types": 600,
+          "stock_types": 1,
+          "total_demand": 50000,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_time_limit",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 59115,
+          "cpu_s": 5.054195,
+          "peak_virtual_bytes": 117604352,
+          "peak_rss_bytes": 102469632,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 5.294693,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 4.832913,
+          "search": {
+            "nodes": 52606,
+            "max_search_depth": 18706,
+            "search_depth_limit": 18724,
+            "patterns_generated": 52606,
+            "pattern_generation_s": 2.437,
+            "memo_entries": 1383,
+            "memo_limit": 1383,
+            "bound_cache_hits": 33120,
+            "bound_cache_misses": 18949
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 6.176098729000046,
+        "hub_peak_rss_bytes": 79671296,
+        "solver_children_peak_rss_bytes": 358993920,
+        "execution_peak_rss_bytes": 423985152
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "600x100k",
+      "problem_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+      "rows": 600,
+      "pieces": 100000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 1,
+      "wall_s": 5.3221,
+      "incumbent_events": [
+        {
+          "at_s": 0.528,
+          "key": [
+            37427,
+            248663400
+          ],
+          "relaxation_gap": 0.066423
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0019,
+        "presolve_s": 0.002,
+        "first_feasible_s": 0.1779,
+        "best_incumbent_s": 4.7104,
+        "heuristics_s": 0.1846,
+        "selection_s": 0.0,
+        "solver_wait_s": 4.5247,
+        "solver_cleanup_s": 0.0,
+        "certification_s": 0.0937,
+        "total_s": 4.8416,
+        "final_verification_s": 0.0201
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 37353,
+        "lower": 34941,
+        "normalization": "minimization_key",
+        "gap": 0.064573
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.802,
+          "cpu_s": 0.61447,
+          "peak_rss_mb": 169.9,
+          "process_diagnostics": {
+            "pid": 45,
+            "solver": "highs",
+            "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "highs/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 59766,
+            "cpu_s": 0.61447,
+            "peak_virtual_bytes": 267743232,
+            "peak_rss_bytes": 178200576,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.801547,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.393931,
+            "search": {}
+          }
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37427,
+            248663400
+          ],
+          "duration_s": 4.023,
+          "cpu_s": 3.665803,
+          "peak_rss_mb": 96.5,
+          "process_diagnostics": {
+            "pid": 44,
+            "solver": "exact",
+            "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "search_state_budget",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 59734,
+            "cpu_s": 3.665803,
+            "peak_virtual_bytes": 116523008,
+            "peak_rss_bytes": 101187584,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 3.913298,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 3.44704,
+            "search": {
+              "nodes": 18725,
+              "max_search_depth": 18724,
+              "search_depth_limit": 18724,
+              "patterns_generated": 18724,
+              "pattern_generation_s": 1.1163,
+              "memo_entries": 1383,
+              "memo_limit": 1383,
+              "bound_cache_hits": 0,
+              "bound_cache_misses": 18725
+            },
+            "verified_fallback_completed": true
+          }
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37353,
+            241263400
+          ],
+          "duration_s": 3.863,
+          "cpu_s": 3.523598,
+          "peak_rss_mb": 93.2,
+          "process_diagnostics": {
+            "pid": 46,
+            "solver": "cg",
+            "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "highs-cg/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 59799,
+            "cpu_s": 3.523598,
+            "peak_virtual_bytes": 185765888,
+            "peak_rss_bytes": 97763328,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 3.765194,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 3.300863,
+            "search": {}
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.00025220700001682417,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 44,
+          "solver": "exact",
+          "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+          "part_types": 600,
+          "stock_types": 1,
+          "total_demand": 100000,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_state_budget",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 59734,
+          "cpu_s": 3.665803,
+          "peak_virtual_bytes": 116523008,
+          "peak_rss_bytes": 101187584,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 3.913298,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 3.44704,
+          "search": {
+            "nodes": 18725,
+            "max_search_depth": 18724,
+            "search_depth_limit": 18724,
+            "patterns_generated": 18724,
+            "pattern_generation_s": 1.1163,
+            "memo_entries": 1383,
+            "memo_limit": 1383,
+            "bound_cache_hits": 0,
+            "bound_cache_misses": 18725
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.322482730000047,
+        "hub_peak_rss_bytes": 82161664,
+        "solver_children_peak_rss_bytes": 343859200,
+        "execution_peak_rss_bytes": 408428544
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "adversarial",
+      "problem_hash": "8d5479540d76699c3bf7f90ee125810203a7802e1965b9a5108ab1ceb92ff09c",
+      "rows": 48,
+      "pieces": 576,
+      "objectives": [
+        "stock_count",
+        "distinct_patterns",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 1,
+      "wall_s": 5.7019,
+      "incumbent_events": [
+        {
+          "at_s": 0.3237,
+          "key": [
+            171,
+            52,
+            82925
+          ],
+          "relaxation_gap": 0.140351
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0003,
+        "presolve_s": 0.0003,
+        "first_feasible_s": 0.0023,
+        "best_incumbent_s": 5.3326,
+        "heuristics_s": 0.0696,
+        "selection_s": 0.0,
+        "solver_wait_s": 5.2629,
+        "solver_cleanup_s": 0.0,
+        "certification_s": 0.0056,
+        "total_s": 5.3397,
+        "final_verification_s": 0.0007
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "exact",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 171,
+        "lower": 147,
+        "normalization": "minimization_key",
+        "gap": 0.140351
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.431,
+          "cpu_s": 0.267948,
+          "peak_rss_mb": 81.2,
+          "process_diagnostics": {
+            "pid": 51,
+            "solver": "highs",
+            "canonical_hash": "8d5479540d76699c3bf7f90ee125810203a7802e1965b9a5108ab1ceb92ff09c",
+            "part_types": 48,
+            "stock_types": 2,
+            "total_demand": 576,
+            "version": "highs/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 60253,
+            "cpu_s": 0.267948,
+            "peak_virtual_bytes": 174817280,
+            "peak_rss_bytes": 85196800,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.431217,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.068328,
+            "search": {}
+          }
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            171,
+            42,
+            92900
+          ],
+          "duration_s": 5.262,
+          "cpu_s": 5.136884,
+          "peak_rss_mb": 63.5,
+          "process_diagnostics": {
+            "pid": 50,
+            "solver": "exact",
+            "canonical_hash": "8d5479540d76699c3bf7f90ee125810203a7802e1965b9a5108ab1ceb92ff09c",
+            "part_types": 48,
+            "stock_types": 2,
+            "total_demand": 576,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "search_time_limit",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 60253,
+            "cpu_s": 5.136884,
+            "peak_virtual_bytes": 81027072,
+            "peak_rss_bytes": 66539520,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 5.260661,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 4.932142,
+            "search": {
+              "nodes": 1269884,
+              "max_search_depth": 171,
+              "search_depth_limit": 18724,
+              "patterns_generated": 1269883,
+              "pattern_generation_s": 1.2566,
+              "memo_entries": 0,
+              "memo_limit": 15141,
+              "bound_cache_hits": 1257003,
+              "bound_cache_misses": 11027
+            },
+            "verified_fallback_completed": false
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0003140869999924689,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 50,
+          "solver": "exact",
+          "canonical_hash": "8d5479540d76699c3bf7f90ee125810203a7802e1965b9a5108ab1ceb92ff09c",
+          "part_types": 48,
+          "stock_types": 2,
+          "total_demand": 576,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_time_limit",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 60253,
+          "cpu_s": 5.136884,
+          "peak_virtual_bytes": 81027072,
+          "peak_rss_bytes": 66539520,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 5.260661,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 4.932142,
+          "search": {
+            "nodes": 1269884,
+            "max_search_depth": 171,
+            "search_depth_limit": 18724,
+            "patterns_generated": 1269883,
+            "pattern_generation_s": 1.2566,
+            "memo_entries": 0,
+            "memo_limit": 15141,
+            "bound_cache_hits": 1257003,
+            "bound_cache_misses": 11027
+          },
+          "verified_fallback_completed": false,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.70228712200003,
+        "hub_peak_rss_bytes": 59944960,
+        "solver_children_peak_rss_bytes": 156717056,
+        "execution_peak_rss_bytes": 215875584
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "small",
+      "problem_hash": "e12e5eeb02bcd79f23052d8b8ef04eb153c85d0c2c6b821a274cd570f4dde381",
+      "rows": 2,
+      "pieces": 6,
+      "objectives": [
+        "stock_count"
+      ],
+      "budget_s": 5,
+      "repetition": 2,
+      "wall_s": 0.7365,
+      "incumbent_events": [
+        {
+          "at_s": 0.3238,
+          "key": [
+            3
+          ],
+          "relaxation_gap": 0.0
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0002,
+        "presolve_s": 0.0002,
+        "first_feasible_s": 0.0003,
+        "best_incumbent_s": 0.0003,
+        "heuristics_s": 0.0006,
+        "selection_s": 0.0,
+        "prefix_proven_by_s": {
+          "0": 0.3689
+        },
+        "solver_wait_s": 0.3683,
+        "solver_cleanup_s": 0.0075,
+        "certification_s": 0.0055,
+        "total_s": 0.3828,
+        "final_verification_s": 0.0002
+      },
+      "status": "GLOBAL_OPTIMAL",
+      "verified": true,
+      "best_solver": "constructive",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 3,
+        "lower": 3,
+        "normalization": "minimization_key",
+        "gap": 0.0
+      },
+      "proof_levels": 1,
+      "attempts": [
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "optimal",
+          "verified": true,
+          "objective": [
+            3
+          ],
+          "duration_s": 0.368,
+          "cpu_s": 0.214746,
+          "peak_rss_mb": 57.4,
+          "process_diagnostics": {
+            "pid": 55,
+            "solver": "exact",
+            "canonical_hash": "e12e5eeb02bcd79f23052d8b8ef04eb153c85d0c2c6b821a274cd570f4dde381",
+            "part_types": 2,
+            "stock_types": 1,
+            "total_demand": 6,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 60817,
+            "cpu_s": 0.214746,
+            "peak_virtual_bytes": 75145216,
+            "peak_rss_bytes": 60215296,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 0.367147,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.000281,
+            "search": {
+              "nodes": 0,
+              "max_search_depth": 0,
+              "search_depth_limit": 21845,
+              "patterns_generated": 0,
+              "pattern_generation_s": 0.0,
+              "memo_entries": 0,
+              "memo_limit": 99864,
+              "bound_cache_hits": 0,
+              "bound_cache_misses": 0
+            },
+            "verified_fallback_completed": true
+          }
+        },
+        {
+          "solver": "ortools",
+          "version": null,
+          "outcome": "stopped",
+          "duration_s": 0.373,
+          "cpu_s": 0.25,
+          "peak_rss_mb": 78.2,
+          "process_diagnostics": {
+            "pid": 56,
+            "solver": "ortools",
+            "canonical_hash": "e12e5eeb02bcd79f23052d8b8ef04eb153c85d0c2c6b821a274cd570f4dde381",
+            "part_types": 2,
+            "stock_types": 1,
+            "total_demand": 6,
+            "version": null,
+            "requested_rlimit_as_bytes": 1610612736,
+            "reason": "proof_race",
+            "exit_code": -15,
+            "signal": "SIGTERM",
+            "verified_incumbent_retained": true,
+            "start_ticks": 60817,
+            "cpu_s": 0.25,
+            "peak_virtual_bytes": 175538176,
+            "peak_rss_bytes": 82022400,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1610612736,
+              1610612736
+            ],
+            "observed_wall_s": 0.37271,
+            "child_reaped": true,
+            "job_memory_events_delta": null
+          }
+        },
+        {
+          "solver": "highs",
+          "version": null,
+          "outcome": "stopped",
+          "duration_s": 0.372,
+          "cpu_s": 0.26,
+          "peak_rss_mb": 73.4,
+          "process_diagnostics": {
+            "pid": 57,
+            "solver": "highs",
+            "canonical_hash": "e12e5eeb02bcd79f23052d8b8ef04eb153c85d0c2c6b821a274cd570f4dde381",
+            "part_types": 2,
+            "stock_types": 1,
+            "total_demand": 6,
+            "version": null,
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "proof_race",
+            "exit_code": -15,
+            "signal": "SIGTERM",
+            "verified_incumbent_retained": true,
+            "start_ticks": 60817,
+            "cpu_s": 0.26,
+            "peak_virtual_bytes": 164749312,
+            "peak_rss_bytes": 76955648,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.372367,
+            "child_reaped": true,
+            "job_memory_events_delta": null
+          }
+        },
+        {
+          "solver": "cg",
+          "version": null,
+          "outcome": "stopped",
+          "duration_s": 0.371,
+          "cpu_s": 0.26,
+          "peak_rss_mb": 73.9,
+          "process_diagnostics": {
+            "pid": 58,
+            "solver": "cg",
+            "canonical_hash": "e12e5eeb02bcd79f23052d8b8ef04eb153c85d0c2c6b821a274cd570f4dde381",
+            "part_types": 2,
+            "stock_types": 1,
+            "total_demand": 6,
+            "version": null,
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "proof_race",
+            "exit_code": -15,
+            "signal": "SIGTERM",
+            "verified_incumbent_retained": true,
+            "start_ticks": 60817,
+            "cpu_s": 0.26,
+            "peak_virtual_bytes": 164765696,
+            "peak_rss_bytes": 77492224,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.371169,
+            "child_reaped": true,
+            "job_memory_events_delta": null
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0002574579999645721,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 55,
+          "solver": "exact",
+          "canonical_hash": "e12e5eeb02bcd79f23052d8b8ef04eb153c85d0c2c6b821a274cd570f4dde381",
+          "part_types": 2,
+          "stock_types": 1,
+          "total_demand": 6,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "solver_returned",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 60817,
+          "cpu_s": 0.214746,
+          "peak_virtual_bytes": 75145216,
+          "peak_rss_bytes": 60215296,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 0.367147,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 0.000281,
+          "search": {
+            "nodes": 0,
+            "max_search_depth": 0,
+            "search_depth_limit": 21845,
+            "patterns_generated": 0,
+            "pattern_generation_s": 0.0,
+            "memo_entries": 0,
+            "memo_limit": 99864,
+            "bound_cache_hits": 0,
+            "bound_cache_misses": 0
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 0.7368034349999562,
+        "hub_peak_rss_bytes": 59506688,
+        "solver_children_peak_rss_bytes": 248451072,
+        "execution_peak_rss_bytes": 307433472
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "medium",
+      "problem_hash": "49bce7b312ae19a2b59cf2145a8d0f4a6623bac59839acd613b604402f729ead",
+      "rows": 24,
+      "pieces": 360,
+      "objectives": [
+        "stock_count"
+      ],
+      "budget_s": 5,
+      "repetition": 2,
+      "wall_s": 5.9588,
+      "incumbent_events": [
+        {
+          "at_s": 0.324,
+          "key": [
+            90
+          ],
+          "relaxation_gap": 0.044444
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0002,
+        "presolve_s": 0.0003,
+        "first_feasible_s": 0.0013,
+        "best_incumbent_s": 0.0013,
+        "heuristics_s": 0.0297,
+        "selection_s": 0.0,
+        "solver_wait_s": 5.5531,
+        "solver_cleanup_s": 0.0,
+        "certification_s": 0.0159,
+        "total_s": 5.6005,
+        "final_verification_s": 0.0008
+      },
+      "status": "GLOBAL_OPTIMAL",
+      "verified": true,
+      "best_solver": "constructive",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 90,
+        "lower": 90,
+        "normalization": "minimization_key",
+        "gap": 0.0
+      },
+      "proof_levels": 1,
+      "attempts": [
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            90
+          ],
+          "duration_s": 0.422,
+          "cpu_s": 0.249371,
+          "peak_rss_mb": 74.9,
+          "process_diagnostics": {
+            "pid": 65,
+            "solver": "cg",
+            "canonical_hash": "49bce7b312ae19a2b59cf2145a8d0f4a6623bac59839acd613b604402f729ead",
+            "part_types": 24,
+            "stock_types": 1,
+            "total_demand": 360,
+            "version": "highs-cg/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 60895,
+            "cpu_s": 0.249371,
+            "peak_virtual_bytes": 166219776,
+            "peak_rss_bytes": 78553088,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.420717,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.047696,
+            "search": {}
+          }
+        },
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.449,
+          "cpu_s": 0.267153,
+          "peak_rss_mb": 77.8,
+          "process_diagnostics": {
+            "pid": 64,
+            "solver": "highs",
+            "canonical_hash": "49bce7b312ae19a2b59cf2145a8d0f4a6623bac59839acd613b604402f729ead",
+            "part_types": 24,
+            "stock_types": 1,
+            "total_demand": 360,
+            "version": "highs/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 60894,
+            "cpu_s": 0.267153,
+            "peak_virtual_bytes": 170622976,
+            "peak_rss_bytes": 81526784,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.44868,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.059651,
+            "search": {}
+          }
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            90
+          ],
+          "duration_s": 5.349,
+          "cpu_s": 5.192817,
+          "peak_rss_mb": 71.9,
+          "process_diagnostics": {
+            "pid": 62,
+            "solver": "exact",
+            "canonical_hash": "49bce7b312ae19a2b59cf2145a8d0f4a6623bac59839acd613b604402f729ead",
+            "part_types": 24,
+            "stock_types": 1,
+            "total_demand": 360,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "search_time_limit",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 60894,
+            "cpu_s": 5.192817,
+            "peak_virtual_bytes": 90349568,
+            "peak_rss_bytes": 75403264,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 5.347478,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 4.976791,
+            "search": {
+              "nodes": 1134026,
+              "max_search_depth": 85,
+              "search_depth_limit": 18724,
+              "patterns_generated": 1134025,
+              "pattern_generation_s": 1.0571,
+              "memo_entries": 27594,
+              "memo_limit": 27594,
+              "bound_cache_hits": 1012028,
+              "bound_cache_misses": 121998
+            },
+            "verified_fallback_completed": true
+          }
+        },
+        {
+          "solver": "ortools",
+          "version": "ortools-cpsat/9.15.6755",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            90
+          ],
+          "duration_s": 5.55,
+          "cpu_s": 5.36895,
+          "peak_rss_mb": 153.1,
+          "process_diagnostics": {
+            "pid": 63,
+            "solver": "ortools",
+            "canonical_hash": "49bce7b312ae19a2b59cf2145a8d0f4a6623bac59839acd613b604402f729ead",
+            "part_types": 24,
+            "stock_types": 1,
+            "total_demand": 360,
+            "version": "ortools-cpsat/9.15.6755",
+            "requested_rlimit_as_bytes": 1610612736,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 60894,
+            "cpu_s": 5.36895,
+            "peak_virtual_bytes": 296534016,
+            "peak_rss_bytes": 160497664,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1610612736,
+              1610612736
+            ],
+            "observed_wall_s": 5.548509,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 5.166438,
+            "search": {}
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0002559340000516386,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 62,
+          "solver": "exact",
+          "canonical_hash": "49bce7b312ae19a2b59cf2145a8d0f4a6623bac59839acd613b604402f729ead",
+          "part_types": 24,
+          "stock_types": 1,
+          "total_demand": 360,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_time_limit",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 60894,
+          "cpu_s": 5.192817,
+          "peak_virtual_bytes": 90349568,
+          "peak_rss_bytes": 75403264,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 5.347478,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 4.976791,
+          "search": {
+            "nodes": 1134026,
+            "max_search_depth": 85,
+            "search_depth_limit": 18724,
+            "patterns_generated": 1134025,
+            "pattern_generation_s": 1.0571,
+            "memo_entries": 27594,
+            "memo_limit": 27594,
+            "bound_cache_hits": 1012028,
+            "bound_cache_misses": 121998
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.959149438000054,
+        "hub_peak_rss_bytes": 59940864,
+        "solver_children_peak_rss_bytes": 319713280,
+        "execution_peak_rss_bytes": 379129856
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "300x50k",
+      "problem_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+      "rows": 300,
+      "pieces": 50000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 2,
+      "wall_s": 6.098,
+      "incumbent_events": [
+        {
+          "at_s": 0.365,
+          "key": [
+            18706,
+            124100100
+          ],
+          "relaxation_gap": 0.066342
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0009,
+        "presolve_s": 0.001,
+        "first_feasible_s": 0.0427,
+        "best_incumbent_s": 4.5904,
+        "heuristics_s": 0.0439,
+        "selection_s": 0.0,
+        "solver_wait_s": 5.3843,
+        "solver_cleanup_s": 0.0,
+        "certification_s": 0.2157,
+        "total_s": 5.6569,
+        "final_verification_s": 0.0067
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 18590,
+        "lower": 17465,
+        "normalization": "minimization_key",
+        "gap": 0.060516
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.771,
+          "cpu_s": 0.5765,
+          "peak_rss_mb": 120.5,
+          "process_diagnostics": {
+            "pid": 70,
+            "solver": "highs",
+            "canonical_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+            "part_types": 300,
+            "stock_types": 1,
+            "total_demand": 50000,
+            "version": "highs/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 61525,
+            "cpu_s": 0.5765,
+            "peak_virtual_bytes": 216453120,
+            "peak_rss_bytes": 126353408,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.770709,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.33927,
+            "search": {}
+          }
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            18590,
+            112500100
+          ],
+          "duration_s": 3.868,
+          "cpu_s": 3.636012,
+          "peak_rss_mb": 82.3,
+          "process_diagnostics": {
+            "pid": 71,
+            "solver": "cg",
+            "canonical_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+            "part_types": 300,
+            "stock_types": 1,
+            "total_demand": 50000,
+            "version": "highs-cg/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 61560,
+            "cpu_s": 3.636012,
+            "peak_virtual_bytes": 172752896,
+            "peak_rss_bytes": 86261760,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 3.84168,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 3.387559,
+            "search": {}
+          }
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            18706,
+            124100100
+          ],
+          "duration_s": 5.384,
+          "cpu_s": 5.183401,
+          "peak_rss_mb": 92.0,
+          "process_diagnostics": {
+            "pid": 69,
+            "solver": "exact",
+            "canonical_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+            "part_types": 300,
+            "stock_types": 1,
+            "total_demand": 50000,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "search_time_limit",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 61492,
+            "cpu_s": 5.183401,
+            "peak_virtual_bytes": 110530560,
+            "peak_rss_bytes": 96452608,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 5.355384,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 4.965079,
+            "search": {
+              "nodes": 184295,
+              "max_search_depth": 18706,
+              "search_depth_limit": 18724,
+              "patterns_generated": 184295,
+              "pattern_generation_s": 3.0088,
+              "memo_entries": 2737,
+              "memo_limit": 2737,
+              "bound_cache_hits": 164497,
+              "bound_cache_misses": 19027
+            },
+            "verified_fallback_completed": true
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0002561249999644133,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 69,
+          "solver": "exact",
+          "canonical_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+          "part_types": 300,
+          "stock_types": 1,
+          "total_demand": 50000,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_time_limit",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 61492,
+          "cpu_s": 5.183401,
+          "peak_virtual_bytes": 110530560,
+          "peak_rss_bytes": 96452608,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 5.355384,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 4.965079,
+          "search": {
+            "nodes": 184295,
+            "max_search_depth": 18706,
+            "search_depth_limit": 18724,
+            "patterns_generated": 184295,
+            "pattern_generation_s": 3.0088,
+            "memo_entries": 2737,
+            "memo_limit": 2737,
+            "bound_cache_hits": 164497,
+            "bound_cache_misses": 19027
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 6.098464171000046,
+        "hub_peak_rss_bytes": 66494464,
+        "solver_children_peak_rss_bytes": 279465984,
+        "execution_peak_rss_bytes": 339468288
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "300x100k",
+      "problem_hash": "d1af90be5cf44dd8d2910623d3f3aa7c483b7ad7818ee721f1960a5b50d3df39",
+      "rows": 300,
+      "pieces": 100000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 2,
+      "wall_s": 5.3345,
+      "incumbent_events": [
+        {
+          "at_s": 0.4059,
+          "key": [
+            37427,
+            248700100
+          ],
+          "relaxation_gap": 0.066449
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.001,
+        "presolve_s": 0.0011,
+        "first_feasible_s": 0.0516,
+        "best_incumbent_s": 4.587,
+        "heuristics_s": 0.0529,
+        "selection_s": 0.0,
+        "solver_wait_s": 4.5333,
+        "solver_cleanup_s": 0.0,
+        "certification_s": 0.2265,
+        "total_s": 4.8253,
+        "final_verification_s": 0.0064
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 37191,
+        "lower": 34940,
+        "normalization": "minimization_key",
+        "gap": 0.060525
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.709,
+          "cpu_s": 0.528666,
+          "peak_rss_mb": 121.5,
+          "process_diagnostics": {
+            "pid": 76,
+            "solver": "highs",
+            "canonical_hash": "d1af90be5cf44dd8d2910623d3f3aa7c483b7ad7818ee721f1960a5b50d3df39",
+            "part_types": 300,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "highs/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 62136,
+            "cpu_s": 0.528666,
+            "peak_virtual_bytes": 216600576,
+            "peak_rss_bytes": 127401984,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.709142,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.321744,
+            "search": {}
+          }
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37427,
+            248700100
+          ],
+          "duration_s": 2.183,
+          "cpu_s": 1.958223,
+          "peak_rss_mb": 91.4,
+          "process_diagnostics": {
+            "pid": 75,
+            "solver": "exact",
+            "canonical_hash": "d1af90be5cf44dd8d2910623d3f3aa7c483b7ad7818ee721f1960a5b50d3df39",
+            "part_types": 300,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "search_state_budget",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 62103,
+            "cpu_s": 1.958223,
+            "peak_virtual_bytes": 110956544,
+            "peak_rss_bytes": 95830016,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 2.151286,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 1.735543,
+            "search": {
+              "nodes": 18725,
+              "max_search_depth": 18724,
+              "search_depth_limit": 18724,
+              "patterns_generated": 18724,
+              "pattern_generation_s": 0.5469,
+              "memo_entries": 2737,
+              "memo_limit": 2737,
+              "bound_cache_hits": 0,
+              "bound_cache_misses": 18725
+            },
+            "verified_fallback_completed": true
+          }
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37191,
+            225100100
+          ],
+          "duration_s": 3.889,
+          "cpu_s": 3.645172,
+          "peak_rss_mb": 88.9,
+          "process_diagnostics": {
+            "pid": 77,
+            "solver": "cg",
+            "canonical_hash": "d1af90be5cf44dd8d2910623d3f3aa7c483b7ad7818ee721f1960a5b50d3df39",
+            "part_types": 300,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "highs-cg/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 62167,
+            "cpu_s": 3.645172,
+            "peak_virtual_bytes": 180391936,
+            "peak_rss_bytes": 93265920,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 3.864976,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 3.442338,
+            "search": {}
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.00036693900005957403,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 75,
+          "solver": "exact",
+          "canonical_hash": "d1af90be5cf44dd8d2910623d3f3aa7c483b7ad7818ee721f1960a5b50d3df39",
+          "part_types": 300,
+          "stock_types": 1,
+          "total_demand": 100000,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_state_budget",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 62103,
+          "cpu_s": 1.958223,
+          "peak_virtual_bytes": 110956544,
+          "peak_rss_bytes": 95830016,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 2.151286,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 1.735543,
+          "search": {
+            "nodes": 18725,
+            "max_search_depth": 18724,
+            "search_depth_limit": 18724,
+            "patterns_generated": 18724,
+            "pattern_generation_s": 0.5469,
+            "memo_entries": 2737,
+            "memo_limit": 2737,
+            "bound_cache_hits": 0,
+            "bound_cache_misses": 18725
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.3350886719999835,
+        "hub_peak_rss_bytes": 66400256,
+        "solver_children_peak_rss_bytes": 296919040,
+        "execution_peak_rss_bytes": 357474304
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "600x50k",
+      "problem_hash": "7e6b773d599cc2a4c789c0762a944b136166f87e289f87a70d3dabc28cf023bc",
+      "rows": 600,
+      "pieces": 50000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 2,
+      "wall_s": 6.154,
+      "incumbent_events": [
+        {
+          "at_s": 0.5278,
+          "key": [
+            18706,
+            124091800
+          ],
+          "relaxation_gap": 0.066289
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0018,
+        "presolve_s": 0.0019,
+        "first_feasible_s": 0.1704,
+        "best_incumbent_s": 4.7564,
+        "heuristics_s": 0.1767,
+        "selection_s": 0.0,
+        "solver_wait_s": 5.3687,
+        "solver_cleanup_s": 0.0,
+        "certification_s": 0.0959,
+        "total_s": 5.6759,
+        "final_verification_s": 0.0177
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 18675,
+        "lower": 17466,
+        "normalization": "minimization_key",
+        "gap": 0.064739
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.789,
+          "cpu_s": 0.600191,
+          "peak_rss_mb": 170.0,
+          "process_diagnostics": {
+            "pid": 82,
+            "solver": "highs",
+            "canonical_hash": "7e6b773d599cc2a4c789c0762a944b136166f87e289f87a70d3dabc28cf023bc",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 50000,
+            "version": "highs/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 62681,
+            "cpu_s": 0.600191,
+            "peak_virtual_bytes": 267673600,
+            "peak_rss_bytes": 178257920,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.789038,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.398759,
+            "search": {}
+          }
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            18675,
+            120991800
+          ],
+          "duration_s": 3.962,
+          "cpu_s": 3.622166,
+          "peak_rss_mb": 89.0,
+          "process_diagnostics": {
+            "pid": 83,
+            "solver": "cg",
+            "canonical_hash": "7e6b773d599cc2a4c789c0762a944b136166f87e289f87a70d3dabc28cf023bc",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 50000,
+            "version": "highs-cg/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 62713,
+            "cpu_s": 3.622166,
+            "peak_virtual_bytes": 180363264,
+            "peak_rss_bytes": 93294592,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 3.875547,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 3.414763,
+            "search": {}
+          }
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            18706,
+            124091800
+          ],
+          "duration_s": 5.368,
+          "cpu_s": 5.03468,
+          "peak_rss_mb": 98.2,
+          "process_diagnostics": {
+            "pid": 81,
+            "solver": "exact",
+            "canonical_hash": "7e6b773d599cc2a4c789c0762a944b136166f87e289f87a70d3dabc28cf023bc",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 50000,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "search_time_limit",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 62651,
+            "cpu_s": 5.03468,
+            "peak_virtual_bytes": 117604352,
+            "peak_rss_bytes": 103006208,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 5.261147,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 4.831811,
+            "search": {
+              "nodes": 50361,
+              "max_search_depth": 18706,
+              "search_depth_limit": 18724,
+              "patterns_generated": 50361,
+              "pattern_generation_s": 2.4014,
+              "memo_entries": 1383,
+              "memo_limit": 1383,
+              "bound_cache_hits": 30913,
+              "bound_cache_misses": 18949
+            },
+            "verified_fallback_completed": true
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0003196979999984251,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 81,
+          "solver": "exact",
+          "canonical_hash": "7e6b773d599cc2a4c789c0762a944b136166f87e289f87a70d3dabc28cf023bc",
+          "part_types": 600,
+          "stock_types": 1,
+          "total_demand": 50000,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_time_limit",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 62651,
+          "cpu_s": 5.03468,
+          "peak_virtual_bytes": 117604352,
+          "peak_rss_bytes": 103006208,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 5.261147,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 4.831811,
+          "search": {
+            "nodes": 50361,
+            "max_search_depth": 18706,
+            "search_depth_limit": 18724,
+            "patterns_generated": 50361,
+            "pattern_generation_s": 2.4014,
+            "memo_entries": 1383,
+            "memo_limit": 1383,
+            "bound_cache_hits": 30913,
+            "bound_cache_misses": 18949
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 6.154545858999995,
+        "hub_peak_rss_bytes": 82636800,
+        "solver_children_peak_rss_bytes": 358879232,
+        "execution_peak_rss_bytes": 423862272
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "600x100k",
+      "problem_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+      "rows": 600,
+      "pieces": 100000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 2,
+      "wall_s": 5.3635,
+      "incumbent_events": [
+        {
+          "at_s": 0.5275,
+          "key": [
+            37427,
+            248663400
+          ],
+          "relaxation_gap": 0.066423
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0017,
+        "presolve_s": 0.0018,
+        "first_feasible_s": 0.1754,
+        "best_incumbent_s": 4.7751,
+        "heuristics_s": 0.1821,
+        "selection_s": 0.0,
+        "solver_wait_s": 4.5922,
+        "solver_cleanup_s": 0.0,
+        "certification_s": 0.0952,
+        "total_s": 4.9078,
+        "final_verification_s": 0.0199
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 37353,
+        "lower": 34941,
+        "normalization": "minimization_key",
+        "gap": 0.064573
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.801,
+          "cpu_s": 0.602506,
+          "peak_rss_mb": 170.2,
+          "process_diagnostics": {
+            "pid": 88,
+            "solver": "highs",
+            "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "highs/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 63299,
+            "cpu_s": 0.602506,
+            "peak_virtual_bytes": 267743232,
+            "peak_rss_bytes": 178429952,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.800856,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.377835,
+            "search": {}
+          }
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37427,
+            248663400
+          ],
+          "duration_s": 3.959,
+          "cpu_s": 3.59798,
+          "peak_rss_mb": 96.1,
+          "process_diagnostics": {
+            "pid": 87,
+            "solver": "exact",
+            "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "search_state_budget",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 63265,
+            "cpu_s": 3.59798,
+            "peak_virtual_bytes": 116531200,
+            "peak_rss_bytes": 100810752,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 3.850095,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 3.373904,
+            "search": {
+              "nodes": 18725,
+              "max_search_depth": 18724,
+              "search_depth_limit": 18724,
+              "patterns_generated": 18724,
+              "pattern_generation_s": 1.1271,
+              "memo_entries": 1383,
+              "memo_limit": 1383,
+              "bound_cache_hits": 0,
+              "bound_cache_misses": 18725
+            },
+            "verified_fallback_completed": true
+          }
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37353,
+            241263400
+          ],
+          "duration_s": 3.902,
+          "cpu_s": 3.554109,
+          "peak_rss_mb": 93.7,
+          "process_diagnostics": {
+            "pid": 89,
+            "solver": "cg",
+            "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "highs-cg/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 63334,
+            "cpu_s": 3.554109,
+            "peak_virtual_bytes": 185769984,
+            "peak_rss_bytes": 98230272,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 3.799977,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 3.345612,
+            "search": {}
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0002523150000115493,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 87,
+          "solver": "exact",
+          "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+          "part_types": 600,
+          "stock_types": 1,
+          "total_demand": 100000,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_state_budget",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 63265,
+          "cpu_s": 3.59798,
+          "peak_virtual_bytes": 116531200,
+          "peak_rss_bytes": 100810752,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 3.850095,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 3.373904,
+          "search": {
+            "nodes": 18725,
+            "max_search_depth": 18724,
+            "search_depth_limit": 18724,
+            "patterns_generated": 18724,
+            "pattern_generation_s": 1.1271,
+            "memo_entries": 1383,
+            "memo_limit": 1383,
+            "bound_cache_hits": 0,
+            "bound_cache_misses": 18725
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.36393107899994,
+        "hub_peak_rss_bytes": 82595840,
+        "solver_children_peak_rss_bytes": 355725312,
+        "execution_peak_rss_bytes": 420716544
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "adversarial",
+      "problem_hash": "8d5479540d76699c3bf7f90ee125810203a7802e1965b9a5108ab1ceb92ff09c",
+      "rows": 48,
+      "pieces": 576,
+      "objectives": [
+        "stock_count",
+        "distinct_patterns",
+        "scrap_length"
+      ],
+      "budget_s": 5,
+      "repetition": 2,
+      "wall_s": 5.7467,
+      "incumbent_events": [
+        {
+          "at_s": 0.324,
+          "key": [
+            171,
+            52,
+            82925
+          ],
+          "relaxation_gap": 0.140351
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0004,
+        "presolve_s": 0.0004,
+        "first_feasible_s": 0.0025,
+        "best_incumbent_s": 5.3673,
+        "heuristics_s": 0.0704,
+        "selection_s": 0.0,
+        "solver_wait_s": 5.2967,
+        "solver_cleanup_s": 0.0,
+        "certification_s": 0.0047,
+        "total_s": 5.3737,
+        "final_verification_s": 0.0008
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "exact",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 171,
+        "lower": 147,
+        "normalization": "minimization_key",
+        "gap": 0.140351
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.432,
+          "cpu_s": 0.275796,
+          "peak_rss_mb": 81.2,
+          "process_diagnostics": {
+            "pid": 94,
+            "solver": "highs",
+            "canonical_hash": "8d5479540d76699c3bf7f90ee125810203a7802e1965b9a5108ab1ceb92ff09c",
+            "part_types": 48,
+            "stock_types": 2,
+            "total_demand": 576,
+            "version": "highs/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 63790,
+            "cpu_s": 0.275796,
+            "peak_virtual_bytes": 174817280,
+            "peak_rss_bytes": 85164032,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.431418,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.068254,
+            "search": {}
+          }
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            171,
+            42,
+            92900
+          ],
+          "duration_s": 5.296,
+          "cpu_s": 5.139398,
+          "peak_rss_mb": 62.4,
+          "process_diagnostics": {
+            "pid": 93,
+            "solver": "exact",
+            "canonical_hash": "8d5479540d76699c3bf7f90ee125810203a7802e1965b9a5108ab1ceb92ff09c",
+            "part_types": 48,
+            "stock_types": 2,
+            "total_demand": 576,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "search_time_limit",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 63790,
+            "cpu_s": 5.139398,
+            "peak_virtual_bytes": 80412672,
+            "peak_rss_bytes": 65396736,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 5.294281,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 4.931072,
+            "search": {
+              "nodes": 1243819,
+              "max_search_depth": 171,
+              "search_depth_limit": 18724,
+              "patterns_generated": 1243818,
+              "pattern_generation_s": 1.2482,
+              "memo_entries": 0,
+              "memo_limit": 15141,
+              "bound_cache_hits": 1231142,
+              "bound_cache_misses": 10873
+            },
+            "verified_fallback_completed": false
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.00024650199998177413,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 93,
+          "solver": "exact",
+          "canonical_hash": "8d5479540d76699c3bf7f90ee125810203a7802e1965b9a5108ab1ceb92ff09c",
+          "part_types": 48,
+          "stock_types": 2,
+          "total_demand": 576,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_time_limit",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 63790,
+          "cpu_s": 5.139398,
+          "peak_virtual_bytes": 80412672,
+          "peak_rss_bytes": 65396736,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 5.294281,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 4.931072,
+          "search": {
+            "nodes": 1243819,
+            "max_search_depth": 171,
+            "search_depth_limit": 18724,
+            "patterns_generated": 1243818,
+            "pattern_generation_s": 1.2482,
+            "memo_entries": 0,
+            "memo_limit": 15141,
+            "bound_cache_hits": 1231142,
+            "bound_cache_misses": 10873
+          },
+          "verified_fallback_completed": false,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 5.747056067000017,
+        "hub_peak_rss_bytes": 60403712,
+        "solver_children_peak_rss_bytes": 152133632,
+        "execution_peak_rss_bytes": 212013056
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "300x50k",
+      "problem_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+      "rows": 300,
+      "pieces": 50000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 30,
+      "repetition": 1,
+      "wall_s": 31.1607,
+      "incumbent_events": [
+        {
+          "at_s": 0.3656,
+          "key": [
+            18706,
+            124100100
+          ],
+          "relaxation_gap": 0.066342
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0009,
+        "presolve_s": 0.001,
+        "first_feasible_s": 0.0419,
+        "best_incumbent_s": 23.9251,
+        "heuristics_s": 0.0429,
+        "selection_s": 0.0,
+        "solver_wait_s": 30.3815,
+        "solver_cleanup_s": 0.0,
+        "certification_s": 0.2151,
+        "total_s": 30.6522,
+        "final_verification_s": 0.0066
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 18236,
+        "lower": 17465,
+        "normalization": "minimization_key",
+        "gap": 0.042279
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.694,
+          "cpu_s": 0.516726,
+          "peak_rss_mb": 121.2,
+          "process_diagnostics": {
+            "pid": 100,
+            "solver": "highs",
+            "canonical_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+            "part_types": 300,
+            "stock_types": 1,
+            "total_demand": 50000,
+            "version": "highs/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 64423,
+            "cpu_s": 0.516726,
+            "peak_virtual_bytes": 216457216,
+            "peak_rss_bytes": 127135744,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.693591,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.304478,
+            "search": {}
+          }
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            18236,
+            77100100
+          ],
+          "duration_s": 23.234,
+          "cpu_s": 23.01176,
+          "peak_rss_mb": 95.1,
+          "process_diagnostics": {
+            "pid": 101,
+            "solver": "cg",
+            "canonical_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+            "part_types": 300,
+            "stock_types": 1,
+            "total_demand": 50000,
+            "version": "highs-cg/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 64456,
+            "cpu_s": 23.01176,
+            "peak_virtual_bytes": 187297792,
+            "peak_rss_bytes": 99704832,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 23.209437,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 22.810701,
+            "search": {}
+          }
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            18706,
+            124100100
+          ],
+          "duration_s": 30.381,
+          "cpu_s": 30.179568,
+          "peak_rss_mb": 92.5,
+          "process_diagnostics": {
+            "pid": 99,
+            "solver": "exact",
+            "canonical_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+            "part_types": 300,
+            "stock_types": 1,
+            "total_demand": 50000,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "search_time_limit",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 64391,
+            "cpu_s": 30.179568,
+            "peak_virtual_bytes": 111566848,
+            "peak_rss_bytes": 96976896,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 30.353119,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 29.966306,
+            "search": {
+              "nodes": 1672914,
+              "max_search_depth": 18706,
+              "search_depth_limit": 18724,
+              "patterns_generated": 1672914,
+              "pattern_generation_s": 21.0701,
+              "memo_entries": 2737,
+              "memo_limit": 2737,
+              "bound_cache_hits": 1651899,
+              "bound_cache_misses": 19154
+            },
+            "verified_fallback_completed": true
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0002716759998975249,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 99,
+          "solver": "exact",
+          "canonical_hash": "be59f2ae338d3b465168c571e44317caad6c6435a68bfff980f49a7d7066bbba",
+          "part_types": 300,
+          "stock_types": 1,
+          "total_demand": 50000,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_time_limit",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 64391,
+          "cpu_s": 30.179568,
+          "peak_virtual_bytes": 111566848,
+          "peak_rss_bytes": 96976896,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 30.353119,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 29.966306,
+          "search": {
+            "nodes": 1672914,
+            "max_search_depth": 18706,
+            "search_depth_limit": 18724,
+            "patterns_generated": 1672914,
+            "pattern_generation_s": 21.0701,
+            "memo_entries": 2737,
+            "memo_limit": 2737,
+            "bound_cache_hits": 1651899,
+            "bound_cache_misses": 19154
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 31.16125540900009,
+        "hub_peak_rss_bytes": 66134016,
+        "solver_children_peak_rss_bytes": 290349056,
+        "execution_peak_rss_bytes": 350879744
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "600x100k",
+      "problem_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+      "rows": 600,
+      "pieces": 100000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 30,
+      "repetition": 1,
+      "wall_s": 16.9044,
+      "incumbent_events": [
+        {
+          "at_s": 0.5289,
+          "key": [
+            37427,
+            248663400
+          ],
+          "relaxation_gap": 0.066423
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0023,
+        "presolve_s": 0.0024,
+        "first_feasible_s": 0.1745,
+        "best_incumbent_s": 16.2899,
+        "heuristics_s": 0.1809,
+        "selection_s": 0.0,
+        "solver_wait_s": 16.1076,
+        "solver_cleanup_s": 0.0,
+        "certification_s": 0.0954,
+        "total_s": 16.4228,
+        "final_verification_s": 0.0197
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 37146,
+        "lower": 34941,
+        "normalization": "minimization_key",
+        "gap": 0.05936
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.828,
+          "cpu_s": 0.639649,
+          "peak_rss_mb": 170.6,
+          "process_diagnostics": {
+            "pid": 106,
+            "solver": "highs",
+            "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "highs/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 67556,
+            "cpu_s": 0.639649,
+            "peak_virtual_bytes": 267739136,
+            "peak_rss_bytes": 178937856,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.827441,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.424763,
+            "search": {}
+          }
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37427,
+            248663400
+          ],
+          "duration_s": 3.953,
+          "cpu_s": 3.602337,
+          "peak_rss_mb": 96.4,
+          "process_diagnostics": {
+            "pid": 105,
+            "solver": "exact",
+            "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "search_state_budget",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 67524,
+            "cpu_s": 3.602337,
+            "peak_virtual_bytes": 116531200,
+            "peak_rss_bytes": 101097472,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 3.839051,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 3.382839,
+            "search": {
+              "nodes": 18725,
+              "max_search_depth": 18724,
+              "search_depth_limit": 18724,
+              "patterns_generated": 18724,
+              "pattern_generation_s": 1.1219,
+              "memo_entries": 1383,
+              "memo_limit": 1383,
+              "bound_cache_hits": 0,
+              "bound_cache_misses": 18725
+            },
+            "verified_fallback_completed": true
+          }
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37146,
+            220563400
+          ],
+          "duration_s": 15.45,
+          "cpu_s": 15.088042,
+          "peak_rss_mb": 103.2,
+          "process_diagnostics": {
+            "pid": 107,
+            "solver": "cg",
+            "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "highs-cg/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 67589,
+            "cpu_s": 15.088042,
+            "peak_virtual_bytes": 200630272,
+            "peak_rss_bytes": 108187648,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 15.351517,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 14.88583,
+            "search": {}
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.00028086299994356523,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 105,
+          "solver": "exact",
+          "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+          "part_types": 600,
+          "stock_types": 1,
+          "total_demand": 100000,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_state_budget",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 67524,
+          "cpu_s": 3.602337,
+          "peak_virtual_bytes": 116531200,
+          "peak_rss_bytes": 101097472,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 3.839051,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 3.382839,
+          "search": {
+            "nodes": 18725,
+            "max_search_depth": 18724,
+            "search_depth_limit": 18724,
+            "patterns_generated": 18724,
+            "pattern_generation_s": 1.1219,
+            "memo_entries": 1383,
+            "memo_limit": 1383,
+            "bound_cache_hits": 0,
+            "bound_cache_misses": 18725
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 16.90494171900002,
+        "hub_peak_rss_bytes": 84836352,
+        "solver_children_peak_rss_bytes": 359464960,
+        "execution_peak_rss_bytes": 424693760
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "600x100k",
+      "problem_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+      "rows": 600,
+      "pieces": 100000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 120,
+      "repetition": 1,
+      "wall_s": 15.3645,
+      "incumbent_events": [
+        {
+          "at_s": 0.5279,
+          "key": [
+            37427,
+            248663400
+          ],
+          "relaxation_gap": 0.066423
+        }
+      ],
+      "timings": {
+        "first_independent_bound_s": 0.0019,
+        "presolve_s": 0.002,
+        "first_feasible_s": 0.1764,
+        "best_incumbent_s": 14.7655,
+        "heuristics_s": 0.1831,
+        "selection_s": 0.0,
+        "solver_wait_s": 14.5813,
+        "solver_cleanup_s": 0.0,
+        "certification_s": 0.0958,
+        "total_s": 14.8968,
+        "final_verification_s": 0.0187
+      },
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "best_solver": "cg",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 37051,
+        "lower": 34941,
+        "normalization": "minimization_key",
+        "gap": 0.056949
+      },
+      "proof_levels": 0,
+      "attempts": [
+        {
+          "solver": "highs",
+          "version": "highs/1.15.1",
+          "outcome": "incompatible",
+          "duration_s": 0.865,
+          "cpu_s": 0.651418,
+          "peak_rss_mb": 170.5,
+          "process_diagnostics": {
+            "pid": 113,
+            "solver": "highs",
+            "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "highs/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 69277,
+            "cpu_s": 0.651418,
+            "peak_virtual_bytes": 267739136,
+            "peak_rss_bytes": 178782208,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 0.864405,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 0.403195,
+            "search": {}
+          }
+        },
+        {
+          "solver": "exact",
+          "version": "lo-exact/0.3.0",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37427,
+            248663400
+          ],
+          "duration_s": 3.888,
+          "cpu_s": 3.546945,
+          "peak_rss_mb": 96.5,
+          "process_diagnostics": {
+            "pid": 112,
+            "solver": "exact",
+            "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "lo-exact/0.3.0",
+            "requested_rlimit_as_bytes": 805306368,
+            "reason": "search_state_budget",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 69244,
+            "cpu_s": 3.546945,
+            "peak_virtual_bytes": 116531200,
+            "peak_rss_bytes": 101146624,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              805306368,
+              805306368
+            ],
+            "observed_wall_s": 3.780533,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 3.319648,
+            "search": {
+              "nodes": 18725,
+              "max_search_depth": 18724,
+              "search_depth_limit": 18724,
+              "patterns_generated": 18724,
+              "pattern_generation_s": 1.1109,
+              "memo_entries": 1383,
+              "memo_limit": 1383,
+              "bound_cache_hits": 0,
+              "bound_cache_misses": 18725
+            },
+            "verified_fallback_completed": true
+          }
+        },
+        {
+          "solver": "cg",
+          "version": "highs-cg/1.15.1",
+          "outcome": "feasible",
+          "verified": true,
+          "objective": [
+            37051,
+            211063400
+          ],
+          "duration_s": 13.871,
+          "cpu_s": 13.535261,
+          "peak_rss_mb": 121.7,
+          "process_diagnostics": {
+            "pid": 114,
+            "solver": "cg",
+            "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+            "part_types": 600,
+            "stock_types": 1,
+            "total_demand": 100000,
+            "version": "highs-cg/1.15.1",
+            "requested_rlimit_as_bytes": 1073741824,
+            "reason": "solver_returned",
+            "exit_code": 0,
+            "signal": null,
+            "verified_incumbent_retained": true,
+            "start_ticks": 69315,
+            "cpu_s": 13.535261,
+            "peak_virtual_bytes": 236351488,
+            "peak_rss_bytes": 127574016,
+            "rlimit_stack_bytes": [
+              8388608,
+              -1
+            ],
+            "rlimit_as_bytes": [
+              1073741824,
+              1073741824
+            ],
+            "observed_wall_s": 13.781371,
+            "child_reaped": true,
+            "job_memory_events_delta": null,
+            "exception": null,
+            "solver_wall_s": 13.327142,
+            "search": {}
+          }
+        }
+      ],
+      "cleanup": {
+        "cleanup_s": 0.0002578090000042721,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 112,
+          "solver": "exact",
+          "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+          "part_types": 600,
+          "stock_types": 1,
+          "total_demand": 100000,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_state_budget",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 69244,
+          "cpu_s": 3.546945,
+          "peak_virtual_bytes": 116531200,
+          "peak_rss_bytes": 101146624,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 3.780533,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 3.319648,
+          "search": {
+            "nodes": 18725,
+            "max_search_depth": 18724,
+            "search_depth_limit": 18724,
+            "patterns_generated": 18724,
+            "pattern_generation_s": 1.1109,
+            "memo_entries": 1383,
+            "memo_limit": 1383,
+            "bound_cache_hits": 0,
+            "bound_cache_misses": 18725
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 15.364870361000044,
+        "hub_peak_rss_bytes": 79564800,
+        "solver_children_peak_rss_bytes": 358330368,
+        "execution_peak_rss_bytes": 423428096
+      },
+      "cancellation_cleanup_s": null,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    },
+    {
+      "case": "600x100k",
+      "problem_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+      "rows": 600,
+      "pieces": 100000,
+      "objectives": [
+        "stock_count",
+        "scrap_length"
+      ],
+      "budget_s": 30,
+      "repetition": 1,
+      "wall_s": 1.0944,
+      "incumbent_events": [
+        {
+          "at_s": 0.4873,
+          "key": [
+            37427,
+            248663400
+          ],
+          "relaxation_gap": 0.066423
+        }
+      ],
+      "timings": null,
+      "status": null,
+      "verified": null,
+      "best_solver": null,
+      "bounds": null,
+      "proof_levels": null,
+      "attempts": [],
+      "cleanup": {
+        "cleanup_s": 0.020717734000072596,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 119,
+          "solver": "exact",
+          "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+          "part_types": 600,
+          "stock_types": 1,
+          "total_demand": 100000,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "worker_supervisor_shutdown",
+          "exit_code": -15,
+          "signal": "SIGTERM",
+          "verified_incumbent_retained": true,
+          "start_ticks": 70808,
+          "cpu_s": 0.516764,
+          "peak_virtual_bytes": 77668352,
+          "peak_rss_bytes": 74850304,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            536870912,
+            -1
+          ],
+          "child_reaped": true,
+          "verified_fallback_completed": false,
+          "process_tree_orphans": 0,
+          "execution_exit_code": -9
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 1.1152371780000294,
+        "hub_peak_rss_bytes": 65642496,
+        "solver_children_peak_rss_bytes": 145235968,
+        "execution_peak_rss_bytes": 210485248
+      },
+      "cancellation_cleanup_s": 0.0214,
+      "container_memory_events_delta": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "revision": "candidate",
+      "python": "3.11.17",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2"
+    }
+  ]
+}

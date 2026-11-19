@@ -4,15 +4,18 @@ import importlib
 import json
 import multiprocessing as mp
 import os
-import queue
 import resource
 import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from . import certification, exact_engine, physical, verifier, primal
 from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
+from .solver_process import (MIB, SolverMailbox, classify_exit, exception_reason, job_memory_events,
+                             linux_metrics, own_metrics, private_json, signal_name)
 
-HUB_VERSION = "lo-solver-hub/0.3.0"
+HUB_VERSION = "lo-solver-hub/0.4.0"
 SOLVER_MEMORY_MB = {"exact": 768, "highs": 1024, "ortools": 1536, "cg": 1024}  # virtual-memory caps per solver process
 MAX_PARALLEL_SOLVERS = 4
 SOLVERS = {
@@ -39,12 +42,18 @@ def capabilities():
     return out
 
 
-def _child(key, cp, budget, incumbent, inject, q, mem_mb=None, parent_pid=None):
+def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=None):
+    # Release reserved headroom after traceback unwinding so a MemoryError
+    # can still be reported synchronously under the unchanged RLIMIT_AS.
+    emergency = bytearray(MIB)
+    version = exact_engine.ENGINE_VERSION if key == "exact" else None
+    failure = None
+    started = time.monotonic()
     try:
         if parent_pid is not None:
             from execution_process import arm_parent_death
             arm_parent_death(parent_pid)
-        mem = (mem_mb or SOLVER_MEMORY_MB[key]) * 1024 * 1024
+        mem = (mem_mb if mem_mb is not None else SOLVER_MEMORY_MB[key]) * MIB
         resource.setrlimit(resource.RLIMIT_AS, (mem, mem))
         if inject == "crash":
             os._exit(3)
@@ -53,20 +62,40 @@ def _child(key, cp, budget, incumbent, inject, q, mem_mb=None, parent_pid=None):
         if inject == "timeout":
             time.sleep(budget + 120)
         mod = importlib.import_module(SOLVERS[key]["module"])
+        version = mod.version() if hasattr(mod, "version") else version
         res = mod.solve(cp, budget, incumbent)
-        res["version"] = mod.version() if hasattr(mod, "version") else exact_engine.ENGINE_VERSION
-        ru = resource.getrusage(resource.RUSAGE_SELF)
-        res["peak_rss_mb"] = round(ru.ru_maxrss / 1024, 1)
-        res["cpu_s"] = round(ru.ru_utime + ru.ru_stime, 3)
         if inject == "invalid_output" and res.get("plan"):
-            s, c, r = res["plan"][0]
-            c = list(c)
-            c[next(i for i, v in enumerate(c) if v)] -= 1
-            res["plan"][0] = (s, tuple(c), r)
+            stock, counts, reps = res["plan"][0]
+            counts = list(counts)
+            counts[next(i for i, count in enumerate(counts) if count)] -= 1
+            res["plan"][0] = (stock, tuple(counts), reps)
             res["status"], res["levels_proven"] = "optimal", len(cp["objectives"])
-        q.put((key, "ok", res))
-    except BaseException as e:  # report everything, including MemoryError
-        q.put((key, "error", f"{type(e).__name__}: {e}"))
+    except Exception as exc:
+        failure = type(exc).__name__
+    del emergency
+
+    diagnostics = {**own_metrics(), "version": version, "exception": failure,
+                   "solver_wall_s": round(time.monotonic() - started, 6)}
+    if failure:
+        diagnostics["reason"] = exception_reason(failure, diagnostics)
+        report = (key, "resource_limited" if failure == "MemoryError" else "error", diagnostics)
+    else:
+        diagnostics["reason"] = res.get("stop_reason") or "solver_returned"
+        if diagnostics["reason"] == "search_memory_error":
+            diagnostics.update(exception="MemoryError", reason=exception_reason("MemoryError", diagnostics))
+        diagnostics["search"] = {k: res[k] for k in (
+            "nodes", "max_search_depth", "search_depth_limit", "patterns_generated", "pattern_generation_s",
+            "memo_entries", "memo_limit", "bound_cache_hits", "bound_cache_misses") if k in res}
+        res.update(version=version, peak_rss_mb=round(diagnostics["peak_rss_bytes"] / MIB, 1),
+                   cpu_s=diagnostics["cpu_s"], process_observation=diagnostics)
+        report = (key, "ok", res)
+    try:
+        mailbox.put(report)
+    except (OSError, TypeError, ValueError, MemoryError) as exc:
+        # A failed/oversized reply is never retried as a success. A tiny
+        # typed record uses the same atomic transport after partial cleanup.
+        diagnostics.update(reason="ipc_write_error", exception=type(exc).__name__)
+        mailbox.put((key, "ipc_error", diagnostics))
 
 
 def publish(cp, plan):
@@ -178,10 +207,10 @@ def finalize(cp, candidates, res=None, duals=None, started=None):
     proof = certification.certify(cp, best["key"] if best else None, duals)
     res.setdefault("timings", {})["certification_s"] = round(time.monotonic() - proof_started, 4)
     if not best:
-        failed = bool(res["attempts"]) and all(a["outcome"] in ("crashed", "error", "timeout") for a in res["attempts"])
+        failed = bool(res["attempts"]) and all(a["outcome"] in ("crashed", "error", "timeout", "ipc_error", "resource_limited") for a in res["attempts"])
         return _complete(cp, res, started, "PROVEN_INFEASIBLE" if proof["infeasible"] else "FAILED" if failed else "UNKNOWN", proof=proof)
     external = [a for a in res["attempts"] if a["solver"] not in ("exact", "cg")]
-    res["fallback_activated"] = best["solver"] == "exact" and bool(external) and all(a["outcome"] in ("crashed", "error", "timeout", "unknown", "incompatible") or a.get("verified") is False for a in external)
+    res["fallback_activated"] = best["solver"] == "exact" and bool(external) and all(a["outcome"] in ("crashed", "error", "timeout", "ipc_error", "resource_limited", "unknown", "incompatible") or a.get("verified") is False for a in external)
     if proof["levels_proven"] < len(cp["objectives"]):
         res["limitations"].append(f"Independently proven objective prefix: {proof['levels_proven']}/{len(cp['objectives'])}; solver OPTIMAL is a separate, trusted-model report")
     return _complete(cp, res, started, "GLOBAL_OPTIMAL" if proof["levels_proven"] == len(cp["objectives"]) else "FEASIBLE_NOT_PROVEN", best, proof)
@@ -236,7 +265,7 @@ def _solution_hash(plan):
     return hashlib.sha256(json.dumps(body).encode()).hexdigest()
 
 
-def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=None, is_cancelled=None):
+def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=None, is_cancelled=None, workspace=None):
     on_event = on_event or (lambda e: None)
     is_cancelled = is_cancelled or (lambda: False)
     inject = inject or {}
@@ -291,108 +320,183 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     budget = min(time_limit, 10) if mode == "fast" else time_limit
     budget = max(0.5, budget - (time.monotonic() - t0))
     ctx = mp.get_context("spawn")
-    q = ctx.Queue(maxsize=max(1, len(chosen)))
     from worker_resources import capacity
     parallel = min(MAX_PARALLEL_SOLVERS, max(1, capacity().cpu_units // 1000))
     res["strategy"]["parallel_limit"] = parallel
-    procs, started = {}, {}
     waiting = list(chosen)
-    # All waves share one deadline, rather than granting each a fresh job budget.
-    solver_deadline = time.monotonic() + budget
-    hard_deadline = solver_deadline + 8
-
-    def launch(key):
-        inj = inject.get(key) if inject.get(key) in INJECTIONS else None
-        p = ctx.Process(target=_child, args=(key, cp, max(.01, solver_deadline - time.monotonic()), inc, inj, q, None, os.getpid()), daemon=True)
-        p.start()
-        procs[key], started[key] = p, time.monotonic()
-        on_event({"stage": "RUNNING", "solver": key, "message": f"{SOLVERS[key]['name']} started"})
+    procs, mailboxes, observations, launched, memory_at_launch = {}, {}, {}, {}, {}
     pending = set(chosen)
     cancelled = False
     full_proof = False
     duals = {}
+    solver_deadline = time.monotonic() + budget
+    hard_deadline = solver_deadline + 8
+    exact_observation = Path(workspace) / "exact-observation.json" if workspace else None
+
+    def record_exact(o):
+        if exact_observation is not None:
+            try:
+                private_json(exact_observation, o, 4096)
+            except OSError:
+                # The in-memory attempt remains available if diagnostic scratch is unwritable.
+                pass
+
+    def launch(key, directory):
+        inj = inject.get(key) if inject.get(key) in INJECTIONS else None
+        mailbox = SolverMailbox(Path(directory) / f"{key}.json")
+        p = ctx.Process(target=_child, args=(key, cp, max(.01, solver_deadline - time.monotonic()),
+                                             inc, inj, mailbox, None, os.getpid()), daemon=True)
+        memory_at_launch[key] = job_memory_events()
+        launched[key] = time.monotonic()
+        p.start()
+        procs[key], mailboxes[key] = p, mailbox
+        observations[key] = {"pid": p.pid, "solver": key, "canonical_hash": cp["hash"],
+                             "part_types": len(cp["parts"]), "stock_types": len(cp["stocks"]),
+                             "total_demand": sum(part["d"] for part in cp["parts"]),
+                             "version": exact_engine.ENGINE_VERSION if key == "exact" else None,
+                             "requested_rlimit_as_bytes": SOLVER_MEMORY_MB[key] * MIB,
+                             "reason": "running", "exit_code": None, "signal": None,
+                             "verified_incumbent_retained": inc is not None}
+        observations[key].update(linux_metrics(p.pid))
+        if key == "exact":
+            record_exact(observations[key])
+        on_event({"stage": "RUNNING", "solver": key, "message": f"{SOLVERS[key]['name']} started"})
+
+    def collect(key, forced=None):
+        p = procs.get(key)
+        if p is None:
+            return "timeout", {"reason": "budget_before_launch"}
+        o = observations[key]
+        p.join(timeout=0)
+        o.update(exit_code=p.exitcode, signal=signal_name(p.exitcode),
+                 observed_wall_s=round(time.monotonic() - launched[key], 6),
+                 child_reaped=p.exitcode is not None)
+        before, after = memory_at_launch[key], job_memory_events()
+        events = {k: after[k] - before[k] for k in after} if before is not None and after is not None else None
+        o["job_memory_events_delta"] = events
+        if forced or p.exitcode:
+            o["reason"] = classify_exit(p.exitcode, forced, events)
+            return {"cancelled": "cancelled", "proof_race": "stopped", "supervisor_deadline": "timeout"}.get(forced, "crashed"), o
+        try:
+            returned_key, outcome, payload = mailboxes[key].read()
+            if returned_key != key or outcome not in ("ok", "error", "ipc_error", "resource_limited"):
+                raise ValueError("invalid solver reply identity")
+        except (OSError, ValueError, MemoryError):
+            o["reason"] = "ipc_result_missing" if not mailboxes[key].path.exists() else "ipc_result_invalid"
+            return "ipc_error", o
+        o.update(payload.pop("process_observation", {}) if outcome == "ok" else payload)
+        return outcome, payload if outcome == "ok" else o
 
     def record(key, outcome, payload):
         nonlocal full_proof, inc
         if outcome != "ok":
-            att = {"solver": key, "name": SOLVERS[key]["name"], "outcome": outcome, "error": payload}
+            att = {"solver": key, "name": SOLVERS[key]["name"], "outcome": outcome, "error": payload["reason"]}
         else:
-            att, candidate, ys = inspect_evidence(cp, key, payload)
+            try:
+                att, candidate, ys = inspect_evidence(cp, key, payload)
+            except MemoryError:
+                att = {"solver": key, "name": SOLVERS[key]["name"], "outcome": "resource_limited",
+                       "error": "hub_evaluation_memory_error"}
+                observations[key]["evaluation_error"] = "MemoryError"
+                candidate, ys = None, {}
             if ys:
                 duals[key] = ys
             if candidate:
                 candidates.append(candidate)
                 if inc is None or candidate["key"] < objective_key(objs, physical.objective_values(cp, inc)):
-                    inc = candidate["plan"]  # independently verified; only later waves inherit it
+                    inc = candidate["plan"]
                     res["timings"]["best_incumbent_s"] = round(time.monotonic() - t0, 4)
                 if "first_feasible_s" not in res["timings"]:
                     res["timings"]["first_feasible_s"] = round(time.monotonic() - t0, 4)
-                # Cheap checked relaxations can stop the race. A raw proof flag,
-                # solver lower bound or unverifiable OPTIMAL can never do so.
                 checked = certification.evaluate_certificates(cp, initial["certificates"], candidate["key"])
                 for i in range(checked["levels_proven"]):
                     res["timings"].setdefault("prefix_proven_by_s", {}).setdefault(str(i), round(time.monotonic() - t0, 4))
                 full_proof = checked["levels_proven"] == len(objs)
-        att.update(duration_s=round(time.monotonic() - started.get(key, time.monotonic()), 3), injected=inject.get(key))
+        if key in observations:
+            o = observations[key]
+            o["verified_incumbent_retained"] = inc is not None
+            att["process_diagnostics"] = o
+            att.setdefault("version", o.get("version"))
+            att.setdefault("cpu_s", o.get("cpu_s"))
+            att.setdefault("peak_rss_mb", round(o["peak_rss_bytes"] / MIB, 1) if o.get("peak_rss_bytes") else None)
+            if key == "exact":
+                record_exact(o)
+        att.update(duration_s=round(time.monotonic() - launched.get(key, time.monotonic()), 3), injected=inject.get(key))
         res["attempts"].append(att)
         on_event({"stage": "ATTEMPT", "solver": key, "message": f"{att['name']}: {att['outcome']}"})
 
     wait_started = time.monotonic()
-    try:
-        while pending:
-            # Reap completed processes before using their slot. A queued solver never
-            # overlaps a still-live predecessor, including queue feeder shutdown.
-            for key in procs.keys() - pending:
-                procs[key].join(timeout=0)
-            while waiting and sum(p.is_alive() for p in procs.values()) < parallel:
-                key = waiting.pop(0)
-                if time.monotonic() >= solver_deadline:
-                    pending.discard(key)
-                    record(key, "timeout", "shared solver budget exhausted before launch")
-                else:
-                    launch(key)
-            if is_cancelled():
-                cancelled = True
-                break
-            try:
-                key, outcome, payload = q.get(timeout=0.25)
-                if key in pending:
-                    pending.discard(key)
-                    record(key, outcome, payload)
-            except queue.Empty:
-                pass
-            for key in list(pending & procs.keys()):
-                p = procs[key]
-                if not p.is_alive() and p.exitcode not in (0, None):
-                    pending.discard(key)
-                    record(key, "crashed", f"process exited with code {p.exitcode}")
-            if full_proof and pending:
-                for key in list(pending):
-                    pending.discard(key)
-                    record(key, "stopped", "terminated: another solver established a verified full proof")
-            if time.monotonic() > hard_deadline:
-                for key in list(pending):
-                    pending.discard(key)
-                    record(key, "timeout", "exceeded hard deadline; process terminated")
-    finally:
-        res["timings"]["solver_wait_s"] = round(time.monotonic() - wait_started, 4)
-        cleanup_started = time.monotonic()
-        for p in procs.values():
-            if p.is_alive():
-                p.terminate()
-                p.join(1)
+    forced = None
+    sampled_at = 0.0
+    exact_checkpoint = 0.0
+    with TemporaryDirectory(prefix="solvers-", dir=workspace) as directory:
+        try:
+            while pending:
+                now = time.monotonic()
+                if is_cancelled():
+                    cancelled, forced = True, "cancelled"
+                    break
+                if now >= hard_deadline:
+                    forced = "supervisor_deadline"
+                    break
+                while waiting and sum(procs[k].exitcode is None for k in pending if k in procs) < parallel:
+                    key = waiting.pop(0)
+                    if time.monotonic() >= solver_deadline:
+                        pending.remove(key)
+                        record(key, *collect(key))
+                    else:
+                        launch(key, directory)
+                if now >= sampled_at:
+                    for key in pending & procs.keys():
+                        sample = linux_metrics(procs[key].pid)
+                        o = observations[key]
+                        if sample and sample["start_ticks"] == o.setdefault("start_ticks", sample["start_ticks"]):
+                            o.update(sample)
+                    sampled_at = now + .025
+                    if "exact" in pending and "exact" in observations and now >= exact_checkpoint:
+                        record_exact(observations["exact"])
+                        exact_checkpoint = now + .25
+                # Reap before classifying the exit or accepting the atomic reply.
+                for key in procs:
+                    if key in pending and procs[key].exitcode is not None:
+                        pending.remove(key)
+                        record(key, *collect(key))
+                if full_proof and pending:
+                    forced = "proof_race"
+                    break
+                if pending:
+                    time.sleep(.025)
+        finally:
+            res["timings"]["solver_wait_s"] = round(time.monotonic() - wait_started, 4)
+            cleanup_started = time.monotonic()
+            for p in procs.values():
                 if p.is_alive():
-                    p.kill()
-            p.join(timeout=1)
-        q.close()
-        q.cancel_join_thread()
-        res["timings"]["solver_cleanup_s"] = round(time.monotonic() - cleanup_started, 4)
+                    p.terminate()
+                    p.join(1)
+                    if p.is_alive():
+                        p.kill()
+                p.join(timeout=1)
+            for key in chosen:
+                if key in pending and forced:
+                    if key in procs:
+                        record(key, *collect(key, forced))
+                    elif forced != "cancelled":
+                        record(key, "stopped" if forced == "proof_race" else "timeout", {"reason": forced})
+            res["timings"]["solver_cleanup_s"] = round(time.monotonic() - cleanup_started, 4)
+
     if cancelled:
         res["diagnostics"].append("Cancelled by user")
         return _complete(cp, res, t0, "CANCELLED")
 
     on_event({"stage": "VERIFYING", "message": "Comparing verified candidates and proof claims"})
-    return finalize(cp, candidates, res, duals, t0)
+    result = finalize(cp, candidates, res, duals, t0)
+    if "exact" in observations:
+        o = observations["exact"]
+        o["verified_fallback_completed"] = result.get("best_solver") not in (None, "exact") and bool(
+            result.get("verification", {}).get("valid")
+        )
+        record_exact(o)
+    return result
 
 
 def _kpis(cp, vals):

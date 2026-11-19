@@ -12,6 +12,7 @@ import time
 
 from worker_resources import marked_processes, process_info, terminate_execution
 import containment
+from optimization.solver_process import signal_name
 
 MAX_RESULT_BYTES = 8 * 1024 * 1024
 MAX_EVENT_BYTES = 4096
@@ -189,17 +190,48 @@ class Execution:
                 self.process.wait(timeout=0.5)
             except subprocess.TimeoutExpired:
                 info["orphans_remaining"] += 1
+        exact = self._exact_observation()
         # The worker is a subreaper: collect only known execution descendants.
         for pid in self.owned_pids:
             if self.process and pid == self.process.pid:
                 continue
+            identity = process_info(pid)
+            if not identity or (pid, identity["start"]) not in self.owned_identities:
+                continue
             try:
-                os.waitpid(pid, os.WNOHANG)
+                reaped, status, usage = os.wait4(pid, os.WNOHANG)
             except ChildProcessError:
-                pass
+                continue
+            if reaped and exact and exact["pid"] == pid and identity["start"] == exact.get("start_ticks"):
+                code = os.waitstatus_to_exitcode(status)
+                exact.update(exit_code=code, signal=signal_name(code), child_reaped=True,
+                             cpu_s=round(usage.ru_utime + usage.ru_stime, 6),
+                             peak_rss_bytes=usage.ru_maxrss * 1024)
+        if exact is not None:
+            if exact["reason"] == "running":
+                exact["reason"] = "worker_supervisor_shutdown"
+                exact["verified_fallback_completed"] = False
+            exact["process_tree_orphans"] = info["orphans_remaining"]
+            exact["execution_exit_code"] = self.process.returncode if self.process else None
+            info["exact_solver_diagnostics"] = exact
         self.parent_socket.close()
         self.temp.cleanup()
         return {**info, **isolation, "duration_s": time.monotonic() - self.started,
                 "hub_peak_rss_bytes": self.peak_parent_rss,
                 "solver_children_peak_rss_bytes": self.peak_children_rss,
                 "execution_peak_rss_bytes": self.peak_total_rss}
+
+    def _exact_observation(self):
+        path = self.directory / "exact-observation.json"
+        try:
+            with path.open("rb") as stream:
+                raw = stream.read(MAX_EVENT_BYTES + 1)
+            if len(raw) > MAX_EVENT_BYTES:
+                return None
+            event = json.loads(raw)
+            if (isinstance(event, dict) and type(event.get("pid")) is int
+                    and event.get("solver") == "exact" and isinstance(event.get("reason"), str)):
+                return event
+        except (OSError, ValueError):
+            pass
+        return None

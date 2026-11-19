@@ -4,6 +4,7 @@ import random
 import sys
 from functools import lru_cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
 
@@ -12,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from optimization import adapter_cpsat, adapter_highs, exact_engine, hub, verifier  # noqa: E402
 from optimization.canonical import (InvalidInput, ProblemIn, UnsupportedConstraint, canonicalize,  # noqa: E402
                                     objective_key)
+from optimization.solver_process import SolverMailbox  # noqa: E402
 
 
 def mk(stocks, parts, kerf=0, head=0, tail=0, rmin=0, objectives=("stock_count",), constraints=()):
@@ -65,13 +67,20 @@ def isolated(module, cp):
     import multiprocessing as mp
     key = {exact_engine: "exact", adapter_highs: "highs", adapter_cpsat: "ortools"}[module]
     ctx = mp.get_context("spawn")
-    q = ctx.Queue()
-    p = ctx.Process(target=hub._child, args=(key, cp, 20, exact_engine.construct(cp), None, q))
-    p.start()
-    _, outcome, res = q.get(timeout=60)
-    p.join()
-    assert outcome == "ok", res
-    return res
+    with TemporaryDirectory() as directory:
+        mailbox = SolverMailbox(Path(directory) / "solver.json")
+        p = ctx.Process(target=hub._child, args=(key, cp, 20, exact_engine.construct(cp), None, mailbox))
+        p.start()
+        try:
+            p.join(60)
+            assert p.exitcode == 0, p.exitcode
+            _, outcome, res = mailbox.read()
+        finally:
+            if p.is_alive():
+                p.kill()
+                p.join(2)
+        assert outcome == "ok", res
+        return res
 
 
 def random_case(rng):

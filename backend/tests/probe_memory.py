@@ -1,13 +1,14 @@
 """Probe: smallest per-process virtual-memory cap at which each native solver still runs."""
 import multiprocessing as mp
-import queue
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from optimization import hub  # noqa: E402
 from optimization.canonical import ProblemIn, canonicalize  # noqa: E402
+from optimization.solver_process import SolverMailbox  # noqa: E402
 
 if __name__ == "__main__":
     cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 6000}],
@@ -16,12 +17,16 @@ if __name__ == "__main__":
     ctx = mp.get_context("spawn")
     for mb in [int(x) for x in sys.argv[1:]]:
         for key in ["ortools", "highs", "exact"]:
-            q = ctx.Queue()
-            p = ctx.Process(target=hub._child, args=(key, cp, 5, None, None, q, mb))
-            p.start()
-            p.join(30)
-            try:
-                r = q.get(timeout=2)
-                print(mb, key, r[1], r[2] if r[1] != "ok" else r[2]["status"])
-            except queue.Empty:
-                print(mb, key, "no result, exit", p.exitcode)
+            with TemporaryDirectory() as temporary:
+                mailbox = SolverMailbox(Path(temporary) / "solver.json")
+                process = ctx.Process(target=hub._child, args=(key, cp, 5, None, None, mailbox, mb))
+                process.start()
+                process.join(30)
+                if process.is_alive():
+                    process.kill()
+                    process.join(2)
+                try:
+                    _, outcome, reply = mailbox.read()
+                    print(mb, key, outcome, reply["status"] if outcome == "ok" else reply["reason"])
+                except (OSError, ValueError):
+                    print(mb, key, "no valid result, exit", process.exitcode)

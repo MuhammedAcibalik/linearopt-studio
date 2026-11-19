@@ -4,7 +4,6 @@ Components: multiplicity-aware constructive heuristic (incumbent), lexicographic
 branch-and-bound over bar patterns with valid relaxation bounds and dominance memoization.
 Supported subset documented in docs/PROPRIETARY_SOLVER_DESIGN.md.
 """
-import sys
 import time
 from collections import Counter
 from fractions import Fraction
@@ -14,14 +13,19 @@ from functools import lru_cache
 from . import physical
 from .canonical import objective_key
 
-ENGINE_VERSION = "lo-exact/0.2.0"
+ENGINE_VERSION = "lo-exact/0.3.0"
 SUPPORTED_OBJECTIVES = {"stock_count", "material_cost", "total_stock_length", "scrap_length", "distinct_patterns"}
 SUPPORTED_CONSTRAINTS = {"max_pieces_per_pattern"}
 ADDITIVE = {"stock_count", "material_cost", "total_stock_length", "scrap_length"}
-MEMO_LIMIT = 150_000  # bounded dominance memo keeps the engine inside its memory budget
+MIB = 1024 * 1024
+STACK_STATE_BYTES = 96 * MIB
+MEMO_BYTES = 32 * MIB
+BOUND_CACHE_BYTES = 16 * MIB
+COEFFICIENT_CACHE_BYTES = 16 * MIB
+MEMO_LIMIT = 150_000
 
 
-class _Timeout(Exception):
+class _SearchStop(Exception):
     pass
 
 
@@ -58,6 +62,8 @@ def construct(cp, deadline=None):
         first = max((i for i in range(len(parts)) if R[i] > 0), key=lambda i: parts[i]["l"])
         best = None
         for s_idx, s in enumerate(stocks):
+            if deadline is not None and time.monotonic() >= deadline:
+                return None
             if (avail[s_idx] is not None and avail[s_idx] <= 0) or s["material"] != parts[first]["material"]:
                 continue
             if parts[first]["w"] > s["C"]:
@@ -113,37 +119,51 @@ def _lower_bounds(cp, R, objectives):
     return out
 
 
-def _patterns_with(cp, first, R, avail, deadline=None):
-    """Lazily yields every feasible bar pattern containing `first` (greedy-fullest first), bounded by demand."""
-    parts, stocks = cp["parts"], cp["stocks"]
+def _patterns_with(cp, first, remaining, avail, compatible, deadline):
+    """Every pattern containing first, in descending count order.
+
+    A cursor retains only positive choices. The caller restores demand and
+    stock availability before resuming this cursor after a child branch.
+    """
+    parts = cp["parts"]
     maxp = _maxp(cp)
-    for s_idx, s in enumerate(stocks):
-        if (avail[s_idx] is not None and avail[s_idx] <= 0) or s["material"] != parts[first]["material"]:
+    first_width = parts[first]["w"]
+    for s_idx, stock in enumerate(cp["stocks"]):
+        capacity = stock["C"]
+        if (avail[s_idx] is not None and avail[s_idx] <= 0) or stock["material"] != parts[first]["material"]:
             continue
-        if parts[first]["w"] > s["C"]:
-            continue
-        comp = [i for i in range(len(parts)) if R[i] > 0 and parts[i]["material"] == s["material"]
-                and parts[i]["w"] <= s["C"] and i != first]
-        counts = [0] * len(parts)
-
-        def rec(j, cap, n):
-            if deadline is not None and time.monotonic() >= deadline:
-                raise _Timeout()
-            if j == len(comp):
-                yield s_idx, tuple(counts)
-                return
-            i = comp[j]
-            mx = min(R[i], cap // parts[i]["w"], maxp - n)
-            for c in range(mx, -1, -1):
-                counts[i] = c
-                yield from rec(j + 1, cap - c * parts[i]["w"], n + c)
-            counts[i] = 0
-
-        top = min(R[first], s["C"] // parts[first]["w"], maxp)
-        for c0 in range(top, 0, -1):
-            counts[first] = c0
-            yield from rec(0, s["C"] - c0 * parts[first]["w"], c0)
-        counts[first] = 0
+        indices = compatible[s_idx]
+        top = min(remaining[first], capacity // first_width, maxp)
+        for forced in range(top, 0, -1):
+            free, slots = capacity - forced * first_width, maxp - forced
+            trail = []
+            cursor = 0
+            while True:
+                if time.monotonic() >= deadline:
+                    raise _SearchStop("search_time_limit")
+                while cursor < len(indices) and free and slots:
+                    i = indices[cursor]
+                    if i != first:
+                        width = parts[i]["w"]
+                        count = min(remaining[i], free // width, slots)
+                        if count:
+                            trail.append((cursor, count, free, slots))
+                            free -= count * width
+                            slots -= count
+                    cursor += 1
+                # first is always chosen as the first residual part in canonical
+                # order for this material. The sparse key must also be stable
+                # for a different forced part on another path.
+                yield s_idx, tuple(sorted([(first, forced)] + [(indices[pos], count) for pos, count, _, _ in trail]))
+                if not trail:
+                    break
+                pos, count, free, slots = trail.pop()
+                count -= 1
+                if count:
+                    trail.append((pos, count, free, slots))
+                    free -= count * parts[indices[pos]]["w"]
+                    slots -= count
+                cursor = pos + 1
 
 
 def solve(cp, time_limit, incumbent=None):
@@ -151,7 +171,6 @@ def solve(cp, time_limit, incumbent=None):
     unsupported = [o for o in objectives if o not in SUPPORTED_OBJECTIVES]
     if unsupported or set(cp["constraints"]) - SUPPORTED_CONSTRAINTS:
         return {"status": "incompatible", "reason": f"objectives not supported: {unsupported}"}
-    sys.setrecursionlimit(1_000_000)
     t0 = time.monotonic()
     deadline = t0 + time_limit
     parts, stocks = cp["parts"], cp["stocks"]
@@ -171,7 +190,7 @@ def solve(cp, time_limit, incumbent=None):
     if root is None:
         return {"status": "infeasible", "basis": "a demanded material has no usable stock", "nodes": 0}
     root_key = tuple(root.get(o, 0) for o in objectives)
-    stats = {"nodes": 0}
+    stats = {"nodes": 0, "max_search_depth": 0, "patterns_generated": 0, "pattern_generation_s": 0.0}
     memo = {}
     limited = [i for i, s in enumerate(stocks) if s["avail"] is not None]
 
@@ -189,7 +208,20 @@ def solve(cp, time_limit, incumbent=None):
         groups = [(k, tuple(i for i in ids if parts[i]["w"] * (k + 1) > cap)) for k in range(1, 9)]
         materials.append((ids, ss, cap, ratios, groups))
 
-    @lru_cache(maxsize=8192)
+    compatible = [
+        tuple(i for i, part in enumerate(parts) if part["material"] == stock["material"] and part["w"] <= stock["C"])
+        for stock in stocks
+    ]
+    pattern_width = max((min(len(indices), _maxp(cp), stock["C"] // min(parts[i]["w"] for i in indices))
+                         for stock, indices in zip(stocks, compatible) if indices), default=0)
+    # Conservative accounting for CPython frame/cursor objects, sparse trail
+    # and undo entries. This is a search admission bound, not a measured RSS cap.
+    # RLIMIT_AS remains the enforced process boundary independently of estimates.
+    depth_limit = STACK_STATE_BYTES // (4096 + 256 * pattern_width)
+    demand_key_bytes = 256 + 40 * (len(parts) + len(limited))
+    memo_limit = min(MEMO_LIMIT, MEMO_BYTES // demand_key_bytes)
+
+    @lru_cache(maxsize=min(8192, BOUND_CACHE_BYTES // demand_key_bytes))
     def remaining_bound(R):
         result = {o: 0 for o in additive}
         for ids, _, cap, ratios, groups in materials:
@@ -206,73 +238,112 @@ def solve(cp, time_limit, incumbent=None):
                 result[o] += (weight * ratio.numerator + ratio.denominator - 1) // ratio.denominator
         return tuple(result[o] for o in additive)
 
-    @lru_cache(maxsize=4096)
-    def coefficients(s_idx, counts):
-        values = physical.additive_coeffs(cp, s_idx, counts)
+    def dense(pattern):
+        counts = [0] * len(parts)
+        for i, count in pattern:
+            counts[i] = count
+        return tuple(counts)
+
+    @lru_cache(maxsize=min(4096, COEFFICIENT_CACHE_BYTES // (256 + 128 * pattern_width)))
+    def coefficients(s_idx, pattern):
+        values = physical.additive_coeffs(cp, s_idx, dense(pattern))
         return tuple(values[o] for o in additive)
 
-    def bound_key(acc, R, distinct):
-        lb = dict(zip(additive, remaining_bound(tuple(R))))
-        return tuple(distinct if o == "distinct_patterns" else acc[o] + lb[o] for o in objectives)
+    remaining = list(R0)
+    avail = [s["avail"] for s in stocks]
+    acc = dict.fromkeys(additive, 0)
+    used = Counter()
 
-    def dfs(R, avail, acc, used):
+    def options(depth):
+        if time.monotonic() >= deadline:
+            raise _SearchStop("search_time_limit")
         stats["nodes"] += 1
-        if stats["nodes"] % 64 == 0 and time.monotonic() > deadline:
-            raise _Timeout()
-        if not any(R):
-            vals = dict(acc)
-            vals["distinct_patterns"] = len(used)
-            key = tuple(vals[o] for o in objectives)
+        stats["max_search_depth"] = max(stats["max_search_depth"], depth)
+        if not any(remaining):
+            values = {**acc, "distinct_patterns": len(used)}
+            key = tuple(values[o] for o in objectives)
             if best["key"] is None or key < best["key"]:
-                best["plan"] = [(s, c, r) for (s, c), r in used.items()]
+                best["plan"] = [(s, dense(pattern), reps) for (s, pattern), reps in used.items()]
                 best["key"] = key
-            return
-        # Remaining finite stock capacity is a necessary condition, never a
-        # packing sufficiency claim. Infinite stock leaves the test vacuous.
+            return None
+        # Remaining finite stock capacity is a necessary condition, never a packing sufficiency claim.
         for ids, ss, _, _, _ in materials:
-            if all(avail[j] is not None for j in ss) and sum(parts[i]["w"] * R[i] for i in ids) > sum(stocks[j]["C"] * avail[j] for j in ss):
-                return
-        bk = bound_key(acc, R, len(used))
-        if bk is None or (best["key"] is not None and bk >= best["key"]):
-            return
+            if all(avail[j] is not None for j in ss) and sum(parts[i]["w"] * remaining[i] for i in ids) > sum(stocks[j]["C"] * avail[j] for j in ss):
+                return None
+        demand = tuple(remaining)
+        lb = dict(zip(additive, remaining_bound(demand)))
+        key = tuple(len(used) if o == "distinct_patterns" else acc[o] + lb[o] for o in objectives)
+        if best["key"] is not None and key >= best["key"]:
+            return None
         if use_memo:
-            state = (tuple(R), tuple(avail[i] for i in limited))
+            state = (demand, tuple(avail[i] for i in limited))
             accv = tuple(acc[o] for o in additive)
             prev = memo.get(state)
             if prev is not None and accv >= prev:
-                return
-            if len(memo) < MEMO_LIMIT:
+                return None
+            if len(memo) < memo_limit:
                 memo[state] = accv
-        first = max((i for i in range(len(parts)) if R[i] > 0), key=lambda i: parts[i]["l"])
-        for s_idx, counts in _patterns_with(cp, first, list(R), list(avail), deadline):
-            coef = dict(zip(additive, coefficients(s_idx, counts)))
-            for i, c in enumerate(counts):
-                R[i] -= c
-            if avail[s_idx] is not None:
-                avail[s_idx] -= 1
-            for o in additive:
-                acc[o] += coef[o]
-            used[(s_idx, counts)] += 1
-            dfs(R, avail, acc, used)
-            used[(s_idx, counts)] -= 1
-            if not used[(s_idx, counts)]:
-                del used[(s_idx, counts)]
-            for o in additive:
-                acc[o] -= coef[o]
-            if avail[s_idx] is not None:
-                avail[s_idx] += 1
-            for i, c in enumerate(counts):
-                R[i] += c
+        if depth >= depth_limit:
+            # An open branch remains. Neither exhaustive optimality nor
+            # infeasibility follows from stopping at the state budget.
+            raise _SearchStop("search_state_budget")
+        first = max((i for i, qty in enumerate(remaining) if qty), key=lambda i: parts[i]["l"])
+        return _patterns_with(cp, first, remaining, avail, compatible, deadline)
 
-    complete = True
+    def apply(move, direction):
+        choice, coef = move
+        s_idx, pattern = choice
+        for i, count in pattern:
+            remaining[i] -= direction * count
+        if avail[s_idx] is not None:
+            avail[s_idx] -= direction
+        for o, value in zip(additive, coef):
+            acc[o] += direction * value
+        used[choice] += direction
+        if not used[choice]:
+            del used[choice]
+
+    stop_reason = None
     if best["key"] is None or best["key"] > root_key:
+        stack = []
         try:
-            dfs(list(R0), [s["avail"] for s in stocks], {o: 0 for o in additive}, Counter())
-        except _Timeout:
-            complete = False
+            root_options = options(0)
+            if root_options is not None:
+                stack.append((root_options, None))
+            while stack:
+                cursor, previous = stack[-1]
+                started = time.monotonic()
+                choice = next(cursor, None)
+                stats["pattern_generation_s"] += time.monotonic() - started
+                if choice is None:
+                    stack.pop()
+                    if previous is not None:
+                        apply(previous, -1)
+                    continue
+                stats["patterns_generated"] += 1
+                move = (choice, coefficients(*choice))
+                apply(move, 1)
+                children = options(len(stack))
+                if children is None:
+                    apply(move, -1)
+                else:
+                    stack.append((children, move))
+        except _SearchStop as exc:
+            stop_reason = exc.args[0]
+        except MemoryError:
+            # Unwind the search and keep the best plan already constructed.
+            # The child classifies the observed address-space evidence.
+            stop_reason = "search_memory_error"
+        finally:
+            stack.clear()
+    complete = stop_reason is None
     duration = time.monotonic() - t0
-    base = {"nodes": stats["nodes"], "duration_s": round(duration, 4), "first_feasible_s": first_feasible,
-            "lower_bound": list(root_key), "engine": ENGINE_VERSION}
+    stats["pattern_generation_s"] = round(stats["pattern_generation_s"], 4)
+    bound_cache = remaining_bound.cache_info()
+    base = {**stats, "duration_s": round(duration, 4), "first_feasible_s": first_feasible,
+            "lower_bound": list(root_key), "engine": ENGINE_VERSION, "stop_reason": stop_reason,
+            "search_depth_limit": depth_limit, "memo_entries": len(memo), "memo_limit": memo_limit,
+            "bound_cache_hits": bound_cache.hits, "bound_cache_misses": bound_cache.misses}
     if best["plan"] is None:
         if complete:
             return {**base, "status": "infeasible", "basis": "exhaustive branch-and-bound found no feasible plan"}

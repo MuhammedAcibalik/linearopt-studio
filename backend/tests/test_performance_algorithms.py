@@ -63,7 +63,7 @@ def test_timeout_preserves_incumbent_and_does_not_claim_completion():
     inc = exact_engine.construct(cp)
     assert primal.improve(cp, inc, time.monotonic() - 1) == inc
     result = exact_engine.solve(cp, 0, inc)
-    assert result["status"] == "feasible"
+    assert result["status"] == "feasible" and result["stop_reason"] == "search_time_limit"
     assert hub._evaluate(cp, result["plan"])[1]["valid"]
 
 
@@ -160,3 +160,173 @@ def test_checked_bound_reuse_is_bounded_and_recomputes_for_a_new_snapshot(monkey
         cert = {"format": "farley/v2", "canonical_hash": cp["hash"], "objective": "stock_count", "profits": [1], "value": 5}
         assert certification.check_certificate(cp, cert) == certification.check_certificate(cp, cert) == 5
     assert len(calls) == 40 and len(certification._checked_farley) == 32
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_sparse_pattern_cursor_matches_exhaustive_counts(seed):
+    from optimization import physical
+
+    rng = random.Random(seed)
+    cp = canonicalize(ProblemIn(stocks=[
+        {"code": "A", "length_mm": "16", "material": "M", "quantity": 2},
+        {"code": "B", "length_mm": "18", "material": "M"},
+        {"code": "C", "length_mm": "20", "material": "N"},
+    ], parts=[{"code": str(i), "length_mm": str(rng.randrange(2, 7)),
+               "material": "M" if i < 3 else "N", "quantity": rng.randrange(1, 4)} for i in range(4)],
+        rules={"kerf_mm": "0.2", "head_trim_mm": "1", "tail_trim_mm": "1", "min_remnant_mm": "2"},
+        constraints=[{"type": "max_pieces_per_pattern", "value": 4}]))
+    remaining = [p["d"] for p in cp["parts"]]
+    first = seed % len(remaining)
+    available = [0 if seed % 2 and s["avail"] is not None else s["avail"] for s in cp["stocks"]]
+    compatible = [tuple(i for i, p in enumerate(cp["parts"])
+                        if p["material"] == s["material"] and p["w"] <= s["C"]) for s in cp["stocks"]]
+    expected = []
+    order = [first, *(i for i in range(len(remaining)) if i != first)]
+    for stock, _ in enumerate(cp["stocks"]):
+        if available[stock] == 0:
+            continue
+        candidates = [c for c in itertools.product(*(range(d + 1) for d in remaining))
+                      if c[first] and physical.fits(cp, stock, c)]
+        expected.extend((stock, c) for c in sorted(candidates, key=lambda c: tuple(c[i] for i in order), reverse=True))
+    observed = []
+    for stock, sparse in exact_engine._patterns_with(cp, first, remaining, available, compatible, time.monotonic() + 2):
+        dense = dict(sparse)
+        observed.append((stock, tuple(dense.get(i, 0) for i in range(len(remaining)))))
+    assert observed == expected
+
+
+def test_search_state_budget_preserves_primal_and_does_not_claim_exhaustion(monkeypatch):
+    cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 10}],
+        parts=[{"code": "A", "length_mm": 6, "quantity": 7}, {"code": "B", "length_mm": 5, "quantity": 7}],
+        objectives=["distinct_patterns", "stock_count"]))
+    monkeypatch.setattr(exact_engine, "STACK_STATE_BYTES", 1)
+    result = exact_engine.solve(cp, 2)
+    assert result["stop_reason"] == "search_state_budget"
+    assert result["status"] == "feasible" and result["levels_proven"] == 0
+    _, candidate, _ = hub.inspect_evidence(cp, "exact", result)
+    assert candidate is not None
+    assert hub.finalize(cp, [candidate])["status"] == "FEASIBLE_NOT_PROVEN"
+
+    monkeypatch.setattr(exact_engine, "construct", lambda *args: None)
+    empty = exact_engine.solve(cp, 2)
+    assert empty["status"] == "unknown" and empty["stop_reason"] == "search_state_budget"
+
+
+def test_memory_exhaustion_during_search_preserves_last_constructed_plan(monkeypatch):
+    cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 10}],
+        parts=[{"code": "A", "length_mm": 6, "quantity": 7}, {"code": "B", "length_mm": 5, "quantity": 7}],
+        objectives=["distinct_patterns", "stock_count"]))
+
+    def exhausted(*args):
+        raise MemoryError
+
+    monkeypatch.setattr(exact_engine, "_patterns_with", exhausted)
+    result = exact_engine.solve(cp, 1)
+    assert result["stop_reason"] == "search_memory_error"
+    assert result["status"] == "feasible" and result["levels_proven"] == 0
+    assert hub._evaluate(cp, result["plan"])[1]["valid"]
+
+
+@pytest.mark.parametrize("case_name", ["300x50k", "300x100k", "600x50k", "600x100k"])
+def test_previously_crashing_industrial_exact_process_keeps_a_verified_plan(case_name):
+    from scripts.profile_exact_engine import fixture
+
+    cp = fixture(case_name)
+    result = hub.run(cp, requested=["exact"], time_limit=5)
+    exact = next(a for a in result["attempts"] if a["solver"] == "exact")
+    receipt = exact["process_diagnostics"]
+    assert receipt["exit_code"] == 0 and receipt["signal"] is None and receipt["child_reaped"]
+    assert receipt["reason"] in {"search_time_limit", "search_state_budget"}
+    assert receipt["search"]["max_search_depth"] > 0
+    assert receipt["canonical_hash"] == cp["hash"]
+    assert receipt["part_types"] == len(cp["parts"])
+    assert receipt["total_demand"] == sum(p["d"] for p in cp["parts"])
+    assert receipt["rlimit_as_bytes"] == [768 * 1024**2] * 2
+    assert receipt["peak_rss_bytes"] < 256 * 1024**2
+    assert exact["verified"] and receipt["verified_incumbent_retained"]
+    assert result["status"] == "FEASIBLE_NOT_PROVEN" and certification.verify_result(cp, result)
+
+
+def _typed_child_failure(key, cp, budget, incumbent, injection, mailbox, mem_mb=None, parent_pid=None):
+    def exhaust(*args):
+        chunks = []
+        while True:
+            chunks.append(bytearray(1024**2))
+
+    exact_engine.solve = exhaust
+    hub._child(key, cp, budget, incumbent, injection, mailbox, 192, parent_pid)
+
+
+def test_real_address_space_exhaustion_reports_without_losing_hub_incumbent(monkeypatch):
+    from scripts.profile_exact_engine import fixture
+
+    monkeypatch.setattr(hub, "_child", _typed_child_failure)
+    cp = fixture("medium")
+    result = hub.run(cp, requested=["exact"], time_limit=2)
+    exact = result["attempts"][0]
+    receipt = exact["process_diagnostics"]
+    assert exact["outcome"] == "resource_limited"
+    assert receipt["exception"] == "MemoryError" and receipt["reason"] == "rlimit_as_exhaustion"
+    assert receipt["exit_code"] == 0 and receipt["peak_virtual_bytes"] <= 192 * 1024**2
+    assert receipt["verified_incumbent_retained"] and receipt["verified_fallback_completed"]
+    assert result["status"] in ("FEASIBLE_NOT_PROVEN", "GLOBAL_OPTIMAL")
+    assert result["verification"]["valid"] and certification.verify_result(cp, result)
+
+
+def _abnormal_exact_child(key, cp, budget, incumbent, injection, mailbox, mem_mb=None, parent_pid=None):
+    import os
+    import resource
+    import signal
+
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    if injection == "crash":
+        os.kill(os.getpid(), signal.SIGSEGV)
+    # Returning without an atomic reply is an IPC failure even with exit zero.
+
+
+@pytest.mark.parametrize(("injection", "exit_code", "signal_name", "reason", "outcome"), [
+    ("crash", -11, "SIGSEGV", "segmentation_fault", "crashed"),
+    (None, 0, None, "ipc_result_missing", "ipc_error"),
+])
+def test_real_exit_classification_distinguishes_signal_from_missing_reply(monkeypatch, injection, exit_code, signal_name, reason, outcome):
+    from scripts.profile_exact_engine import fixture
+
+    monkeypatch.setattr(hub, "_child", _abnormal_exact_child)
+    cp = fixture("medium")
+    result = hub.run(cp, requested=["exact"], time_limit=2, inject={"exact": injection})
+    attempt = result["attempts"][0]
+    receipt = attempt["process_diagnostics"]
+    assert (receipt["exit_code"], receipt["signal"], receipt["reason"], attempt["outcome"]) == (exit_code, signal_name, reason, outcome)
+    assert receipt["verified_fallback_completed"] and certification.verify_result(cp, result)
+
+
+def test_real_industrial_supervisor_cancel_reaps_exact_search():
+    from execution_process import arm_subreaper
+    from scripts.profile_exact_engine import measure
+
+    arm_subreaper()
+    row = measure("600x100k", 30, 1, cancel=True)
+    assert row["cancellation_cleanup_s"] < 3
+    assert row["cleanup"]["orphans_remaining"] == 0
+    receipt = row["cleanup"]["exact_solver_diagnostics"]
+    assert receipt["reason"] == "worker_supervisor_shutdown"
+    assert receipt["verified_incumbent_retained"]
+    assert receipt["process_tree_orphans"] == 0
+    assert receipt["exit_code"] in (-15, -9) and receipt["child_reaped"]
+
+
+
+def test_injected_python_exception_is_typed_and_message_is_omitted():
+    from scripts.profile_exact_engine import fixture
+    from optimization.solver_process import classify_exit, exception_reason
+
+    result = hub.run(fixture("medium"), requested=["exact"], time_limit=2, inject={"exact": "exception"})
+    attempt = result["attempts"][0]
+    receipt = attempt["process_diagnostics"]
+    assert attempt["outcome"] == "error" and attempt["error"] == "python_exception"
+    assert receipt["exception"] == "RuntimeError" and receipt["exit_code"] == 0
+    assert "injected solver exception" not in str(attempt)
+    assert classify_exit(-9) == "abnormal_signal"
+    assert classify_exit(-9, events={"oom_kill": 1}) == "sigkill_with_job_oom_event"
+    assert classify_exit(-15, supervisor_reason="supervisor_deadline") == "supervisor_deadline"
+    assert exception_reason("RecursionError", {}) == "recursion_overflow"

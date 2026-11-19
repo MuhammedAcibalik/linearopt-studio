@@ -82,6 +82,7 @@ def financial_job(org="A", jid="job-A", project="project-A", state="COMPLETED"):
                        "attempts": [{"solver": "exact", "name": "Exact", "outcome": "optimal", "verified": True,
                                      "objective": [CENTS, 1], "lower_bound": [CENTS, 1], "lp_bound": CENTS,
                                      "basis": PRIVATE_TEXT, "reason": PRIVATE_TEXT, "error": PRIVATE_TEXT,
+                                     "process_diagnostics": {"canonical_hash": "internal-process-diagnostics"},
                                      "model": {"price": CENTS}, "verification_errors": [PRIVATE_TEXT], "duration_s": .01}],
                        "verification": {"valid": True, "verifier": "test", "checks": ["material balance", PRIVATE_TEXT],
                                         "errors": [PRIVATE_TEXT], "objective_values": {"material_cost": CENTS, "stock_count": 1}},
@@ -209,6 +210,7 @@ def test_financial_reads_all_roles_and_endpoints(api, role, path):
     assert response.status_code == 200
     body = response.json()
     FINANCIAL_RESPONSE_SCHEMAS[path].model_validate(body)
+    assert "process_diagnostics" not in response.text
     if role not in FINANCIAL:
         no_money(body)
     elif path == "/materials":
