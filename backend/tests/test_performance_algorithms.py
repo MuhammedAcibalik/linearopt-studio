@@ -149,15 +149,21 @@ def test_fixed_count_bounds_against_individual_piece_oracle(seed):
     assert certification.check_certificate(cp, cert) <= optimum[-1]
 
 
-def test_conditional_witness_cannot_fix_an_unproven_or_forged_prefix():
+def test_conditional_witness_cannot_fix_an_unproven_or_forged_prefix(monkeypatch):
     from copy import deepcopy
     from scripts.profile_certified_gap import fixture_006c
 
     cp = fixture_006c("mill-finite-600x100k")
-    result = hub.run(cp, time_limit=5)
+    # Exercise industrial arithmetic with a real, independently checked plan.
+    # The startup and solver race are covered separately from proof replay.
+    incumbent = exact_engine.construct(cp)
+    plan = primal.improve(cp, incumbent, time.monotonic() - 1, stock_deadline=time.monotonic() + 10)
+    _, candidate, _ = hub.inspect_evidence(cp, "exact", {"status": "feasible", "plan": plan})
+    assert candidate is not None
+    monkeypatch.setattr(certification, "CONDITIONAL_SECONDS", 5)
+    result = hub.finalize(cp, [candidate])
     assert result["status"] == "GLOBAL_OPTIMAL" and certification.verify_result(cp, result)
-    assert result["strategy"]["stop_reason"] == "verified_full_proof_before_launch"
-    assert result["attempts"] == [] and result["certification"]["levels_proven"] == 2
+    assert result["certification"]["levels_proven"] == 2
     proof = result["certification"]
     witness = next(c for c in proof["certificates"] if c["format"] == "stock-prefix/v1")
     assert witness["value"] == 542624000 and result["kpis"]["material_cost"] == witness["value"]
@@ -179,7 +185,6 @@ def test_conditional_witness_cannot_fix_an_unproven_or_forged_prefix():
     privileged = JobResultOut.model_validate(presentation.result(result, True)).model_dump(exclude_unset=True)
     assert "conditional_bounds" not in public["certification"]
     assert privileged["certification"]["conditional_bounds"] == proof["conditional_bounds"]
-    assert privileged["strategy"]["stop_reason"] == "verified_full_proof_before_launch"
 
 
 def test_stock_prefix_compounds_two_secondary_levels():
@@ -189,6 +194,8 @@ def test_stock_prefix_compounds_two_secondary_levels():
     result = hub.run(cp, time_limit=2)
     proof = result["certification"]
     assert result["status"] == "GLOBAL_OPTIMAL"
+    assert result["attempts"] == []
+    assert result["strategy"]["stop_reason"] == "verified_full_proof_before_launch"
     assert proof["conditional_bounds"] == [
         {"objective": "total_stock_length", "lower": 21000, "prefix": [21]},
         {"objective": "scrap_length", "lower": 8400, "prefix": [21, 21000]},

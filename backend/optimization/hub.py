@@ -305,7 +305,11 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             on_event({"stage": "INCUMBENT", "message": "Verified constructive incumbent", "objective": list(key)})
         else:
             inc = None
-    improved = primal.improve(cp, inc, min(t0 + time_limit * .1, time.monotonic() + 1.0))
+    improve_started = time.monotonic()
+    # Stock-only repricing runs after primal verification. A slow first
+    # incumbent must not silently consume all of this cheap improvement slot.
+    stock_deadline = min(t0 + time_limit, improve_started + min(.25, time_limit * .1))
+    improved = primal.improve(cp, inc, min(t0 + time_limit * .1, improve_started + 1.0), stock_deadline)
     if improved is not None and improved != inc:
         pub, rep, key = _evaluate(cp, improved)
         if key is not None and (not candidates or key < min(c["key"] for c in candidates)):

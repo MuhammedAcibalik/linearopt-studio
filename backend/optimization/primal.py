@@ -116,11 +116,11 @@ def evacuate(cp, bars, deadline):
     return _plan([b for b in bars if any(b[1])])
 
 
-def improve(cp, incumbent, deadline):
+def improve(cp, incumbent, deadline, stock_deadline=None):
     """Deterministic multi-start proposals; incumbent survives every failure/timeout."""
     best = incumbent
     if best and cp["objectives"][:2] == ["stock_count", "material_cost"]:
-        best = _cheaper_stock(cp, best, deadline)
+        best = _cheaper_stock(cp, best, deadline if stock_deadline is None else stock_deadline)
     key = _key(cp, best) if best is not None else None
     if sum(p["d"] for p in cp["parts"]) > 30000 or len(cp["parts"]) > 250:
         return best
