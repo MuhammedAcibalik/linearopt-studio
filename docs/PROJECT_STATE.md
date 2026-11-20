@@ -8,4 +8,6 @@ TASK 006B, Exact Engine’in 768 MiB sınırında tükenen arama durumunu ve iki
 
 TASK 006C, sonlu stokları ve malzeme ayrımını hesaba katan bağımsız `farley/v3` sertifikasını ekledi. 100.000 parçalı sonlu stok örneğinde ilk hedefin sertifikalı alt sınırı 33.334’ten 49.760’a yükseldi ve doğrulanmış plana eşitlendi. CG’nin eşdeğer parça kodlarını gruplaması, ayrı endüstriyel örneklerde daha iyi doğrulanmış planlar üretti. [TASK 006C yöntem ve kanıt indeksi](TASK_006C_CERTIFIED_GAP.md)
 
+TASK 006D, bağımsız olarak sabitlenmiş stok sayısı altında `stock-prefix/v1` kanıtını ekledi. Sonlu stok örneğinde 49.760 çubuk ve 542.624.000 sent maliyet birlikte kanıtlandı. Aynı örnek yerel karşılaştırmada solver alt süreçleri açılmadan tamamlandı. [TASK 006D yöntem ve kanıt indeksi](TASK_006D_CONDITIONAL_CERTIFICATION.md)
+
 Üretim açılışı blokeli. Yerel Docker çalıştırıcısında yetki devredilmiş cgroup v2 iş izolasyonu bulunmuyor. Korunan staging koşusu ve harici uyarı teslimatı ayrı doğrulama gerektiriyor. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)

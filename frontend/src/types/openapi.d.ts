@@ -572,6 +572,8 @@ export interface components {
             certificates?: {
                 [key: string]: unknown;
             }[] | null;
+            /** Conditional Bounds */
+            conditional_bounds?: components["schemas"]["ConditionalBoundOut"][] | null;
             /** Guarantee */
             guarantee?: string | null;
             /** Level Records */
@@ -597,6 +599,14 @@ export interface components {
             proxy_url?: string | null;
             /** Publishable Key */
             publishable_key: string;
+        };
+        /** ConditionalBoundOut */
+        ConditionalBoundOut: {
+            /** Lower */
+            lower: number;
+            objective: components["schemas"]["ObjectiveKey"];
+            /** Prefix */
+            prefix: number[];
         };
         /** ConstraintIn */
         ConstraintIn: {
@@ -1437,6 +1447,8 @@ export interface components {
             rationale?: string | null;
             /** Selected */
             selected?: string[] | null;
+            /** Stop Reason */
+            stop_reason?: string | null;
             /** Unavailable */
             unavailable?: components["schemas"]["StrategySolverNoteOut"][] | null;
         };

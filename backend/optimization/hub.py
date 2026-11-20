@@ -194,7 +194,7 @@ def _complete(cp, res, started, status, best=None, proof=None):
     return res
 
 
-def finalize(cp, candidates, res=None, duals=None, started=None):
+def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=None):
     """Shared production/test aggregation: only independently checked evidence has proof authority."""
     started = started or time.monotonic()
     res = res if res is not None else {"hub": HUB_VERSION, "objectives": cp["objectives"], "attempts": [], "diagnostics": [], "limitations": []}
@@ -204,8 +204,10 @@ def finalize(cp, candidates, res=None, duals=None, started=None):
         if n and best and candidate["key"][:n] != best["key"][:n]:
             res["diagnostics"].append(candidate["solver"] + ": solver proof claim contradicted by a verified candidate")
     proof_started = time.monotonic()
-    proof = certification.certify(cp, best["key"] if best else None, duals)
+    proof = certification.certify(cp, best["key"] if best else None, duals, is_cancelled=is_cancelled)
     res.setdefault("timings", {})["certification_s"] = round(time.monotonic() - proof_started, 4)
+    if is_cancelled and is_cancelled():
+        return _complete(cp, res, started, "CANCELLED")
     if not best:
         failed = bool(res["attempts"]) and all(a["outcome"] in ("crashed", "error", "timeout", "ipc_error", "resource_limited") for a in res["attempts"])
         return _complete(cp, res, started, "PROVEN_INFEASIBLE" if proof["infeasible"] else "FAILED" if failed else "UNKNOWN", proof=proof)
@@ -317,6 +319,19 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     res["timings"]["selection_s"] = round(time.monotonic() - select_started, 4)
     res["strategy"] = {"selected": chosen, "incompatible": incompatible, "rationale": rationale,
                        "unavailable": [{"solver": k, "reason": r} for k, r in UNAVAILABLE.items()]}
+    if candidates and not inject and not requested and not is_cancelled():
+        probe_started = time.monotonic()
+        best = min(candidates, key=lambda c: c["key"])
+        proof = certification.early_stock_proof(
+            cp, initial, best["key"], min(t0 + time_limit, probe_started + certification.CONDITIONAL_SECONDS),
+            is_cancelled)
+        res["timings"]["early_certification_s"] = round(time.monotonic() - probe_started, 4)
+        if is_cancelled():
+            return _complete(cp, res, t0, "CANCELLED")
+        if proof:
+            res["strategy"].update(selected=[], stop_reason="verified_full_proof_before_launch")
+            on_event({"stage": "VERIFYING", "message": "Checking the independently proven incumbent"})
+            return _complete(cp, res, t0, "GLOBAL_OPTIMAL", best, proof)
     budget = min(time_limit, 10) if mode == "fast" else time_limit
     budget = max(0.5, budget - (time.monotonic() - t0))
     ctx = mp.get_context("spawn")
@@ -489,7 +504,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         return _complete(cp, res, t0, "CANCELLED")
 
     on_event({"stage": "VERIFYING", "message": "Comparing verified candidates and proof claims"})
-    result = finalize(cp, candidates, res, duals, t0)
+    result = finalize(cp, candidates, res, duals, t0, is_cancelled=is_cancelled)
     if "exact" in observations:
         o = observations["exact"]
         o["verified_fallback_completed"] = result.get("best_solver") not in (None, "exact") and bool(

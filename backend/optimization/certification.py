@@ -23,6 +23,8 @@ MAX_PATTERNS = 512
 MAX_STATES = 5000
 MAX_CERT_BYTES = 1024 * 1024
 PRICING_NODES = 4096
+CONDITIONAL_SECONDS = 0.25
+CONDITIONAL_OBJECTIVES = {"material_cost", "total_stock_length", "scrap_length", "reusable_remnant"}
 _checked_farley = OrderedDict()
 CHECKED_BOUND_CACHE = 32
 
@@ -228,7 +230,45 @@ def enumerated_certificate(cp, deadline=None):
     return certificate
 
 
-def check_certificate(cp, certificate, deadline=None):
+def _check_work(deadline, is_cancelled):
+    if is_cancelled and is_cancelled():
+        raise Uncertified("conditional_cancelled")
+    if time.monotonic() >= deadline:
+        raise Uncertified("conditional_time_limit")
+
+
+def _stock_prefix_lower(cp, prefix, objective, checkpoint):
+    from .bounds import fixed_stock_bounds
+
+    checkpoint()
+    bars = prefix[0]
+    if objective == "material_cost":
+        return fixed_stock_bounds(cp, bars, "cost", checkpoint)
+    fixed = dict(zip(cp["objectives"], prefix))
+    length = fixed.get("total_stock_length")
+    if objective == "total_stock_length":
+        return fixed_stock_bounds(cp, bars, "L", checkpoint)
+    parts_length = sum(p["l"] * p["d"] for p in cp["parts"])
+    pieces = sum(p["d"] for p in cp["parts"])
+    rules = cp["rules"]
+    kerf = rules["k"]
+    mandatory_loss = (pieces - bars) * kerf + bars * (
+        rules["h"] + rules["t"] + kerf * (int(rules["h"] > 0) + int(rules["t"] > 0)))
+    if objective == "scrap_length":
+        remnant = fixed.get("reusable_remnant", 0 if rules["rmin"] == 0 else None)
+        if remnant is None:
+            return mandatory_loss
+        lower = length if length is not None else fixed_stock_bounds(cp, bars, "L", checkpoint)
+        return max(mandatory_loss, lower - parts_length + remnant) if lower is not None else None
+    if rules["rmin"] == 0:
+        return 0
+    negative_length = -length if length is not None else fixed_stock_bounds(cp, bars, "L", checkpoint, sign=-1)
+    if negative_length is None:
+        return None
+    return min(0, negative_length + parts_length + fixed.get("scrap_length", mandatory_loss))
+
+
+def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
     """Reject missing branches, forged potentials, fixations, hashes and infeasibility.
 
     A potential <= edge_cost + child_potential for ALL legal choices is a lower
@@ -247,6 +287,16 @@ def check_certificate(cp, certificate, deadline=None):
             _require(isinstance(certificate["bounds"], dict) and all(integer(v) for v in certificate["bounds"].values()))
             _require(certificate["bounds"] == (_legacy_relaxation_bounds(cp) if kind == "relaxation/v1" else relaxation_bounds(cp)))
             return certificate["bounds"]
+        if kind == "stock-prefix/v1":
+            prefix, objective, value = certificate["prefix"], certificate["objective"], certificate["value"]
+            _require(isinstance(prefix, list) and 1 <= len(prefix) < len(cp["objectives"]))
+            _require(cp["objectives"][0] == "stock_count" and objective == cp["objectives"][len(prefix)]
+                     and objective in CONDITIONAL_OBJECTIVES)
+            _require(all(integer(v) and v.bit_length() <= 128 for v in prefix)
+                     and 1 <= prefix[0] <= sum(p["d"] for p in cp["parts"]))
+            lower = _stock_prefix_lower(cp, prefix, objective, lambda: _check_work(deadline, is_cancelled))
+            _require(lower is not None and integer(value) and value == lower)
+            return value
         if kind in ("farley/v1", "farley/v2", "farley/v3"):
             from . import bounds
             profits, objective = certificate["profits"], certificate["objective"]
@@ -322,13 +372,13 @@ def initial_proof(cp):
     return {"version": VERSION, "guarantee": "unproven", "certificates": [certificate], "levels_proven": 0}
 
 
-def evaluate_certificates(cp, certificates, key=None):
+def evaluate_certificates(cp, certificates, key=None, deadline=None, is_cancelled=None):
     """Reconstruct authority from checked evidence; never consume levels_proven."""
     validate_snapshot(cp)
     _require(isinstance(certificates, list) and 1 <= len(certificates) <= 16)
-    lower, vectors, impossible = {}, [], False
+    lower, vectors, impossible, conditional = {}, [], False, {}
     for certificate in certificates:
-        value = check_certificate(cp, certificate)
+        value = check_certificate(cp, certificate, deadline, is_cancelled)
         kind = certificate["format"]
         if kind == "necessary/v1" or (kind == "bellman/v1" and value is None):
             impossible = True
@@ -343,6 +393,11 @@ def evaluate_certificates(cp, certificates, key=None):
             if o == "total_stock_length" and cp["rules"]["rmin"] == 0:
                 v = value - sum(p["l"] * p["d"] for p in cp["parts"])
                 lower["scrap_length"] = max(lower.get("scrap_length", v), v)
+        elif kind == "stock-prefix/v1":
+            prefix = certificate["prefix"]
+            i = len(prefix)
+            _require(key is not None and prefix == list(key[:i]))
+            conditional[i] = max(value, conditional.get(i, value))
     _require(not impossible or key is None)
     relaxation = tuple(lower.get(o) for o in cp["objectives"])
     vectors.append(relaxation)
@@ -358,11 +413,91 @@ def evaluate_certificates(cp, certificates, key=None):
                 levels, source = prefix, "unconditional_relaxation_under_fixed_prefix" if vector is relaxation else "complete_lexicographic_bellman_potential"
         primary = [v[0] for v in vectors if v and v[0] is not None]
         _require(not primary or max(primary) <= key[0])
-    return {"levels_proven": levels, "method": source, "infeasible": impossible, "unconditional_bounds": lower,
-            "primary_lower": max((v[0] for v in vectors if v and v[0] is not None), default=None)}
+    assessment = {"levels_proven": levels, "method": source, "infeasible": impossible, "unconditional_bounds": lower,
+                  "primary_lower": max((v[0] for v in vectors if v and v[0] is not None), default=None)}
+    if conditional:
+        methods = [source] * levels
+        records = []
+        for i, value in sorted(conditional.items()):
+            # A certificate tied to the incumbent alone cannot authorize a
+            # fixation. Earlier checked evidence must already prove it.
+            _require(i <= levels and value <= key[i])
+            records.append({"objective": cp["objectives"][i], "lower": value, "prefix": list(key[:i])})
+            if i == levels and value == key[i]:
+                levels += 1
+                methods.append("fixed_stock_count_relaxation")
+                while levels < len(key) and relaxation[levels] == key[levels]:
+                    levels += 1
+                    methods.append("unconditional_relaxation_under_fixed_prefix")
+        assessment.update(levels_proven=levels, method=methods[-1], level_methods=methods, conditional_bounds=records)
+    return assessment
 
 
-def certify(cp, key=None, duals=None, enumerate_small=True):
+def _extend_stock_prefix(cp, certificates, key, assessment, deadline, is_cancelled):
+    if key is None or cp["objectives"][0] != "stock_count" or not key[0]:
+        return assessment, None
+    while 0 < assessment["levels_proven"] < len(key) and len(certificates) < 16:
+        i = assessment["levels_proven"]
+        objective, prefix = cp["objectives"][i], list(key[:i])
+        if objective not in CONDITIONAL_OBJECTIVES:
+            break
+        try:
+            value = _stock_prefix_lower(cp, prefix, objective, lambda: _check_work(deadline, is_cancelled))
+            previous = assessment["unconditional_bounds"].get(objective)
+            if value is None or (previous is not None and value <= previous):
+                break
+            candidate = {"format": "stock-prefix/v1", "canonical_hash": cp["hash"],
+                         "prefix": prefix, "objective": objective, "value": value}
+            checked = evaluate_certificates(cp, certificates + [candidate], key, deadline, is_cancelled)
+        except Uncertified as exc:
+            return assessment, str(exc)
+        except MemoryError:
+            return assessment, "conditional_memory_limit"
+        certificates.append(candidate)
+        assessment = checked
+        if assessment["levels_proven"] == i:
+            break
+    return assessment, None
+
+
+def _finish_proof(cp, proof, key, assessment, rejected):
+    proof.update(assessment, rejected_evidence=rejected)
+    proof["guarantee"] = "independent_infeasibility" if assessment["infeasible"] else "independent_global" if key is not None and assessment["levels_proven"] == len(cp["objectives"]) else "independent_prefix" if assessment["levels_proven"] else "unproven"
+    methods = assessment.get("level_methods", [assessment["method"]] * assessment["levels_proven"])
+    proof["level_records"] = [{"objective": o, "normalized_value": key[i], "method": methods[i],
+                               "conditioned_on": [{"objective": p, "normalized_value": key[j]} for j, p in enumerate(cp["objectives"][:i])]}
+                              for i, o in enumerate(cp["objectives"][:assessment["levels_proven"]])] if key is not None else []
+    return proof
+
+
+def early_stock_proof(cp, initial, key, deadline, is_cancelled):
+    """Cheap proof probe for a verified incumbent. Incomplete evidence never stops search."""
+    from . import bounds
+
+    if len(key) < 2 or cp["objectives"][0] != "stock_count" or cp["objectives"][1] not in CONDITIONAL_OBJECTIVES:
+        return None
+    certificates = list(initial["certificates"])
+    try:
+        _check_work(deadline, is_cancelled)
+        old = certificates[0]["bounds"]["stock_count"]
+        if old != key[0]:
+            profits = [1] * len(cp["parts"])
+            value = bounds.certify(cp, "stock_count", profits, node_limit=PRICING_NODES, separated=True)
+            if value != key[0]:
+                return None
+            certificates.append({"format": "farley/v3", "canonical_hash": cp["hash"],
+                                 "objective": "stock_count", "profits": profits, "value": value})
+        assessment = evaluate_certificates(cp, certificates, key, deadline, is_cancelled)
+        assessment, error = _extend_stock_prefix(cp, certificates, key, assessment, deadline, is_cancelled)
+        _check_work(deadline, is_cancelled)
+    except (Uncertified, MemoryError):
+        return None
+    if error or assessment["levels_proven"] != len(key):
+        return None
+    return _finish_proof(cp, {**initial, "certificates": certificates}, key, assessment, [])
+
+
+def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None):
     proof = initial_proof(cp)
     certificates = proof["certificates"]
     rejected = []
@@ -417,12 +552,11 @@ def certify(cp, key=None, duals=None, enumerate_small=True):
             except Uncertified as exc:
                 rejected.append(str(exc))
     assessment = evaluate_certificates(cp, certificates, key)
-    proof.update(assessment, rejected_evidence=rejected)
-    proof["guarantee"] = "independent_infeasibility" if assessment["infeasible"] else "independent_global" if key is not None and assessment["levels_proven"] == len(cp["objectives"]) else "independent_prefix" if assessment["levels_proven"] else "unproven"
-    proof["level_records"] = [{"objective": o, "normalized_value": key[i], "method": assessment["method"],
-                               "conditioned_on": [{"objective": p, "normalized_value": key[j]} for j, p in enumerate(cp["objectives"][:i])]}
-                              for i, o in enumerate(cp["objectives"][:assessment["levels_proven"]])] if key is not None else []
-    return proof
+    assessment, error = _extend_stock_prefix(cp, certificates, key, assessment,
+                                             time.monotonic() + CONDITIONAL_SECONDS, is_cancelled)
+    if error:
+        rejected.append(error)
+    return _finish_proof(cp, proof, key, assessment, rejected)
 
 
 def verify_result(cp, result):
@@ -447,6 +581,10 @@ def verify_result(cp, result):
         _require(isinstance(proof, dict))
     if proof:
         assessment = evaluate_certificates(cp, proof["certificates"], key)
+        reported = proof.get("conditional_bounds", [])
+        _require(isinstance(reported, list) and all(isinstance(r, dict) and integer(r.get("lower"))
+                 and isinstance(r.get("prefix"), list) and all(integer(v) for v in r["prefix"]) for r in reported))
+        _require(reported == assessment.get("conditional_bounds", []))
         _require(integer(proof.get("levels_proven")) and proof["levels_proven"] == assessment["levels_proven"])
         guarantee = "independent_infeasibility" if assessment["infeasible"] else "independent_global" if key is not None and assessment["levels_proven"] == len(cp["objectives"]) else "independent_prefix" if assessment["levels_proven"] else "unproven"
         _require(proof.get("guarantee") == guarantee)
@@ -456,6 +594,8 @@ def verify_result(cp, result):
             for i, record in enumerate(proof["level_records"]):
                 _require(record["objective"] == cp["objectives"][i] and integer(record["normalized_value"]) and record["normalized_value"] == key[i])
                 _require(record["conditioned_on"] == [{"objective": o, "normalized_value": key[j]} for j, o in enumerate(cp["objectives"][:i])])
+                if "level_methods" in assessment:
+                    _require(record["method"] == assessment["level_methods"][i])
             _require(all(integer((result.get("kpis") or {}).get(o)) and result["kpis"][o] == report["objective_values"][o] for o in OBJECTIVES))
             if result.get("bounds"):
                 _require(integer(result["bounds"]["lower"]) and integer(result["bounds"]["upper"]))

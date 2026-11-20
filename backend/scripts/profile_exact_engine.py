@@ -20,6 +20,21 @@ INDUSTRIAL = {
 CASES = ("small", "medium", *INDUSTRIAL, "adversarial")
 
 
+def _counter(path):
+    return {key: int(value) for key, value in (line.split() for line in path.read_text().splitlines())} if path.exists() else {}
+
+
+def _workspace_bytes(directory):
+    size = 0
+    for path in directory.rglob("*"):
+        try:
+            if path.is_file():
+                size += path.stat().st_size
+        except FileNotFoundError:
+            pass  # The solver may have atomically replaced the sampled file.
+    return size
+
+
 def fixture(case):
     if case == "small":
         return canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": "12"}], parts=[
@@ -50,8 +65,11 @@ def measure(case, budget, repetition, cancel=False, canonical=None):
              "time_limit_s": budget, "inject_failures": {}}
     bound = certification.relaxation_bounds(cp)[cp["objectives"][0]]
     candidates = []
+    cgroup = Path("/sys/fs/cgroup")
+    cpu_before = _counter(cgroup / "cpu.stat").get("usage_usec")
     started = time.monotonic()
     execution = Execution(claim)
+    peak_files = _workspace_bytes(execution.directory)
     cancellation_at = None
     exact_started = None
     result = {}
@@ -61,6 +79,7 @@ def measure(case, budget, repetition, cancel=False, canonical=None):
         while execution.process.poll() is None:
             execution.pulse()
             execution.sample()
+            peak_files = max(peak_files, _workspace_bytes(execution.directory))
             now = time.monotonic()
             for event in execution.events():
                 stage = event.get("stage")
@@ -84,6 +103,7 @@ def measure(case, budget, repetition, cancel=False, canonical=None):
             assert certification.verify_result(cp, result)
     finally:
         ended = time.monotonic()
+        peak_files = max(peak_files, _workspace_bytes(execution.directory))
         metrics = execution.stop()
 
     attempts = []
@@ -99,6 +119,7 @@ def measure(case, budget, repetition, cancel=False, canonical=None):
         return {k: int(v) for k, v in (line.split() for line in text.splitlines())} if text is not None else None
     before = memory_events(oom_before)
     after = memory_events(host_events.read_text()) if before is not None else None
+    cpu_after = _counter(cgroup / "cpu.stat").get("usage_usec")
     return {"case": case, "problem_hash": cp["hash"], "rows": len(cp["parts"]), "pieces": sum(p["d"] for p in cp["parts"]),
             "objectives": cp["objectives"], "budget_s": budget, "repetition": repetition,
             "wall_s": round(ended - started, 4), "incumbent_events": candidates, "timings": result.get("timings"),
@@ -106,10 +127,13 @@ def measure(case, budget, repetition, cancel=False, canonical=None):
             "best_solver": result.get("best_solver"), "bounds": result.get("bounds"),
             "proof_levels": result.get("certification", {}).get("levels_proven"),
             "proof_formats": [c["format"] for c in result.get("certification", {}).get("certificates", [])],
+            "conditional_bounds": result.get("certification", {}).get("conditional_bounds", []),
             "objective_vector": result.get("objective_vector"),
             "certified_bounds": result.get("certified_bounds"),
             "primary_absolute_gap": (result["bounds"]["upper"] - result["bounds"]["lower"]) if result.get("bounds") else None,
-            "attempts": attempts, "cleanup": metrics,
+            "attempts": attempts, "strategy": result.get("strategy"), "cleanup": metrics,
+            "container_cpu_s": (cpu_after - cpu_before) / 1_000_000 if cpu_before is not None and cpu_after is not None else None,
+            "sampled_workspace_peak_bytes": peak_files,
             "cancellation_cleanup_s": round(time.monotonic() - cancellation_at, 4) if cancellation_at else None,
             "container_memory_events_delta": {k: after[k] - before[k] for k in before} if before is not None else None}
 

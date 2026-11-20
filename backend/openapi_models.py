@@ -339,6 +339,7 @@ class StrategySolverNoteOut(BaseModel):
 class StrategyInfoOut(BaseModel):
     selected: Optional[List[str]] = None
     rationale: Optional[str] = None
+    stop_reason: Optional[str] = None
     incompatible: Optional[List[StrategySolverNoteOut]] = None
     unavailable: Optional[List[StrategySolverNoteOut]] = None
 
@@ -349,6 +350,12 @@ class JobTimingsOut(BaseModel):
     first_feasible_s: Optional[float] = None
 
 
+class ConditionalBoundOut(BaseModel):
+    objective: ObjectiveKey
+    lower: int
+    prefix: List[int]
+
+
 class CertificationInfoOut(BaseModel):
     version: Optional[str] = None
     guarantee: Optional[str] = None
@@ -357,6 +364,7 @@ class CertificationInfoOut(BaseModel):
     level_records: Optional[List[Dict[str, Any]]] = None
     certificates: Optional[List[Dict[str, Any]]] = None
     rejected_evidence: Optional[List[str]] = None
+    conditional_bounds: Optional[List[ConditionalBoundOut]] = None
 
 
 class ProblemStockOut(BaseModel):

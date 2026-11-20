@@ -549,6 +549,20 @@
             ],
             "title": "Certificates"
           },
+          "conditional_bounds": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ConditionalBoundOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conditional Bounds"
+          },
           "guarantee": {
             "anyOf": [
               {
@@ -664,6 +678,31 @@
           "publishable_key"
         ],
         "title": "ClerkConfigOut",
+        "type": "object"
+      },
+      "ConditionalBoundOut": {
+        "properties": {
+          "lower": {
+            "title": "Lower",
+            "type": "integer"
+          },
+          "objective": {
+            "$ref": "#/components/schemas/ObjectiveKey"
+          },
+          "prefix": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Prefix",
+            "type": "array"
+          }
+        },
+        "required": [
+          "objective",
+          "lower",
+          "prefix"
+        ],
+        "title": "ConditionalBoundOut",
         "type": "object"
       },
       "ConstraintIn": {
@@ -3755,6 +3794,17 @@
               }
             ],
             "title": "Selected"
+          },
+          "stop_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reason"
           },
           "unavailable": {
             "anyOf": [

@@ -241,6 +241,105 @@ def scaled(y):
     return [floor(max(Fraction(0), Fraction(str(v))) * DUAL_SCALE) for v in y]
 
 
+def _fixed_count_price(offers, bars, demand, checkpoint):
+    """Dualize one coverage row and minimize shifted prices at fixed count.
+
+    Each offer is (capacity, unit price, availability). At fixed integer count,
+    buying the cheapest shifted units first minimizes that part of the dual.
+    Every nonnegative rational multiplier gives a bound.
+    """
+    points = sorted({(capacity, price) for capacity, price, _ in offers})
+    multipliers = {Fraction(0)}
+    # Bound work for large catalogs. Adjacent breakpoints still give valid duals.
+    if len(points) <= 16:
+        pairs = ((a, b) for i, a in enumerate(points) for b in points[i + 1:])
+    else:
+        pairs = zip(points, points[1:])
+    for (a, x), (b, y) in pairs:
+        if b > a and y > x:
+            multipliers.add(Fraction(y - x, b - a))
+    best = None
+    for multiplier in sorted(multipliers):
+        checkpoint()
+        remaining, value = bars, multiplier * demand
+        shifted = sorted(((price - multiplier * capacity, available) for capacity, price, available in offers),
+                         key=lambda item: item[0])
+        for price, available in shifted:
+            take = remaining if available is None else min(remaining, available)
+            value += take * price
+            remaining -= take
+            if not remaining:
+                break
+        if remaining:
+            return None
+        value = ceil(value)
+        best = value if best is None else max(best, value)
+    return best
+
+
+def _cover_count(offers, demand):
+    bars = 0
+    for capacity, _, available in sorted(offers, key=lambda item: -item[0]):
+        use = (demand + capacity - 1) // capacity
+        if available is None or use <= available:
+            return bars + use
+        demand -= available * capacity
+        bars += available
+    return None
+
+
+def fixed_stock_bounds(cp, bars, field, checkpoint, sign=1):
+    """Bound the named stock metric using count- and width-cover relaxations."""
+    parts = {}
+    for p in cp["parts"]:
+        parts.setdefault(p["material"], []).append((p["w"], p["d"]))
+    stock_groups = {m: [] for m in parts}
+    for s in cp["stocks"]:
+        if s["avail"] != 0 and s["material"] in parts:
+            stock_groups[s["material"]].append(s)
+    best = None
+    for width_cover in (False, True):
+        groups = []
+        for material, items in parts.items():
+            checkpoint()
+            ordered = sorted(items)
+            demand = sum(q * (w if width_cover else 1) for w, q in ordered)
+            offers = []
+            max_pieces = cp["constraints"].get("max_pieces_per_pattern", demand)
+            for s in stock_groups[material]:
+                checkpoint()
+                if s["C"] < ordered[0][0]:
+                    continue
+                capacity = s["C"]
+                if not width_cover:
+                    free, capacity = s["C"], 0
+                    for w, q in ordered:
+                        take = min(q, free // w, max_pieces - capacity)
+                        if not take:
+                            break
+                        capacity += take
+                        free -= take * w
+                offers.append((capacity, sign * s[field], s["avail"]))
+            minimum = _cover_count(offers, demand)
+            if minimum is None:
+                return None
+            groups.append((offers, demand, minimum))
+        minimum = sum(group[2] for group in groups)
+        if minimum > bars:
+            return None
+        if minimum == bars:
+            value = sum(_fixed_count_price(offers, n, demand, checkpoint) for offers, demand, n in groups)
+        else:
+            # Material counts are unknown. Pool offers and demands, but keep
+            # exact total count and finite availability in this relaxation.
+            value = _fixed_count_price([offer for offers, _, _ in groups for offer in offers],
+                                       bars, sum(group[1] for group in groups), checkpoint)
+            if value is None:
+                return None
+        best = value if best is None else max(best, value)
+    return best
+
+
 def level_bounds(cp, cert):
     """Map certified per-kind bounds to the objective levels they bound."""
     parts_len = sum(p["l"] * p["d"] for p in cp["parts"])

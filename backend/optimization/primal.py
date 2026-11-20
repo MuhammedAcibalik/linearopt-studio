@@ -119,6 +119,8 @@ def evacuate(cp, bars, deadline):
 def improve(cp, incumbent, deadline):
     """Deterministic multi-start proposals; incumbent survives every failure/timeout."""
     best = incumbent
+    if best and cp["objectives"][:2] == ["stock_count", "material_cost"]:
+        best = _cheaper_stock(cp, best, deadline)
     key = _key(cp, best) if best is not None else None
     if sum(p["d"] for p in cp["parts"]) > 30000 or len(cp["parts"]) > 250:
         return best
@@ -144,3 +146,28 @@ def improve(cp, incumbent, deadline):
             if key is None or value < key:
                 best, key = candidate, value
     return best
+
+
+def _cheaper_stock(cp, plan, deadline):
+    """Reprice fixed patterns using a cheaper compatible unlimited stock."""
+    unlimited = {}
+    stocks = cp["stocks"]
+    for i, s in enumerate(stocks):
+        if s["avail"] is None:
+            unlimited.setdefault(s["material"], []).append(i)
+    if not any(s["material"] in unlimited and any(stocks[j]["cost"] < s["cost"] for j in unlimited[s["material"]])
+               for s in stocks):
+        return plan
+    changed = False
+    output = Counter()
+    for i, counts, repeats in plan:
+        if time.monotonic() >= deadline:
+            return plan
+        stock = stocks[i]
+        load = sum(p["w"] * n for p, n in zip(cp["parts"], counts) if n)
+        cheaper = (j for j in unlimited.get(stock["material"], ())
+                   if stocks[j]["C"] >= load and stocks[j]["cost"] < stock["cost"])
+        chosen = min(cheaper, key=lambda j: (stocks[j]["cost"], j), default=i)
+        changed |= chosen != i
+        output[chosen, tuple(counts)] += repeats
+    return [(i, counts, repeats) for (i, counts), repeats in output.items()] if changed else plan

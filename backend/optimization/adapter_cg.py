@@ -158,28 +158,61 @@ def _trim(cp, plan):
     return [(s, a, r) for (s, a), r in plan.items()]
 
 
-def _restricted_ip(cp, kind, cols, time_limit):
+def _restricted_ip(cp, kind, cols, time_limit, stats=None):
     """Price-and-branch: integer master over generated columns (heuristic incumbent, no proof claimed)."""
     import highspy
-    parts, stocks = cp["parts"], cp["stocks"]
-    costs = bar_costs(cp, kind)
-    h = highspy.Highs()
-    h.setOptionValue("output_flag", False)
+    import numpy as np
+
+    started = time.monotonic()
+    deadline = started + time_limit
     if time_limit <= 0.01 or not cols:
         return None
-    h.setOptionValue("time_limit", float(time_limit))
+    parts, stocks = cp["parts"], cp["stocks"]
+    costs = bar_costs(cp, kind)
+    finite_stocks = [i for i, stock in enumerate(stocks) if stock["avail"] is not None]
+    finite = {stock: len(parts) + row for row, stock in enumerate(finite_stocks)}
+    h = highspy.Highs()
+    h.setOptionValue("output_flag", False)
     h.setOptionValue("threads", 1)
-    xs = [h.addVariable(lb=0, type=highspy.HighsVarType.kInteger) for _ in cols]
-    for i, p in enumerate(parts):
-        h.addConstr(sum(c[i] * xs[j] for j, (_, c) in enumerate(cols) if c[i]) >= p["d"])
-    for s_idx, s in enumerate(stocks):
-        js = [xs[j] for j, (sp, _) in enumerate(cols) if sp == s_idx]
-        if s["avail"] is not None and js:
-            h.addConstr(sum(js) <= s["avail"])
-    h.minimize(sum(costs[s] * xs[j] for j, (s, _) in enumerate(cols)))
-    if not h.getSolution().value_valid:
+    row_lower = np.array([p["d"] for p in parts] + [0] * len(finite), dtype=np.float64)
+    row_upper = np.array([highspy.kHighsInf] * len(parts) + [stocks[i]["avail"] for i in finite_stocks], dtype=np.float64)
+    if h.addRows(len(row_lower), row_lower, row_upper, 0, np.empty(0, dtype=np.int32),
+                 np.empty(0, dtype=np.int32), np.empty(0, dtype=np.float64)) != highspy.HighsStatus.kOk:
         return None
-    plan = [(cols[j][0], cols[j][1], int(round(h.val(x)))) for j, x in enumerate(xs) if round(h.val(x)) > 0]
+    starts, indices, values = [], [], []
+    for stock, counts in cols:
+        if time.monotonic() >= deadline:
+            return None
+        starts.append(len(indices))
+        for i, count in enumerate(counts):
+            if count:
+                indices.append(i)
+                values.append(count)
+        if stock in finite:
+            indices.append(finite[stock])
+            values.append(1)
+    num_cols = len(cols)
+    if h.addCols(num_cols, np.array([costs[s] for s, _ in cols], dtype=np.float64),
+                 np.zeros(num_cols), np.full(num_cols, highspy.kHighsInf), len(indices),
+                 np.array(starts, dtype=np.int32), np.array(indices, dtype=np.int32),
+                 np.array(values, dtype=np.float64)) != highspy.HighsStatus.kOk:
+        return None
+    if h.changeColsIntegrality(num_cols, np.arange(num_cols, dtype=np.int32),
+                               np.full(num_cols, highspy.HighsVarType.kInteger, dtype=np.uint8)) != highspy.HighsStatus.kOk:
+        return None
+    remaining = deadline - time.monotonic()
+    if stats is not None:
+        stats["integer_master_setup_s"] = round(time.monotonic() - started, 4)
+        stats["integer_master_columns"] = num_cols
+    if remaining <= 0.001:
+        return None
+    h.setOptionValue("time_limit", float(remaining))
+    h.run()
+    sol = h.getSolution()
+    if not sol.value_valid:
+        return None
+    values = (int(round(x)) for x in sol.col_value)
+    plan = [(s, counts, repeats) for (s, counts), repeats in zip(cols, values, strict=True) if repeats > 0]
     return _trim(cp, plan)
 
 
@@ -191,8 +224,12 @@ def _solve(cp, time_limit, incumbent):
     stats = {"lp_solves": 0}
     duals, lp, plan = {}, {}, incumbent
     pool = [(s, a) for s, a, _ in (incumbent or [])]
-    for n, kind in enumerate(kinds):
-        deadline = t0 + time_limit * .95 * (n + .65) / len(kinds)
+    lengths = {s["L"] for s in cp["stocks"] if s["avail"] != 0}
+    equivalent_length = len(lengths) == 1 and kinds == ["stock_count", "total_stock_length"]
+    if equivalent_length:
+        stats["equivalent_length_pass_skipped"] = True
+    for n, kind in enumerate(kinds[:1] if equivalent_length else kinds):
+        deadline = t0 + time_limit * .95 * (n + .65) / (1 if equivalent_length else len(kinds))
         y, x, obj, cols = _cg(cp, kind, deadline, stats, pool)
         if y is None:
             break
@@ -202,8 +239,19 @@ def _solve(cp, time_limit, incumbent):
             # Full canonical lexicographic comparison, including lower levels.
             from .canonical import objective_key
             from .physical import objective_values
-            cands = [c for c in (plan, _round(cp, cols, x),
-                _restricted_ip(cp, kind, cols, t0 + time_limit * .95 * (n + 1) / len(kinds) - time.monotonic())) if c]
+            rounded = _round(cp, cols, x)
+            now = time.monotonic()
+            master_budget = t0 + time_limit * .95 / len(kinds) - now
+            if equivalent_length:
+                # Spend the redundant pricing slot on the primary pool. Keep
+                # the original minimum master share and the same outer budget.
+                master_budget = min(t0 + time_limit * .95 - now,
+                                    max(master_budget, time_limit * .95 * .35 / len(kinds)))
+                length = next(iter(lengths))
+                duals["total_stock_length"] = [v * length for v in y]
+                lp["total_stock_length"] = obj * length
+            integer = _restricted_ip(cp, kind, cols, master_budget, stats)
+            cands = [c for c in (plan, rounded, integer) if c]
             if cands:
                 plan = min(cands, key=lambda c: objective_key(cp["objectives"], objective_values(cp, c)))
     return {"status": "feasible" if plan else "unknown", "plan": plan, "levels_proven": 0, "duals": duals,

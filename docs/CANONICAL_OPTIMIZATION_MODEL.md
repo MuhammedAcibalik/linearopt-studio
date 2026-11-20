@@ -64,3 +64,27 @@ inside its additive subproblem. The adapter expands the resulting plan into
 exact original code demands before independent verification. Code-sensitive
 objectives keep their existing adapter capability checks. The original
 ungrouped CG path handles scrap objectives with a positive remnant threshold.
+
+TASK 006D adds `stock-prefix/v1`. Its ordered list of normalized integer
+fixations starts with `stock_count` and must match the verified plan and an
+already independently proven prefix. The checker recomputes a lower bound on
+the next objective under these equalities. Conditional bounds are recorded
+with their prefix and are kept outside unconditional `certified_bounds`.
+
+For fixed count `K`, each real plan satisfies `Σ x_s = K`,
+`Σ z_s x_s ≥ D`, and finite stock availability. The coverage ceiling `z_s`
+comes either from exact demand-bounded cardinality or from compatible padded
+width. The checker minimizes shifted stock prices `c_s − λ z_s` at fixed
+count and adds `λ D`, using exact rational arithmetic with `λ ≥ 0`.
+Material-wise count bounds can fix each material's count when their sum
+equals `K`. Otherwise the pooled relaxation keeps the exact total count.
+The bound on negative stock length also gives a remnant bound after accounting
+for demanded parts, mandatory trim and internal kerf. The exact material
+balance can use already fixed length, scrap or remnant values. Every
+additional equality is authorized in lexicographic order.
+
+The Hub can finish before starting native solvers when the independently
+checked incumbent meets all objectives. An incomplete, expired or rejected
+proof leaves solving available within the supplied budget. If all available
+stock lengths coincide, CG reuses the stock-count LP dual as a scaled
+total-length proposal. Independent verification still determines proof.

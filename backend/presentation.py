@@ -150,7 +150,7 @@ def result(doc, financial):
         c = doc["certification"]
         out["certification"] = pick(c, "version guarantee levels_proven")
         if financial:
-            out["certification"].update(pick(c, "method level_records certificates rejected_evidence"))
+            out["certification"].update(pick(c, "method level_records certificates rejected_evidence conditional_bounds"))
     if "attempts" in doc:
         safe = "solver name version duration_s outcome solver_reported_status proof_trust verified nodes peak_rss_mb cpu_s memory_cap_mb first_feasible_s injected"
         protected = "levels_proven solver_reported_levels reported_objective_rejected lower_bound basis reason model lp_bound objective error verification_errors"
@@ -163,7 +163,7 @@ def result(doc, financial):
                 out["legacy_solver_reported_bounds"] = pick(doc["bounds"], "objective lower upper gap")
         if "strategy" in doc:
             strategy = doc["strategy"]
-            out["strategy"] = pick(strategy, "selected rationale")
+            out["strategy"] = pick(strategy, "selected rationale stop_reason")
             out["strategy"]["incompatible"] = [pick(a, "solver reason") for a in strategy.get("incompatible", [])]
             out["strategy"]["unavailable"] = [pick(a, "solver reason") for a in strategy.get("unavailable", [])]
     elif doc.get("diagnostics"):

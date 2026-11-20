@@ -102,7 +102,7 @@ def test_legacy_certificate_formats_remain_replayable_without_rewriting_history(
             certification.check_certificate(cp, cert)
 
 
-def test_finite_stock_cardinality_proves_only_the_verified_primary_prefix():
+def test_finite_stock_cardinality_and_conditional_cost_proof_replay_independently():
     raw = dict(stocks=[{"code": "L", "length_mm": 110, "quantity": 1, "unit_cost": 10},
                        {"code": "S", "length_mm": 90, "unit_cost": 1}],
                parts=[{"code": "P", "length_mm": 31, "quantity": 9},
@@ -116,8 +116,9 @@ def test_finite_stock_cardinality_proves_only_the_verified_primary_prefix():
     witness = next(c for c in proof["certificates"] if c.get("profits") == [1, 1])
     assert witness["format"] == "farley/v3"
     assert certification.check_certificate(cp, witness) == 5
-    assert proof["levels_proven"] == 1 and proof["guarantee"] == "independent_prefix"
-    assert certification.certify(cp, expected)["levels_proven"] == 2
+    unconditional = [c for c in proof["certificates"] if c["format"] != "stock-prefix/v1"]
+    assert certification.evaluate_certificates(cp, unconditional, expected)["levels_proven"] == 1
+    assert proof["levels_proven"] == 2 and proof["guarantee"] == "independent_global"
     for update in ({"value": 6}, {"profits": [1, True]}, {"profits": [1.0, 1]}, {"value": True},
                    {"canonical_hash": "0" * 64}, {"format": "farley/v2"}):
         with pytest.raises(certification.Uncertified):
@@ -126,6 +127,149 @@ def test_finite_stock_cardinality_proves_only_the_verified_primary_prefix():
     new = canonicalize(ProblemIn(**raw))
     with pytest.raises(certification.Uncertified):
         certification.check_certificate(new, {**witness, "canonical_hash": new["hash"]})
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_fixed_count_bounds_against_individual_piece_oracle(seed):
+    raw = case(2048 + seed)
+    for material in sorted({p["material"] for p in raw["parts"]}):
+        raw["stocks"].append({"code": f"backup-{material}", "material": material,
+                              "length_mm": 16, "unit_cost": seed % 5})
+    objectives = ("material_cost", "total_stock_length", "scrap_length", "reusable_remnant")
+    secondary = objectives[seed % len(objectives)]
+    raw["objectives"] = ["stock_count", secondary]
+    if seed % 5 == 0 and secondary in ("scrap_length", "reusable_remnant"):
+        raw["objectives"].insert(1, "total_stock_length")
+    cp = canonicalize(ProblemIn(**raw))
+    optimum = solve(raw)["key"]
+    prefix = list(optimum[:-1])
+    value = certification._stock_prefix_lower(cp, prefix, secondary, lambda: None)
+    cert = {"format": "stock-prefix/v1", "canonical_hash": cp["hash"], "objective": secondary,
+            "prefix": prefix, "value": value}
+    assert certification.check_certificate(cp, cert) <= optimum[-1]
+
+
+def test_conditional_witness_cannot_fix_an_unproven_or_forged_prefix():
+    from copy import deepcopy
+    from scripts.profile_certified_gap import fixture_006c
+
+    cp = fixture_006c("mill-finite-600x100k")
+    result = hub.run(cp, time_limit=5)
+    assert result["status"] == "GLOBAL_OPTIMAL" and certification.verify_result(cp, result)
+    assert result["strategy"]["stop_reason"] == "verified_full_proof_before_launch"
+    assert result["attempts"] == [] and result["certification"]["levels_proven"] == 2
+    proof = result["certification"]
+    witness = next(c for c in proof["certificates"] if c["format"] == "stock-prefix/v1")
+    assert witness["value"] == 542624000 and result["kpis"]["material_cost"] == witness["value"]
+    assert result["certified_bounds"]["material_cost"] < witness["value"]
+    key = (49760, witness["value"])
+    with pytest.raises(certification.Uncertified):
+        certification.evaluate_certificates(cp, [proof["certificates"][0], witness], key)
+    for change in ({"prefix": [True]}, {"prefix": [49761]}, {"value": True},
+                   {"value": witness["value"] + 1}, {"objective": "scrap_length"}, {"canonical_hash": "bad"}):
+        with pytest.raises(certification.Uncertified):
+            certification.evaluate_certificates(cp, proof["certificates"][:-1] + [{**witness, **change}], key)
+    corrupt = deepcopy(result)
+    corrupt["certification"]["conditional_bounds"][0]["lower"] += 1
+    with pytest.raises(certification.Uncertified):
+        certification.verify_result(cp, corrupt)
+    import presentation
+    from openapi_models import JobResultOut
+    public = JobResultOut.model_validate(presentation.result(result, False)).model_dump(exclude_unset=True)
+    privileged = JobResultOut.model_validate(presentation.result(result, True)).model_dump(exclude_unset=True)
+    assert "conditional_bounds" not in public["certification"]
+    assert privileged["certification"]["conditional_bounds"] == proof["conditional_bounds"]
+    assert privileged["strategy"]["stop_reason"] == "verified_full_proof_before_launch"
+
+
+def test_stock_prefix_compounds_two_secondary_levels():
+    cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 10, "unit_cost": 5}],
+        parts=[{"code": "P", "length_mm": 6, "quantity": 21}], rules={"kerf_mm": 1},
+        objectives=["stock_count", "total_stock_length", "scrap_length"]))
+    result = hub.run(cp, time_limit=2)
+    proof = result["certification"]
+    assert result["status"] == "GLOBAL_OPTIMAL"
+    assert proof["conditional_bounds"] == [
+        {"objective": "total_stock_length", "lower": 21000, "prefix": [21]},
+        {"objective": "scrap_length", "lower": 8400, "prefix": [21, 21000]},
+    ]
+
+
+def test_unproven_remnant_does_not_trigger_early_completion():
+    cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 10}],
+        parts=[{"code": "P", "length_mm": 4, "quantity": 16}],
+        rules={"min_remnant_mm": 5}, objectives=["stock_count", "reusable_remnant"]))
+    result = hub.run(cp, time_limit=2)
+    assert result["status"] == "FEASIBLE_NOT_PROVEN" and result["attempts"]
+    assert result["certification"]["levels_proven"] == 1
+    assert result["certification"]["conditional_bounds"] == [
+        {"objective": "reusable_remnant", "lower": -1600, "prefix": [8]}]
+
+
+@pytest.mark.parametrize("limit", ["time", "memory"])
+def test_conditional_budget_exhaustion_keeps_previous_checked_prefix(monkeypatch, limit):
+    cp = canonicalize(ProblemIn(
+        stocks=[{"code": "L", "length_mm": 110, "quantity": 1, "unit_cost": 10},
+                {"code": "S", "length_mm": 90, "unit_cost": 1}],
+        parts=[{"code": "P", "length_mm": 31, "quantity": 9},
+               {"code": "Q", "length_mm": 45, "quantity": 2}],
+        objectives=["stock_count", "material_cost"]))
+    if limit == "time":
+        monkeypatch.setattr(certification, "CONDITIONAL_SECONDS", 0)
+    else:
+        def exhaust(*args, **kwargs):
+            raise MemoryError()
+        monkeypatch.setattr(bounds, "fixed_stock_bounds", exhaust)
+    proof = certification.certify(cp, (5, 1400), enumerate_small=False)
+    assert proof["levels_proven"] == 1 and proof["guarantee"] == "independent_prefix"
+    assert f"conditional_{limit}_limit" in proof["rejected_evidence"]
+
+
+def test_cancel_during_conditional_construction_does_not_publish_a_result(monkeypatch):
+    cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 10, "unit_cost": 5}],
+        parts=[{"code": "P", "length_mm": 6, "quantity": 21}],
+        objectives=["stock_count", "material_cost"]))
+    original = bounds.fixed_stock_bounds
+    cancelled = False
+
+    def cancel(*args, **kwargs):
+        nonlocal cancelled
+        cancelled = True
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(bounds, "fixed_stock_bounds", cancel)
+    result = hub.run(cp, time_limit=2, is_cancelled=lambda: cancelled)
+    assert cancelled and result["status"] == "CANCELLED" and result["attempts"] == []
+    assert "plan" not in result and "certification" not in result
+
+
+def test_sparse_integer_master_retains_integer_demands_and_finite_stock():
+    cp = canonicalize(ProblemIn(stocks=[{"code": "L", "length_mm": 11, "quantity": 1, "unit_cost": 0},
+                                        {"code": "S", "length_mm": 10, "unit_cost": 7}],
+        parts=[{"code": "P", "length_mm": 5, "quantity": 4}], objectives=["material_cost"]))
+    idx = {s["code"]: i for i, s in enumerate(cp["stocks"])}
+    cols = [(idx[s], (2,)) for s in ("L", "S")]
+    stats = {}
+    plan = adapter_cg._restricted_ip(cp, "material_cost", cols, 2, stats)
+    assert stats["integer_master_columns"] == 2
+    assert hub._evaluate(cp, plan)[2] == (700,)
+    assert adapter_cg._restricted_ip(cp, "material_cost", cols, 0) is None
+
+
+def test_cg_reuses_scaled_stock_count_dual_only_for_uniform_lengths():
+    raw = dict(stocks=[{"code": "S", "length_mm": 10}],
+               parts=[{"code": "P", "length_mm": 4, "quantity": 12}],
+               objectives=["stock_count", "scrap_length"])
+    cp = canonicalize(ProblemIn(**raw))
+    res = adapter_cg.solve(cp, 3, exact_engine.construct(cp))
+    assert res["model"]["equivalent_length_pass_skipped"]
+    assert res["duals"]["total_stock_length"] == [v * 1000 for v in res["duals"]["stock_count"]]
+    assert hub._evaluate(cp, res["plan"])[2] == (6, 1200)
+    raw["stocks"].append({"code": "L", "length_mm": 12})
+    cp = canonicalize(ProblemIn(**raw))
+    res = adapter_cg.solve(cp, 3, exact_engine.construct(cp))
+    assert "equivalent_length_pass_skipped" not in res["model"]
+    assert hub._evaluate(cp, res["plan"])[1]["valid"]
 
 
 @pytest.mark.parametrize("seed", range(36))
