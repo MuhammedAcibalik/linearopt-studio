@@ -7,10 +7,11 @@ import tailwind from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { createServer } from "vite";
 import { uiuxFixture } from "./uiux-fixtures.mjs";
+import { auditLayout, scanAccessibility, widths } from "./uiux-layout.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const [phase, evidencePath] = process.argv.slice(2);
-assert(["before", "after", "check"].includes(phase), "Use before, after, or check");
+assert(["before", "after", "check", "audit", "bench"].includes(phase), "Use before, after, check, audit, or bench");
 assert(evidencePath, "Pass an evidence directory outside the checkout");
 const evidence = path.resolve(evidencePath, phase);
 await mkdir(evidence, { recursive: true });
@@ -36,6 +37,8 @@ const contrast = {};
 const layouts = [];
 const errors = [];
 const metrics = [];
+const scans = [];
+let status = "FAIL";
 let browser;
 
 async function measure(page, label, fn) {
@@ -73,7 +76,7 @@ try {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Performance.enable");
   await page.setViewportSize({ width: 1440, height: 950 });
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < (phase === "bench" ? 7 : 3); i++) {
     const started = performance.now();
     await open("dashboard");
     const perf = await page.evaluate(() => ({
@@ -92,6 +95,7 @@ try {
     await page.getByTestId("paste-textarea").fill(
       Array.from({ length: 600 }, (_, row) => `CUT-${row + 1}\t${100 + row}\t2`).join("\n"),
     );
+    if (phase === "bench") await cdp.send("HeapProfiler.collectGarbage");
     await measure(page, "apply 600 rows", async () => {
       await page.getByTestId("paste-apply").click();
       await expect(page.getByTestId("part-row-range")).toContainText("600");
@@ -104,6 +108,11 @@ try {
     });
     const { metrics: memory } = await cdp.send("Performance.getMetrics");
     metrics.push({ label: "600-row heap snapshot", ...Object.fromEntries(memory.filter((m) => ["JSHeapUsedSize", "JSHeapTotalSize", "Nodes"].includes(m.name)).map((m) => [m.name, m.value])) });
+    if (phase === "bench") {
+      await cdp.send("HeapProfiler.collectGarbage");
+      const { metrics: retained } = await cdp.send("Performance.getMetrics");
+      metrics.push({ label: "600-row retained heap after GC", bytes: retained.find((m) => m.name === "JSHeapUsedSize").value });
+    }
     await open("dashboard");
     await measure(page, "dashboard to 32 rendered patterns", async () => {
       await page.getByTestId("job-link-j1").click();
@@ -112,6 +121,9 @@ try {
   }
   cases.push("dashboard_to_builder", "bulk_paste_600_and_bounded_rows", "large_input_edit", "patterns_render");
 
+  if (phase === "bench") {
+    status = "MEASURED";
+  } else {
   const downloadPending = page.waitForEvent("download");
   await page.getByTestId("export-csv-btn").click();
   const csv = await readFile(await (await downloadPending).path(), "utf8");
@@ -120,20 +132,35 @@ try {
   await expect(page.getByTestId("pattern-P33")).toBeVisible();
   cases.push("pattern_pagination_and_complete_csv");
 
-  if (phase !== "check") {
+  {
     for (const [route] of Object.entries(paths)) {
-      const widths = [320, 375, 768, 1024, 1440, 1920];
       for (const width of widths) {
         await page.setViewportSize({ width, height: 950 });
         await open(route);
-        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-        layouts.push({ route, width, overflow });
-        await page.screenshot({ path: path.join(evidence, `${route}-${width}.png`) });
+        if (phase !== "check") await page.screenshot({ path: path.join(evidence, `${route}-${width}.png`) });
+        if (phase === "before") {
+          const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+          layouts.push({ route, width, overflow });
+        } else {
+          if (width === 375 || width === 1440) scans.push({ route, width, ...await scanAccessibility(page) });
+          layouts.push(await auditLayout(page, route, width));
+        }
       }
     }
   }
 
-  if (phase !== "before") {
+  if (phase === "after" || phase === "check") {
+    assert.equal(Object.keys(paths).length, 14);
+    assert.equal(new Set(layouts.map(({ route, width }) => `${route}:${width}`)).size, 84);
+    assert.equal(layouts.length, 84);
+    assert.equal(scans.length, 28);
+    assert(layouts.every(({ checks, controls, components }) => checks.geometry && controls > 0 && components > 0));
+    const failures = layouts.filter((entry) => entry.issues.length);
+    assert.deepEqual(failures.map(({ route, width, issues }) => ({ route, width, issues })), []);
+    assert.equal(layouts.filter(({ checks }) => checks.popover === true).length, 66);
+    assert.equal(layouts.filter(({ checks }) => checks.dialog === true).length, 42);
+    assert.equal(layouts.filter(({ checks }) => checks.zoom === true).length, 6);
+    assert.deepEqual(scans.filter((scan) => scan.violations.length), []);
     await page.setViewportSize({ width: 1440, height: 950 });
     await open("dashboard");
     Object.assign(contrast, await page.evaluate(() => {
@@ -244,8 +271,29 @@ try {
     await page.emulateMedia({ media: "print" });
     await expect(page.getByTestId("patterns-panel")).toBeVisible();
     await expect(page.getByTestId("export-csv-btn")).toBeHidden();
+    await expect.poll(() => bar.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
     await page.emulateMedia({ media: "screen" });
     cases.push("exact_geometry_accessible_measurements_zoom_print");
+
+    await page.goto(`${origin}/app/jobs/j3`);
+    await expect(page.getByTestId("job-status-badge")).toHaveAttribute("data-status", "GLOBAL_OPTIMAL");
+    await expect(page.getByText("2 of 2 priority levels proven.")).toBeVisible();
+    for (const [id, remainder] of [["EDGE1", "Reusable remnant"], ["EDGE2", "Scrap"]]) {
+      const edge = page.getByTestId(`pattern-${id}`);
+      await expect(edge).toBeVisible();
+      const geometry = await edge.locator("svg rect").evaluateAll((nodes) => nodes.map((node) =>
+        [Number(node.getAttribute("x")), Number(node.getAttribute("width"))]));
+      assert.deepEqual(geometry, [[0, 30], [30, 1], [31, 99999800], [99999831, 1],
+        [99999832, 20], [99999852, 1], [99999853, 97], [99999950, 1], [99999951, 49]]);
+      await edge.getByRole("button", { name: /Segment measurements/ }).click();
+      await expect(edge.getByRole("row").filter({ hasText: "Kerf" }).first()).toContainText("0.01 mm");
+      await expect(edge.getByRole("row").filter({ hasText: remainder })).toContainText("0.97 mm");
+    }
+    if (phase === "after") {
+      await page.getByTestId("pattern-EDGE2").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(evidence, "stress-result-320.png") });
+    }
+    cases.push("hundredth_mm_kerf_long_codes_trims_and_both_result_states");
 
     await open("optimize");
     for (const [rowCount, total] of [[300, 50000], [600, 100000]]) {
@@ -276,6 +324,12 @@ try {
     }
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("paste-parts-btn")).toBeFocused();
+    await page.getByTestId("paste-parts-btn").click();
+    await page.getByTestId("paste-textarea").fill("P\t125.32\t2.5");
+    await page.getByTestId("paste-apply").click();
+    await expect(page.getByTestId("paste-textarea")).toBeFocused();
+    await expect(page.getByTestId("paste-textarea")).toHaveAccessibleDescription(/whole quantity/);
+    await page.keyboard.press("Escape");
     const firstPart = page.getByTestId("part-0-quantity");
     await firstPart.fill("1.5");
     await page.getByTestId("run-optimization-btn").click();
@@ -299,7 +353,10 @@ try {
     await expect(page.getByRole("alert")).toContainText("whole number");
     assert.equal(events.length, 0);
     await timeLimit.fill("30");
-    await page.getByTestId("objective-scrap_length").getByRole("button").first().click();
+    const scrap = page.getByTestId("objective-scrap_length");
+    await scrap.getByRole("button", { name: /Move up/ }).focus();
+    await page.keyboard.press("Enter");
+    await expect(scrap.getByRole("button", { name: /Move down/ })).toBeFocused();
     await expect(page.getByTestId("objectives-editor").getByTestId(/^objective-(stock_count|scrap_length)$/).first()).toHaveAttribute("data-testid", "objective-scrap_length");
     await page.getByTestId("run-optimization-btn").click();
     await expect(page.getByTestId("live-status-panel")).toBeVisible();
@@ -307,6 +364,44 @@ try {
     assert.equal(events[0].org, "fixture-studio");
     assert.equal(events[0].hasIdempotencyKey, true);
     cases.push("mobile_dialog_viewport_escape_focus", "inline_numeric_error_no_post", "objective_order_and_real_submission_path");
+
+    for (const [rowCount, total] of [[300, 50000], [600, 100000]]) {
+      await open("optimize");
+      await page.getByTestId("paste-parts-btn").click();
+      await page.getByTestId("paste-textarea").fill(Array.from({ length: rowCount }, (_, row) =>
+        `CUT-${row + 1}\t100\t${row === rowCount - 1 ? total - (rowCount - 1) * 166 : 166}`).join("\n"));
+      await page.getByTestId("paste-apply").click();
+      if (rowCount === 600) await page.getByTestId("job-name-input").fill("Retry fixture");
+      const attempts = events.length;
+      await page.getByTestId("run-optimization-btn").click();
+      await expect.poll(() => events.length).toBe(attempts + 1);
+      const sent = events.at(-1);
+      if (rowCount === 600) {
+        await expect(page.getByRole("alert")).toContainText("Synthetic submission interrupted");
+        await page.getByTestId("run-optimization-btn").click();
+      }
+      await expect(page.getByTestId("live-status-panel")).toBeVisible();
+      const accepted = events.at(-1);
+      assert.deepEqual(accepted.body, sent.body);
+      assert.equal(accepted.idempotencyKey, sent.idempotencyKey);
+      assert(accepted.idempotencyKey);
+      const { parts } = accepted.body.problem;
+      assert.equal(parts.length, rowCount);
+      assert.equal(parts.reduce((sum, part) => sum + part.quantity, 0), total);
+    }
+    cases.push("industrial_post_payload_and_idempotent_retry");
+
+    const name = "WAREHOUSE-NORTH-WORKSPACE-CUTTING-OPERATIONS".repeat(2);
+    await page.route("**/api/orgs/current", async (route) => {
+      const response = await route.fetch();
+      const workspace = await response.json();
+      await route.fulfill({ response, json: { ...workspace, org: { ...workspace.org, name } } });
+    });
+    await open("dashboard");
+    await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+    await page.unroute("**/api/orgs/current");
+    cases.push("unbroken_workspace_name_320");
 
     const menuButton = page.getByRole("button", { name: "Open navigation" });
     await menuButton.focus();
@@ -336,13 +431,31 @@ try {
     assert(controls.length && controls.every((control) => control.width >= 24 && control.height >= 24));
     accessibility.push("keyboard entry and skip link", "dialog focus trap, Escape and restoration", "labelled inputs and error announcement", "table headings and accessible pattern image", "reduced motion media", "24 CSS px target minimum on sampled app controls", "4.5:1 contrast on eight sampled text-to-surface pairs");
     cases.push("mobile_navigation_workspace_empty_permissions_and_localization");
-    assert.deepEqual(layouts.filter((l) => l.overflow > 1), []);
+    const accessibilityStates = [
+      ["paste dialog", "/app/optimize", "dialog", () => page.getByTestId("paste-parts-btn").click()],
+      ["workspace choices", "/app", "listbox", () => page.getByTestId("workspace-switcher").click()],
+      ["mobile navigation", "/app", "dialog", () => page.getByRole("button", { name: "Open navigation" }).click()],
+    ];
+    for (const [route, url, role, show] of accessibilityStates) {
+      await page.goto(`${origin}${url}`);
+      await show();
+      await expect(page.getByRole(role)).toBeVisible();
+      const sample = { route, width: page.viewportSize().width, ...await scanAccessibility(page) };
+      scans.push(sample);
+      assert.deepEqual(sample.violations, [], route);
+    }
     assert.deepEqual(errors, []);
+    status = "PASS";
+  } else {
+    status = phase === "before" ? "CAPTURED" : layouts.some((entry) => entry.issues?.length) || scans.some((scan) => scan.violations.length)
+      ? "FINDINGS" : "MEASURED";
+  }
   }
 } finally {
   await browser?.close();
   await server.close();
   const bundles = {};
+  let entryJavascriptGzip = 0;
   const assets = path.join(root, "build", "assets");
   for (const file of await readdir(assets).catch(() => [])) {
     const ext = path.extname(file);
@@ -351,8 +464,21 @@ try {
     const total = bundles[ext] ??= { files: 0, bytes: 0, gzip: 0 };
     total.files++;
     total.bytes += bytes.length;
-    total.gzip += gzipSync(bytes).length;
+    const compressed = gzipSync(bytes).length;
+    total.gzip += compressed;
+    if (/^index-.+\.js$/.test(file)) entryJavascriptGzip = compressed;
   }
-  await writeFile(path.join(evidence, "receipt.json"), JSON.stringify({ phase, cases, accessibility, contrast, layouts, metrics, bundles, errors }, null, 2));
-  console.log(JSON.stringify({ phase, cases, screenshots: layouts.length, overflow: layouts.filter((l) => l.overflow > 1), errors }));
+  const budget = (phase === "after" || phase === "check") ? {
+    entryJavascript: { bytes: entryJavascriptGzip, max: 88600 },
+    allJavascript: { bytes: bundles[".js"]?.gzip ?? 0, max: 248000 },
+    allCss: { bytes: bundles[".css"]?.gzip ?? 0, max: 9200 },
+  } : null;
+  const budgetFailed = status === "PASS" && budget &&
+    Object.values(budget).some(({ bytes, max }) => !bytes || bytes > max);
+  if (budgetFailed) status = "FAIL";
+  await writeFile(path.join(evidence, "receipt.json"), JSON.stringify({ phase, status, cases, accessibility, contrast, scans, layouts, metrics, bundles, entryJavascriptGzip, budget, errors }, null, 2));
+  console.log(JSON.stringify({ phase, status, cases: cases.length, layouts: layouts.length, scanned: scans.length,
+    layoutFailures: layouts.filter((entry) => entry.issues?.length).length,
+    accessibilityFailures: scans.filter((scan) => scan.violations.length).length, errors }));
+  if (budgetFailed) throw new Error("Production build is missing or exceeded a gzip budget. See receipt.json.");
 }

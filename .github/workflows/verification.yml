@@ -2,9 +2,9 @@ name: Authorization, integrity, workers and mathematical correctness
 
 on:
   push:
-    branches: [dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation]
+    branches: [dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation, feat/task-009a-visual-quality]
   pull_request:
-    branches: [main, dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation]
+    branches: [main, dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation, feat/task-009a-visual-quality]
   workflow_dispatch:
     inputs:
       staging:
@@ -426,13 +426,20 @@ jobs:
         working-directory: frontend
         run: pnpm exec vitest run --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/frontend-tests.json"
       - name: Install Chromium for UI review
-        if: github.ref == 'refs/heads/feat/task-009-uiux-transformation' || github.head_ref == 'feat/task-009-uiux-transformation'
+        if: contains(fromJSON('["feat/task-009-uiux-transformation","feat/task-009a-visual-quality"]'), github.head_ref || github.ref_name)
         working-directory: frontend
         run: pnpm exec playwright install --with-deps chromium
-      - name: Verify UI with loopback fixtures
-        if: github.ref == 'refs/heads/feat/task-009-uiux-transformation' || github.head_ref == 'feat/task-009-uiux-transformation'
+      - name: Verify responsive matrix, accessibility and UI workflows
+        if: contains(fromJSON('["feat/task-009-uiux-transformation","feat/task-009a-visual-quality"]'), github.head_ref || github.ref_name)
         working-directory: frontend
-        run: node e2e/uiux-review.mjs check "$RUNNER_TEMP/task-009"
+        run: node e2e/uiux-review.mjs check "$RUNNER_TEMP/uiux"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && contains(fromJSON('["feat/task-009-uiux-transformation","feat/task-009a-visual-quality"]'), github.head_ref || github.ref_name)
+        with:
+          name: responsive-ui-receipt
+          path: ${{ runner.temp }}/uiux/check/receipt.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Publish actual frontend test counts
         run: |
           python3 - <<'PYTHON'

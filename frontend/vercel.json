@@ -9,7 +9,8 @@
       "feat/task-007-managed-cloud": false,
       "feat/task-007a-managed-execution": false,
       "feat/task-007b-release-preflight": false,
-      "feat/task-009-uiux-transformation": false
+      "feat/task-009-uiux-transformation": false,
+      "feat/task-009a-visual-quality": false
     }
   },
   "rewrites": [

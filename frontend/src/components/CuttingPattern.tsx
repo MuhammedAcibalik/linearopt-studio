@@ -68,12 +68,13 @@ export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1 }: Cuttin
       role={zoom > 1 ? "region" : undefined} aria-label={zoom > 1 ? label : undefined}
       tabIndex={zoom > 1 ? 0 : undefined}
     >
+      <div className="pattern-track" style={{ width: `${zoom * 100}%` }}>
       <svg
         className="pattern-svg"
         viewBox={`0 0 ${L} ${H}`}
         preserveAspectRatio="none"
         role="img" aria-label={label}
-        style={{ width: `${zoom * 100}%`, minWidth: "100%", height: H, display: "block" }}
+        width="100%" height={H}
       >
         {pattern.segments.map((s, i) => {
           const fill = s.kind === "part" && partIndex++ % 2 ? "var(--cut-part-alt)" : FILL[s.kind];
@@ -95,7 +96,6 @@ export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1 }: Cuttin
       </svg>
       <div
         className="relative mt-1.5 h-4 text-[11px] text-muted-foreground"
-        style={{ width: `${zoom * 100}%`, minWidth: "100%" }}
         aria-hidden="true"
       >
         {pattern.segments
@@ -109,6 +109,7 @@ export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1 }: Cuttin
               {s.part}{s.length / L > .13 && ` · ${(s.length / 100).toLocaleString(lang)}`}
             </span>
           ))}
+      </div>
       </div>
     </div>
   );

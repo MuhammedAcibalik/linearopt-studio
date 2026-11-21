@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { UserButton } from "@clerk/react";
 import {
@@ -46,7 +46,7 @@ export const LangToggle = () => {
     <div className="language-toggle" role="group" aria-label={lang === "tr" ? "Arayüz dili" : "Interface language"} data-testid="lang-toggle">
       {langs.map((value) => (
         <button key={value} type="button" data-testid={`lang-${value}`} lang={value}
-          aria-label={value === "tr" ? "Türkçe" : "English"} aria-pressed={lang === value}
+          aria-label={value === "tr" ? "TR · Türkçe" : "EN · English"} aria-pressed={lang === value}
           onClick={() => setLang(value)}>
           {value.toUpperCase()}
         </button>
@@ -55,14 +55,16 @@ export const LangToggle = () => {
   );
 };
 
-const WorkspaceSwitcher = () => {
+const WorkspaceSwitcher = ({ onOpenChange }: { onOpenChange: (open: boolean) => void }) => {
   const { lang } = useI18n();
   const { me, org, switchOrg } = useWorkspace();
   const navigate = useNavigate();
   const label = lang === "tr" ? "Çalışma alanı" : "Workspace";
+  const ready = Boolean(me && org);
+  useEffect(() => () => onOpenChange(false), [ready, onOpenChange]);
   if (!me || !org) return <div className="workspace-placeholder" aria-hidden="true" />;
   return (
-    <Select value={org.org.id} onValueChange={async (id) => {
+    <Select value={org.org.id} onOpenChange={onOpenChange} onValueChange={async (id) => {
       await switchOrg(id);
       navigate("/app");
     }}>
@@ -113,6 +115,10 @@ export default function AppShell() {
   const { org, error, refresh } = useWorkspace();
   const { pathname } = useLocation();
   const [menu, setMenu] = useState(false);
+  const shell = useRef<HTMLDivElement>(null);
+  const setWorkspacePopup = useCallback((open: boolean) => {
+    if (shell.current) shell.current.inert = open;
+  }, []);
   const main = useRef<HTMLElement>(null);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const menuDestination = useRef(false);
@@ -140,7 +146,7 @@ export default function AppShell() {
     end ? pathname === to : pathname === to || pathname.startsWith(`${to}/`));
   const workspace = lang === "tr" ? "Çalışma alanı" : "Workspace";
   return (
-    <div className="app-shell">
+    <div className="app-shell" ref={shell}>
       <a href="#main-content" className="skip-link">{lang === "tr" ? "Ana içeriğe geç" : "Skip to main content"}</a>
       <aside className="app-rail">
         <div className="rail-brand"><Logo /></div>
@@ -163,7 +169,7 @@ export default function AppShell() {
                 <Navigation mobile close={() => { menuDestination.current = true; setMenu(false); }} />
               </MobileNavigation>
             </Suspense>}
-            <WorkspaceSwitcher />
+            <WorkspaceSwitcher onOpenChange={setWorkspacePopup} />
             {section && <span className="topbar-section"><ChevronRight size={13} aria-hidden="true" />{t(section[1])}</span>}
           </div>
           <div className="topbar-account">

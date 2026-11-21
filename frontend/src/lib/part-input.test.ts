@@ -2,6 +2,12 @@ import { describe, expect, test } from "vitest";
 import { parsePastedParts, parseQuantity, validateParts } from "./part-input";
 
 describe("bulk part input", () => {
+  test("counts Unicode code points at the part code limit", () => {
+    const code = "📐".repeat(64);
+    expect(parsePastedParts(`${code}\t100\t2`).rows[0]?.code).toBe(code);
+    expect(parsePastedParts(`${code}📐\t100\t2`).issues).toEqual([{ line: 1, code: "code" }]);
+  });
+
   test("preserves physical quantities and supported paste delimiters", () => {
     const { rows, issues } = parsePastedParts("A\t1,25\t50000\tAluminum\r\nB;2;50000\nC  3.100  0");
     expect(issues).toEqual([]);

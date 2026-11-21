@@ -187,9 +187,9 @@ function ProjectEditor({ id }: { id: string }) {
               />
             </Field>
             <Field label={t("description")}>
-              <input
+              <textarea
                 readOnly={ro}
-                className={inp}
+                className={`${inp} min-h-20 resize-y`}
                 value={form.description}
                 onChange={(e) => edit("description", e.target.value)}
                 data-testid="project-detail-desc"

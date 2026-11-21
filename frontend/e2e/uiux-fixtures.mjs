@@ -32,6 +32,25 @@ const patternItems = Array.from({ length: 36 }, (_, i) => ({
   ].map((segment) => ({ ...segment, start: segment.start * 100, length: segment.length * 100 })),
 }));
 
+const stressStock = 100000000;
+const longCode = "TRANSVERSE-STRUCTURAL-CUT-".repeat(2) + "END";
+const stressPatterns = ["remnant", "scrap"].map((kind, index) => {
+  let start = 0;
+  const cut = (kind, length, part) => {
+    const segment = { kind, start, length, ...(part ? { part } : {}) };
+    start += length;
+    return segment;
+  };
+  return {
+    id: `EDGE${index + 1}`, stock: "WIDE-RANGE-1000000", stock_length: stressStock, repetitions: 1,
+    counts: { [longCode]: 1, B: 1 },
+    segments: [
+      cut("head_trim", 30), cut("kerf", 1), cut("part", 99999800, longCode), cut("kerf", 1),
+      cut("part", 20, "B"), cut("kerf", 1), cut(kind, 97), cut("kerf", 1), cut("tail_trim", 49),
+    ],
+  };
+});
+
 export function uiuxFixture(events) {
   return {
     name: "uiux-local-fixture",
@@ -84,7 +103,11 @@ export const SignUp = () => widget("Create account");
             if (req.method === "POST") {
               let body = "";
               for await (const chunk of req) body += chunk;
-              events.push({ body: JSON.parse(body), hasIdempotencyKey: Boolean(req.headers["idempotency-key"]), org: org.org_id });
+              const payload = JSON.parse(body);
+              const retry = payload.name === "Retry fixture" && !events.some((entry) => entry.body.name === payload.name);
+              const idempotencyKey = req.headers["idempotency-key"];
+              events.push({ body: payload, hasIdempotencyKey: Boolean(idempotencyKey), idempotencyKey, org: org.org_id });
+              if (retry) return json({ detail: "Synthetic submission interrupted" }, 503);
               return json({ id: "j2" }, 201);
             }
             if (url.searchParams.get("q") === "fixture-error") return json({ detail: "Synthetic query error" }, 400);
@@ -106,6 +129,13 @@ export const SignUp = () => widget("Create account");
             timings: { total_s: 12.7 } },
           });
           case "/api/jobs/j2/status": return json({ ...jobs[1], pattern_count: 0, events: [] });
+          case "/api/jobs/j3/status": return json({
+            ...jobs[2], completed_at: date, pattern_count: stressPatterns.length,
+            result: { status: "GLOBAL_OPTIMAL", objective_vector: [
+              { key: "stock_count", value: 2, proven: true }, { key: "scrap_length", value: 263, proven: true },
+            ], certification: { guarantee: "independent_global", levels_proven: 2 } },
+          });
+          case "/api/jobs/j3/patterns": return json({ items: stressPatterns, offset: 0, total: stressPatterns.length, next_cursor: null });
           case "/api/jobs/j1/patterns": {
             const offset = url.searchParams.has("cursor") ? 32 : 0;
             const nextCursor = offset ? null : "fixture.32";

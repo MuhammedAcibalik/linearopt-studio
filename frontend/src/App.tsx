@@ -7,8 +7,8 @@ import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { I18nProvider, useI18n } from "@/lib/i18n";
 import { WorkspaceProvider } from "@/lib/workspace";
-import Landing from "@/pages/Landing";
 
+const Landing = lazy(() => import("@/pages/Landing"));
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
 const Optimize = lazy(() => import("@/pages/Optimize"));
 const Jobs = lazy(() => import("@/pages/Jobs"));

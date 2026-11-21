@@ -8,6 +8,7 @@ export interface PartRow {
 const MAX_PART_ROWS = 2_000;
 const MAX_QUANTITY = 1_000_000_000_000;
 const MAX_LENGTH_MM = 1_000_000;
+const exceedsCodeLimit = (text: string) => text.length > 64 && [...text].length > 64;
 // Three digits after a separator may be thousands grouping in either locale.
 const WHOLE_QUANTITY = /^\+?\d+(?:\.0{1,2})?$/;
 const LENGTH_IN_HUNDREDTHS = /^\+?(?:\d+(?:\.\d{0,2}0*)?|\.\d{1,2}0*)$/;
@@ -52,9 +53,9 @@ function validateLocatedParts(entries: { row: PartRow; line: number }[]): PartVa
   const dimensions = new Map<string, { length: number; material: string }>();
   for (const { row, line } of entries) {
     const length = Number(row.length_mm);
-    if (!row.code.trim() || [...row.code].length > 64) issues.push({ line, code: "code" });
+    if (!row.code.trim() || exceedsCodeLimit(row.code)) issues.push({ line, code: "code" });
     const material = row.material || "DEFAULT";
-    if ([...material].length > 64) issues.push({ line, code: "material" });
+    if (exceedsCodeLimit(material)) issues.push({ line, code: "material" });
     if (!LENGTH_IN_HUNDREDTHS.test(row.length_mm) ||
         length <= 0 || length > MAX_LENGTH_MM) {
       issues.push({ line, code: "length" });

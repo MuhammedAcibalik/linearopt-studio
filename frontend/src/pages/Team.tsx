@@ -122,11 +122,11 @@ export default function Team() {
               {data.invitations.map((i) => (
                 <div
                   key={i.id}
-                  className="flex flex-wrap items-center justify-between gap-2 border-b py-2 text-sm break-all"
+                  className="flex flex-wrap items-center justify-between gap-2 border-b py-2 text-sm"
                   data-testid={`invite-${i.email}`}
                 >
-                  <span>
-                    {i.email} ·{" "}
+                  <span className="min-w-0 wrap-anywhere">
+                    <span className="block font-medium">{i.email}</span>
                     <span className="text-xs text-muted-foreground">
                       {i.role} · {date(i.created_at)}
                     </span>

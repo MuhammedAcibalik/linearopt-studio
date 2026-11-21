@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ClipboardPaste, ListChecks, Play, Plus, Search, Trash2, X } from "lucide-react";
@@ -24,6 +24,13 @@ export { inp };
 
 const PART_PAGE_SIZE = 50;
 const btn2 = "button";
+const labelQuery = "(max-width: 639px)";
+const inlineLabels = () => matchMedia(labelQuery).matches;
+const watchInlineLabels = (notify: () => void) => {
+  const media = matchMedia(labelQuery);
+  media.addEventListener("change", notify);
+  return () => media.removeEventListener("change", notify);
+};
 const numStr = (v: string | number | null | undefined) => String(v ?? "").trim().replace(",", ".");
 const decimalWithin = (value: string, min: number, max: number) => {
   const normalized = numStr(value);
@@ -68,12 +75,13 @@ interface RowsTableProps {
   invalid?: string;
 }
 
-const EntryRow = memo(function EntryRow({ row, index, cols, prefix, invalid, onEdit, onRemove }: {
+const EntryRow = memo(function EntryRow({ row, index, cols, prefix, invalid, showLabels, onEdit, onRemove }: {
   row: StockRow;
   index: number;
   cols: readonly EntryColumn[];
   prefix: string;
   invalid?: string;
+  showLabels: boolean;
   onEdit: (index: number, field: keyof StockRow, value: string) => void;
   onRemove: (index: number) => void;
 }) {
@@ -84,7 +92,7 @@ const EntryRow = memo(function EntryRow({ row, index, cols, prefix, invalid, onE
         const id = `${prefix}-${index}-${col.k}`;
         return (
           <td key={col.k} role="cell" className="entry-cell" style={{ width: col.w }}>
-            <span className="entry-label" aria-hidden="true">{col.label}</span>
+            {showLabels && <span className="entry-label" aria-hidden="true">{col.label}</span>}
             <input
               className={inp} value={row[col.k] ?? ""} placeholder={col.ph}
               aria-label={`${col.label} · ${index + 1}`}
@@ -121,14 +129,23 @@ function RowsTable({
   invalid,
 }: RowsTableProps) {
   const { t, lang } = useI18n();
+  const showLabels = useSyncExternalStore(watchInlineLabels, inlineLabels, () => false);
   const term = filter.trim().toLocaleLowerCase(lang);
-  const matching = useMemo(() => rows.flatMap((row, index) =>
-    !term || `${row.code} ${row.material}`.toLocaleLowerCase(lang).includes(term) ? [index] : []), [rows, term, lang]);
+  const matching = useMemo(() => {
+    if (!term) return undefined;
+    const indices: number[] = [];
+    rows.forEach((row, index) => {
+      if (`${row.code} ${row.material}`.toLocaleLowerCase(lang).includes(term)) indices.push(index);
+    });
+    return indices;
+  }, [rows, term, lang]);
+  const count = matching?.length ?? rows.length;
   const pageSize = setPage ? PART_PAGE_SIZE : Math.max(1, rows.length);
-  const lastPage = Math.max(0, Math.ceil(matching.length / pageSize) - 1);
+  const lastPage = Math.max(0, Math.ceil(count / pageSize) - 1);
   const currentPage = Math.min(page, lastPage);
   const first = currentPage * pageSize;
-  const stop = Math.min(first + pageSize, matching.length);
+  const stop = Math.min(first + pageSize, count);
+  const visibleRows = Array.from({ length: stop - first }, (_, offset) => matching?.[first + offset] ?? first + offset);
   const setCell = useCallback((index: number, field: keyof StockRow, value: string) => {
     setRows((previous) => {
       const row = previous[index];
@@ -144,8 +161,8 @@ function RowsTable({
 
   return (
     <div>
-      {!matching.length && <Empty>{term ? (lang === "tr" ? "Filtreye uyan parça yok." : "No parts match this filter.") : (lang === "tr" ? "Başlamak için satır ekleyin." : "Add a row to get started.")}</Empty>}
-      <div className="table-wrap" hidden={!matching.length}>
+      {!count && <Empty>{term ? (lang === "tr" ? "Filtreye uyan parça yok." : "No parts match this filter.") : (lang === "tr" ? "Başlamak için satır ekleyin." : "Add a row to get started.")}</Empty>}
+      <div className="table-wrap" hidden={!count}>
         <table className="entry-table tnum" role="table" aria-label={t(prefix === "stock" ? "stocks" : "parts")} data-testid={`${prefix}-table`}>
           <thead>
             <tr className="text-left text-xs text-muted-foreground">
@@ -158,15 +175,16 @@ function RowsTable({
             </tr>
           </thead>
           <tbody role="rowgroup">
-            {matching.slice(first, stop).map((index) => (
+            {visibleRows.map((index) => (
               <EntryRow key={index} row={rows[index]!} index={index} cols={cols} prefix={prefix}
                 invalid={invalid?.startsWith(`${prefix}-${index}-`) ? invalid : undefined}
+                showLabels={showLabels}
                 onEdit={setCell} onRemove={remove} />
             ))}
           </tbody>
         </table>
       </div>
-      {setPage && matching.length > 0 && (
+      {setPage && count > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {lastPage > 0 && (
             <button type="button" className={`${btn2} disabled:opacity-50`} disabled={currentPage === 0}
@@ -175,7 +193,7 @@ function RowsTable({
             </button>
           )}
           <span role="status" className="text-xs text-muted-foreground" data-testid={`${prefix}-row-range`}>
-            {first + 1}–{stop} / {matching.length} {lang === "tr" ? "satır" : "rows"}
+            {first + 1}–{stop} / {count} {lang === "tr" ? "satır" : "rows"}
           </span>
           {lastPage > 0 && (
             <button type="button" className={`${btn2} disabled:opacity-50`} disabled={currentPage === lastPage}
@@ -218,6 +236,10 @@ const PasteDialog = ({
   const { t, lang } = useI18n();
   const [text, setText] = useState("");
   const [issues, setIssues] = useState<ReturnType<typeof parsePastedParts>["issues"]>([]);
+  const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (issues.length) input.current?.focus();
+  }, [issues]);
   const apply = () => {
     const parsed = parsePastedParts(text);
     if (parsed.issues.length) {
@@ -237,14 +259,15 @@ const PasteDialog = ({
           <DialogTitle>{t("paste")}</DialogTitle>
         </DialogHeader>
         <DialogDescription className="text-xs text-muted-foreground">
-          {lang === "tr"
-            ? "Excel'den kopyalayın: kod, uzunluk (mm), adet[, malzeme] — sekme veya ; ile ayrılmış"
-            : "Paste from Excel: code, length (mm), qty[, material] — tab or ; separated"}
+          <span id="paste-format">{lang === "tr"
+            ? "Excel’den kod, uzunluk (mm), adet ve varsa malzeme sütunlarını kopyalayın. Sütunları sekme veya noktalı virgülle ayırın."
+            : "Copy the code, length (mm), quantity and optional material columns. Separate the columns with tabs or semicolons."}</span>
         </DialogDescription>
         <p className="notice-warning rounded-md p-2.5 text-sm">
           {lang === "tr" ? `Uyguladığınızda mevcut ${rowCount} satır bu listeyle değiştirilir.` : `Applying replaces all ${rowCount} existing rows with this list.`}
         </p>
         <textarea
+          ref={input}
           className="field-input h-40 min-h-20 resize-y font-mono"
           placeholder={"A120\t1250\t40"}
           spellCheck={false}
@@ -255,7 +278,7 @@ const PasteDialog = ({
           }}
           aria-label={lang === "tr" ? "Yapıştırılacak parça satırları" : "Part rows to paste"}
           aria-invalid={issues.length > 0}
-          aria-describedby={issues.length ? "paste-issues" : undefined}
+          aria-describedby={issues.length ? "paste-format paste-issues" : "paste-format"}
           data-testid="paste-textarea"
         />
         {issues.length > 0 && (
@@ -287,21 +310,33 @@ const ObjectivesEditor = ({
 }) => {
   const { lang, objLabel } = useI18n();
   const { can } = useWorkspace();
+  const [announcement, setAnnouncement] = useState("");
+  const nextFocus = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    nextFocus.current?.focus();
+    nextFocus.current = null;
+  }, [value]);
   const rest = (Object.keys(OBJECTIVE_LABELS.en) as ObjectiveKey[]).filter(
     (o) => !value.includes(o) && (o !== "material_cost" || can("cost:read")),
   );
-  const move = (i: number, d: -1 | 1) => {
+  const move = (i: number, d: -1 | 1, button: HTMLButtonElement) => {
     const v = [...value];
     const a = v[i];
     const b = v[i + d];
     if (!a || !b) return;
     v[i] = b;
     v[i + d] = a;
+    const newIndex = i + d;
+    if (newIndex === 0 || newIndex === value.length - 1) {
+      nextFocus.current = button.parentElement?.querySelector<HTMLButtonElement>(newIndex === 0 ? "[data-direction=down]" : "[data-direction=up]") ?? null;
+    }
+    setAnnouncement(lang === "tr" ? `${objLabel(a)} · Öncelik ${newIndex + 1}` : `${objLabel(a)} · Priority ${newIndex + 1}`);
     onChange(v);
   };
 
   return (
     <div className="space-y-1.5" data-testid="objectives-editor">
+      <span role="status" className="sr-only">{announcement}</span>
       {value.map((o, i) => (
         <div
           key={o}
@@ -312,7 +347,8 @@ const ObjectivesEditor = ({
           <span className="min-w-0 flex-1 break-words font-semibold">{objLabel(o)}</span>
           <button
             disabled={i === 0}
-            onClick={() => move(i, -1)}
+            onClick={(event) => move(i, -1, event.currentTarget)}
+            data-direction="up"
             type="button" className="button button-icon objective-button"
             aria-label={`${lang === "tr" ? "Yukarı taşı" : "Move up"} · ${objLabel(o)}`}
           >
@@ -320,7 +356,8 @@ const ObjectivesEditor = ({
           </button>
           <button
             disabled={i === value.length - 1}
-            onClick={() => move(i, 1)}
+            onClick={(event) => move(i, 1, event.currentTarget)}
+            data-direction="down"
             type="button" className="button button-icon objective-button"
             aria-label={`${lang === "tr" ? "Aşağı taşı" : "Move down"} · ${objLabel(o)}`}
           >
@@ -641,10 +678,11 @@ export default function Optimize() {
             className="button button-primary"
             data-testid="run-optimization-btn"
           >
-            <Play size={16} aria-hidden="true" />{busy ? t("running") : t("run")}
+            <Play size={16} aria-hidden="true" />{busy ? (tr ? "Gönderiliyor…" : "Submitting…") : t("run")}
           </button>
         }
       />
+      {busy && <p role="status" className="query-state mb-4">{tr ? "Optimizasyon işi oluşturuluyor…" : "Creating the optimization job…"}</p>}
       {!allowed && <p className="query-state mb-4">{tr ? "Bu rolde optimizasyon çalıştırma yetkiniz yok." : "Your role cannot submit optimization jobs."}</p>}
       {error}
       <nav className="builder-nav" aria-label={tr ? "Girdi bölümleri" : "Input sections"}>
@@ -902,7 +940,7 @@ export default function Optimize() {
             {tr ? "Stok, parça ve adet alanlarını kontrol edin." : "Check the stock, part and quantity fields."}
           </p>}
           <button className="button button-primary mt-4 w-full" type="button" disabled={busy || !allowed} onClick={() => void run()}>
-            <Play size={16} aria-hidden="true" />{busy ? t("running") : t("run")}
+            <Play size={16} aria-hidden="true" />{busy ? (tr ? "Gönderiliyor…" : "Submitting…") : t("run")}
           </button>
         </Panel>
       </div>

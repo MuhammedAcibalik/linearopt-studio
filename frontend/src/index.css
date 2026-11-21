@@ -1,4 +1,5 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+@source "./";
 
 @theme inline {
   --font-sans: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
@@ -134,9 +135,9 @@ table th {
     gap: 1rem 1.5rem; margin-bottom: 1.65rem;
   }
   .page-title { font-size: clamp(1.65rem, 3vw, 2.25rem); font-weight: 700; line-height: 1.13; letter-spacing: -.037em; overflow-wrap: anywhere; }
-  .page-kicker { color: var(--color-primary); font-size: .73rem; font-weight: 750; letter-spacing: .11em; text-transform: uppercase; }
+  .page-kicker { color: var(--color-primary); font-size: .73rem; font-weight: 750; letter-spacing: .11em; text-transform: uppercase; overflow-wrap: anywhere; }
   .page-subtitle { margin-top: .5rem; color: var(--color-muted-foreground); font-size: .9rem; line-height: 1.6; overflow-wrap: anywhere; }
-  .page-crumbs { margin-bottom: .625rem; font-size: .8125rem; color: var(--color-muted-foreground); }
+  .page-crumbs { margin-bottom: .625rem; font-size: .8125rem; color: var(--color-muted-foreground); overflow-wrap: anywhere; }
   .panel { min-width: 0; border: 1px solid var(--color-border); border-radius: var(--radius); background: white; box-shadow: var(--panel-shadow); }
   .panel-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .625rem 1rem; border-bottom: 1px solid var(--color-border); padding: .9rem var(--panel-space); }
   .panel-title { font-size: .97rem; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
@@ -204,6 +205,7 @@ table th {
 .dialog-frame { position: fixed; z-index: 50; top: 50%; left: 50%; translate: -50% -50%; display: grid; gap: 1rem; width: calc(100% - 1.5rem); max-width: 34rem; max-height: calc(100dvh - 1.5rem); overflow-y: auto; overscroll-behavior: contain; padding: clamp(1rem, 3vw, 1.5rem); border: 1px solid var(--color-border); border-radius: var(--radius); background: white; color: var(--color-foreground); box-shadow: 0 24px 70px #17223542; }
 .dialog-close { position: absolute; top: .6rem; right: .6rem; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: var(--radius-md); color: inherit; }
 .dialog-close:hover { background: #8ca4c42b; }
+.dialog-frame { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
 .dialog-frame.mobile-menu { top: 0; left: 0; translate: none; align-content: start; gap: 0; width: min(18.5rem, 91vw); height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0; padding: 0; background: var(--rail); color: white; }
 .auth-screen { min-height: 100dvh; background: white; }
 .auth-header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: 1rem clamp(.875rem, 5vw, 4rem); border-bottom: 1px solid var(--color-border); }
@@ -314,7 +316,7 @@ table th {
   }
   .panel, .kpi { box-shadow: none; }
   .pattern-scroll { overflow: visible !important; }
-  .pattern-svg { width: 100% !important; }
+  .pattern-track { width: 100% !important; }
   .pattern-card { content-visibility: visible; }
   body { background: white; print-color-adjust: exact; }
 }
