@@ -1,0 +1,157 @@
+"""Build and exercise the two Linux OCI roles with disposable, synthetic data."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import time
+from uuid import uuid4
+
+
+BACKEND = Path(__file__).resolve().parents[1]
+MONGO = "mongo@sha256:b9924c330a8bbc5800fe9c69f04a84e221eca7b28fd049a0354147d9908fa142"
+ORIGIN = "https://app.example.invalid"
+SANDBOX = ("--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp")
+
+
+def docker(*args, capture=True, check=True, timeout=30):
+    result = subprocess.run(["docker", *args], capture_output=capture, text=True, timeout=timeout)
+    if check and result.returncode:
+        raise RuntimeError(f"Docker {args[0]} failed (exit {result.returncode})\n{result.stderr or ''}")
+    return result
+
+
+def wait_for(probe, label):
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        if probe().returncode == 0:
+            return
+        time.sleep(.25)
+    raise RuntimeError(f"{label} did not become available")
+
+
+def check_rejection(image, env, expected, *command):
+    flags = [arg for key, value in env.items() for arg in ("--env", f"{key}={value}")]
+    result = docker("run", "--rm", "--network", "none", *SANDBOX, *flags, image, *command, check=False)
+    if result.returncode == 0 or expected not in result.stderr:
+        raise RuntimeError(f"Managed configuration did not fail closed: {expected}")
+
+
+def verify(prefix):
+    api, worker = f"{prefix}:api", f"{prefix}:worker"
+    database, service = f"{prefix}-db", f"{prefix}-api"
+    checked = []
+    try:
+        for role, image in (("api", api), ("worker", worker)):
+            docker("build", "--platform", "linux/amd64", "--target", role, "-t", image, str(BACKEND),
+                   capture=False, timeout=300)
+        image_bytes = int(docker("image", "inspect", "--format", "{{.Size}}", api).stdout)
+        for image in (api, worker):
+            docker("run", "--rm", "--network", "none", *SANDBOX, image, "python", "-c",
+                   "import os, platform, sys; from pathlib import Path;"
+                   "assert sys.version_info[:3]==(3,11,17) and platform.machine()=='x86_64';"
+                   "assert os.geteuid()==10001 and os.environ['PYTHON_DOTENV_DISABLED']=='1';"
+                   "assert not any(Path(p).exists() for p in ('.env','tests','scripts','credentials.json'))")
+        checked.append("immutable_python_and_nonroot_image")
+
+        env = {"MONGO_URL": "mongodb://127.0.0.1:1", "DB_NAME": "linearopt_007_smoke",
+               "CORS_ORIGINS": ORIGIN, "CLERK_AUTHORIZED_PARTIES": ORIGIN}
+        for key, value, error in [
+            ("WORKER_ENABLED", "true", "Managed API requires a separate worker"),
+            ("REQUIRE_ADMIN_MFA", "false", "Managed API requires administrator MFA"),
+            ("CORS_ORIGINS", "*", "Managed API requires explicit matching HTTPS origins"),
+            ("CLERK_AUTHORIZED_PARTIES", "https://other.example.invalid", "Managed API requires explicit matching HTTPS origins"),
+            ("ALLOW_FAILURE_INJECTION", "true", "Managed runtimes require failure injection disabled"),
+        ]:
+            check_rejection(api, {**env, key: value}, error)
+        check_rejection(worker, {}, "Hard job isolation is unavailable; worker startup blocked")
+        check_rejection(worker, {"LINEAROPT_EXECUTION_MODE": "supervised"}, "Managed worker requires delegated job isolation")
+        check_rejection(worker, {"CLERK_SECRET_KEY": "synthetic-runtime-marker"}, "Managed worker must not receive a Clerk secret")
+        checked.append("managed_roles_fail_closed_before_database_io")
+
+        fixture = """
+from optimization.canonical import ProblemIn, canonicalize
+from optimization import hub
+cp = canonicalize(ProblemIn(
+    stocks=[{'code':'S','length_mm':100}],
+    parts=[{'code':'P','length_mm':49,'quantity':4}],
+    objectives=['stock_count'],
+))
+result = solver.solve(cp, 3)
+assert hub._evaluate(cp, result['plan'])[2] == (2,)
+"""
+        for module in ("adapter_cpsat", "adapter_highs", "adapter_cg", "exact_engine"):
+            docker("run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "1", *SANDBOX, worker,
+                   "python", "-c", f"from optimization import {module} as solver\n" + fixture)
+        checked.append("native_solvers_and_independent_primal_check")
+        envelope = json.loads(docker(
+            "run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "1", *SANDBOX,
+            "-e", "PYTHONPATH=/app", "--mount", f"type=bind,source={BACKEND / 'scripts'},target=/tool,readonly",
+            worker, "python", "/tool/probe_managed_envelope.py").stdout)
+        checked.append("verified_buffered_http_envelope")
+
+        docker("network", "create", "--internal", prefix)
+        docker("run", "-d", "--name", database, "--network", prefix, "--tmpfs", "/data/db",
+               "--tmpfs", "/data/configdb", "--memory", "2g", MONGO,
+               "--bind_ip_all", "--replSet", "task007", "--wiredTigerCacheSizeGB", "0.25")
+        wait_for(lambda: docker("exec", database, "mongosh", "--quiet", "--eval",
+                                "quit(db.adminCommand({ping:1}).ok === 1 ? 0 : 1)", check=False), "MongoDB")
+        docker("exec", database, "mongosh", "--quiet", "--eval",
+               f"quit(rs.initiate({{_id:'task007',members:[{{_id:0,host:'{database}:27017'}}]}}).ok === 1 ? 0 : 1)")
+        wait_for(lambda: docker("exec", database, "mongosh", "--quiet", "--eval",
+                                "quit(db.adminCommand({hello:1}).isWritablePrimary ? 0 : 1)", check=False),
+                 "MongoDB replica-set primary")
+        checked.append("mongodb_single_member_replica_set_started")
+        started = time.monotonic()
+        docker("run", "-d", "--name", service, "--network", prefix, *SANDBOX,
+               "-e", f"MONGO_URL=mongodb://{database}:27017/?replicaSet=task007", "-e", "DB_NAME=linearopt_007_smoke",
+               "-e", f"CORS_ORIGINS={ORIGIN}", "-e", f"CLERK_AUTHORIZED_PARTIES={ORIGIN}", api)
+        request = """
+import json, urllib.request, urllib.error
+def call(path, expected, method='GET', headers=None):
+    try:
+        response = urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8080'+path,
+                                          method=method, headers=headers or {}), timeout=3)
+    except urllib.error.HTTPError as error:
+        response = error
+    assert response.code==expected, (path,response.code)
+    return response
+assert json.load(call('/api/live',200)) == {'status':'ok'}
+assert call('/api/health',200).headers['Cache-Control']=='private, no-store'
+call('/api/ready',503)
+call('/api/jobs',503)
+assert json.load(call('/api/clerk/config',200)) == {'enabled':False,'publishable_key':'','proxy_url':''}
+headers = {'Origin':'https://app.example.invalid','Access-Control-Request-Method':'GET'}
+assert call('/api/jobs',200,'OPTIONS',headers).headers['Access-Control-Allow-Origin']==headers['Origin']
+headers['Origin']='https://other.example.invalid'
+assert 'Access-Control-Allow-Origin' not in call('/api/jobs',400,'OPTIONS',headers).headers
+"""
+        wait_for(lambda: docker("exec", service, "python", "-c", request, check=False), "API smoke checks")
+        startup_s = round(time.monotonic() - started, 3)
+        checked.append("api_health_readiness_auth_and_exact_cors")
+        docker("stop", "-t", "10", service)
+        exit_code = int(docker("inspect", "--format", "{{.State.ExitCode}}", service).stdout)
+        if exit_code not in (0, 143):
+            raise RuntimeError(f"Unexpected API shutdown exit code {exit_code}")
+        checked.append("api_term_without_kill")
+        return {"status": "PASS", "checks": checked, "api_start_and_probe_s": startup_s,
+                "api_exit_code": exit_code, "api_image_bytes": image_bytes, "http_envelope": envelope,
+                "containment": "managed_worker_refused_without_delegation"}
+    finally:
+        docker("rm", "-f", service, database, check=False)
+        docker("network", "rm", prefix, check=False)
+        docker("image", "rm", api, worker, check=False)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    with args.output.open("x", encoding="utf-8") as output:
+        receipt = verify("linearopt-007-" + uuid4().hex[:12])
+        json.dump(receipt, output, indent=2)
+        output.write("\n")
+    print(json.dumps(receipt))
+
+
+if __name__ == "__main__":
+    main()

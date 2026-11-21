@@ -226,6 +226,8 @@ app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.envi
 
 
 async def startup():
+    from managed_config import validate_managed_config
+    validate_managed_config("api")
     # Tenant identities and authorization CAS require database uniqueness before serving traffic.
     await ensure_restore_ready()
     await ensure_indexes()

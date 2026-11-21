@@ -379,6 +379,10 @@ async def worker_loop():
 
 
 async def main():
+    from managed_config import validate_managed_config
+    validate_managed_config("worker")
+    if os.environ.get("LINEAROPT_MANAGED_ROLE") == "worker" and not containment.status()["available"]:
+        raise RuntimeError("Hard job isolation is unavailable; worker startup blocked")
     from server import ensure_indexes, ensure_worker_storage, ensure_restore_ready
     from core import client
     await ensure_restore_ready()

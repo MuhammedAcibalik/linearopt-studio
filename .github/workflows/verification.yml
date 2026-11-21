@@ -2,9 +2,9 @@ name: Authorization, integrity, workers and mathematical correctness
 
 on:
   push:
-    branches: [dev/phase-1-1-hardening, feat/task-006-modern-stack]
+    branches: [dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud]
   pull_request:
-    branches: [main, dev/phase-1-1-hardening, feat/task-006-modern-stack]
+    branches: [main, dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud]
   workflow_dispatch:
     inputs:
       staging:
@@ -38,6 +38,24 @@ env:
   EXPECTED_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
+  managed-images:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.EXPECTED_COMMIT }}
+          persist-credentials: false
+      - name: Verify source revision
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+      - name: Build and exercise managed API and Worker OCI images
+        run: python3 backend/scripts/smoke_managed_images.py --output "$RUNNER_TEMP/managed-images.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: managed-image-smoke
+          path: ${{ runner.temp }}/managed-images.json
+          if-no-files-found: error
+
   backend:
     # MongoDB 8.0.34's TCMalloc is incompatible with the reported 6.19+ kernel.
     # Check the actual kernel below; runner labels alone are not a compatibility guarantee.

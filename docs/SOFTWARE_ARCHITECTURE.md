@@ -15,6 +15,10 @@ Migrated from CRA (`react-scripts` / CRACO / Yarn Classic) to Vite 8.3.8 (Rolldo
 ## ADR-003 Dedicated production worker
 Jobs use worker protocol 2, server-time heartbeats, at most two attempts, bounded queue retention and conditional recovery. The API and worker are separate services in live mode. Each supported delegated Linux worker gates a fresh execution into an owned cgroup before solver import, measures kernel limits/peaks/OOM, and fences publication and cleanup. Managed-cloud delegation is unavailable and remains a release blocker; supervised Development fallback is explicitly not hard isolation.
 
+## ADR-004 Managed deployment boundary
+
+Use the Vercel static Vite SPA, a Cloud Run HTTP service for FastAPI and a private MongoDB Atlas deployment. The verified buffered job subject exceeded the Vercel Functions 4.5 MB response limit; the application also starts its recovery loops with the API lifespan. Evaluate Cloud Run Jobs with one isolated provider task per optimization attempt. Keep MongoDB JobStore authoritative and require independent containment, fencing, cleanup and cancellation receipts before accepting this alternative. The current OCI Worker requires the existing delegated cgroup contract. [TASK 007 decision, evidence and staging gates](TASK_007_MANAGED_CLOUD.md)
+
 ## Modules
 - `backend/optimization/` canonical, physical, patterns, verifier, exact_engine, adapter_cpsat, adapter_highs, hub
 - `backend/core.py` identity, tenancy (Principal, Repo), RBAC (8 roles), entitlements, audit

@@ -10,4 +10,6 @@ TASK 006C, sonlu stokları ve malzeme ayrımını hesaba katan bağımsız `farl
 
 TASK 006D, bağımsız olarak sabitlenmiş stok sayısı altında `stock-prefix/v1` kanıtını ekledi. Sonlu stok örneğinde 49.760 çubuk ve 542.624.000 sent maliyet birlikte kanıtlandı. Aynı örnek yerel karşılaştırmada solver alt süreçleri açılmadan tamamlandı. [TASK 006D yöntem ve kanıt indeksi](TASK_006D_CONDITIONAL_CERTIFICATION.md)
 
+TASK 007, Vercel statik SPA ile Cloud Run API ve Atlas ayrımını seçti. OCI rol imajları ve yerel Docker/CI smoke eklendi. Cloud Run Jobs iş başına izolasyon adayıdır ve mevcut hard Worker kabul koşulları açık. Desteklenen sentetik iş ayrıntısında yaklaşık 6,59 MB tamponlu yanıt ölçüldü. [Mimari, hazırlık ve kanıt indeksi](TASK_007_MANAGED_CLOUD.md) · [Maliyet modeli](TASK_007_COST_MODEL.md)
+
 Üretim açılışı blokeli. Yerel Docker çalıştırıcısında yetki devredilmiş cgroup v2 iş izolasyonu bulunmuyor. Korunan staging koşusu ve harici uyarı teslimatı ayrı doğrulama gerektiriyor. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)

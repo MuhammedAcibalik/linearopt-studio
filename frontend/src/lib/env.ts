@@ -26,5 +26,8 @@ export function resolveBackendUrl(raw: string | undefined, development: boolean)
   if (!development && local) {
     throw new Error("VITE_BACKEND_URL cannot point to loopback in build or preview.");
   }
+  if (!development && url.protocol !== "https:") {
+    throw new Error("VITE_BACKEND_URL must use HTTPS in build or preview.");
+  }
   return url.origin;
 }

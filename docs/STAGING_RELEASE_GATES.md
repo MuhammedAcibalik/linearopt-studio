@@ -1,5 +1,7 @@
 # Independently auditable staging release gates
 
+For the managed-cloud candidate and its additional provider acceptance tests, see [TASK 007 staging](TASK_007_MANAGED_CLOUD.md#staging-ve-geri-dönüş). The existing delegated-runtime gate and protected workflow remain authoritative until a reviewed equivalent contract has its own evidence.
+
 No command below deploys the application. Use only this development branch and
 isolated synthetic data. A passed correctness workflow is necessary but does not
 grant production approval. Do not send credentials in chat or command arguments.
