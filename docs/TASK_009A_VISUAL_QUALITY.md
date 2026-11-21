@@ -17,7 +17,7 @@ axe-core, 375 ve 1440 pikselde 28 rota görünümünü ve üç açık etkileşim
 
 ## Performans
 
-Yedi eşlenik `bench` tekrarı, tarayıcı etkileşim süresini ve dev Vite ortamında çöp toplama öncesi ve sonrası JS heap’ini kaydeder. Mod yalnızca ölçüm yapar ve `PASS` sonucu üretemez. Tasarım aynı kalırken masaüstünde görünmeyen satır etiketleri oluşturulmaz. Filtresiz tablo yalnızca açık sayfanın satır indekslerini hesaplar. Kısa kodlar Unicode dizi kopyası ayırmadan doğrulanır. Açılış rotası gerektiğinde yüklenir.
+Yedi eşlenik `bench` tekrarı, tarayıcı etkileşim süresini ve dev Vite ortamında çöp toplama öncesi ve sonrası JS heap’ini kaydeder. Tek satır düzenlemede Playwright uçtan uca süresi ve tarayıcı giriş olayıyla React commit’i arasındaki süre ayrı ölçülür. Mod yalnızca ölçüm yapar ve `PASS` sonucu üretemez. Masaüstünde görünmeyen satır etiketleri oluşturulmaz. Filtresiz tablo yalnızca açık sayfanın satır indekslerini hesaplar. Kısa kodlar Unicode dizi kopyası ayırmadan doğrulanır. Parça düzenlemeleri sırasında stok tablosu ve hedef düzenleyicisi aynı girdilerle yeniden oluşturulmaz. Açılış rotası gerektiğinde yüklenir.
 
 Üretim derlemesi için CI gzip sınırları 88.600 bayt giriş JavaScript’i, 248.000 bayt tüm JavaScript ve 9.200 bayt CSS’tir. Bu sınırlar platforma bağlı gecikmeleri başarı koşulu yapmadan paket boyutu regresyonunu denetler. axe-core yalnızca test bağımlılığıdır.
 

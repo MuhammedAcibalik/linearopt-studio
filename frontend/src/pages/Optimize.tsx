@@ -116,7 +116,10 @@ const EntryRow = memo(function EntryRow({ row, index, cols, prefix, invalid, sho
   );
 });
 
-function RowsTable({
+const StockTableRow = { code: "S", material: "DEFAULT", length_mm: "", quantity: "", unit_cost: "0" };
+const PartTableRow = { code: "P", material: "DEFAULT", length_mm: "", quantity: "1" };
+
+const RowsTable = memo(function RowsTable({
   cols,
   rows,
   setRows,
@@ -218,7 +221,7 @@ function RowsTable({
       </button>
     </div>
   );
-}
+});
 
 const PasteDialog = ({
   open,
@@ -301,13 +304,13 @@ const PasteDialog = ({
   );
 };
 
-const ObjectivesEditor = ({
+const ObjectivesEditor = memo(function ObjectivesEditor({
   value,
   onChange,
 }: {
   value: ObjectiveKey[];
   onChange: (next: ObjectiveKey[]) => void;
-}) => {
+}) {
   const { lang, objLabel } = useI18n();
   const { can } = useWorkspace();
   const [announcement, setAnnouncement] = useState("");
@@ -398,7 +401,7 @@ const ObjectivesEditor = ({
       )}
     </div>
   );
-};
+});
 
 const DEFAULT_STOCKS: StockRow[] = [
   { code: "S6000", material: "DEFAULT", length_mm: "6000", quantity: "", unit_cost: "0" },
@@ -723,7 +726,7 @@ export default function Optimize() {
               setRows={setStocks}
               prefix="stock"
               invalid={issue?.field}
-              blank={{ code: "S", material: "DEFAULT", length_mm: "", quantity: "", unit_cost: "0" }}
+              blank={StockTableRow}
             />
           </Panel>
           <Panel
@@ -762,7 +765,7 @@ export default function Optimize() {
               clearFilter={() => setPartFilter("")}
               invalid={issue?.field}
               prefix="part"
-              blank={{ code: "P", material: "DEFAULT", length_mm: "", quantity: "1" }}
+              blank={PartTableRow}
             />
           </Panel>
           <Panel title={`3 · ${t("rules")}`} id="cut-rules" testId="rules-panel">

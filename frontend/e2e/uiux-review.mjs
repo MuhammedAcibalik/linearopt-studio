@@ -58,8 +58,18 @@ try {
   await page.addInitScript(() => {
     localStorage.setItem("lo.lang", "en");
     window.__commits = 0;
+    let editStarted;
+    document.addEventListener("input", (event) => {
+      if (event.target?.dataset?.testid === "part-50-quantity") editStarted = performance.now();
+    }, true);
     window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
-      supportsFiber: true, inject: () => 1, onCommitFiberRoot: () => { window.__commits++; },
+      supportsFiber: true, inject: () => 1, onCommitFiberRoot: () => {
+        window.__commits++;
+        if (editStarted !== undefined) {
+          window.__editCommitMs = performance.now() - editStarted;
+          editStarted = undefined;
+        }
+      },
     };
   });
   await page.route("**/*", (route) =>
@@ -106,6 +116,9 @@ try {
       await page.getByTestId("part-50-quantity").fill("3");
       await expect(page.getByTestId("part-50-quantity")).toHaveValue("3");
     });
+    const editCommitMs = await page.evaluate(() => window.__editCommitMs);
+    assert(Number.isFinite(editCommitMs), "Editing one row must commit React state");
+    metrics.push({ label: "row input event to React commit", ms: editCommitMs });
     const { metrics: memory } = await cdp.send("Performance.getMetrics");
     metrics.push({ label: "600-row heap snapshot", ...Object.fromEntries(memory.filter((m) => ["JSHeapUsedSize", "JSHeapTotalSize", "Nodes"].includes(m.name)).map((m) => [m.name, m.value])) });
     if (phase === "bench") {
