@@ -293,7 +293,7 @@ async function terminal(page, id) {
       await owner.getByTestId('material-save-btn').click(); await owner.getByTestId('material-row-SYNTHETIC').waitFor();
       material = (await api(owner, 'GET', '/materials')).data.items.find(m => m.code === 'SYNTHETIC');
       const inventory = pages.inventory_manager;
-      await inventory.getByTestId('nav-materials').click(); await inventory.getByTestId('material-row-SYNTHETIC').click();
+      await inventory.getByTestId('nav-materials').click(); await inventory.getByTestId('material-edit-SYNTHETIC').click();
       await expect(inventory.getByTestId('sl-0-cost')).toHaveCount(0);
       await expect(inventory.getByTestId('sl-0-length')).toBeDisabled();
       await inventory.getByTestId('sl-0-qty').fill('9'); await inventory.getByTestId('material-save-btn').click();
@@ -358,7 +358,7 @@ async function terminal(page, id) {
     });
     await scenario('existing authenticated session loses revoked role and clears editor', async () => {
       const inventory = pages.inventory_manager;
-      await inventory.getByTestId('nav-materials').click(); await inventory.getByTestId('material-row-SYNTHETIC').click();
+      await inventory.getByTestId('nav-materials').click(); await inventory.getByTestId('material-edit-SYNTHETIC').click();
       await inventory.evaluate(async () => { window.__rehearsalOldToken = await window.Clerk.session.getToken(); });
       await owner.getByTestId('nav-team').click();
       const email = identities.users.find(u => u.role === 'inventory_manager').email;

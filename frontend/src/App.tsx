@@ -1,10 +1,11 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { Show, SignIn, SignUp } from "@clerk/react";
-import AppShell, { Logo } from "@/components/AppShell";
+import AppShell, { LangToggle, Logo } from "@/components/AppShell";
+import { QueryState } from "@/components/Common";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import { Toaster } from "@/components/ui/sonner";
-import { I18nProvider } from "@/lib/i18n";
+import { I18nProvider, useI18n } from "@/lib/i18n";
 import { WorkspaceProvider } from "@/lib/workspace";
 import Landing from "@/pages/Landing";
 
@@ -20,12 +21,21 @@ const Settings = lazy(() => import("@/pages/Settings"));
 const Admin = lazy(() => import("@/pages/Admin"));
 const Help = lazy(() => import("@/pages/Help"));
 
-const AuthLayout = ({ children }: { children: ReactNode }) => (
-  <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-[#F8FAFC] px-4 py-10">
-    <Logo />
-    {children}
-  </div>
-);
+const AuthLayout = ({ children, signUp = false }: { children: ReactNode; signUp?: boolean }) => {
+  const { t, lang } = useI18n();
+  return (
+    <div className="auth-screen">
+      <header className="auth-header"><Logo /><LangToggle /></header>
+      <main className="auth-main">
+        <section className="auth-info">
+          <h1 className="page-title">{signUp ? (lang === "tr" ? "Hesabınızı oluşturun" : "Create your account") : (lang === "tr" ? "Çalışma alanınıza giriş yapın" : "Sign in to your workspace")}</h1>
+          <p className="page-subtitle">{t("hero_sub")}</p>
+        </section>
+        <div className="auth-widget">{children}</div>
+      </main>
+    </div>
+  );
+};
 
 const Protected = ({ children }: { children: ReactNode }) => (
   <>
@@ -38,14 +48,12 @@ const Protected = ({ children }: { children: ReactNode }) => (
   </>
 );
 
-const RouteFallback = () => <div className="h-40 animate-pulse rounded-[10px] bg-white" />;
-
 function App() {
   return (
     <I18nProvider>
       <BrowserRouter>
         <ClerkAuthProvider>
-          <Suspense fallback={<RouteFallback />}>
+          <Suspense fallback={<QueryState />}>
             <Routes>
               <Route path="/" element={<Landing />} />
               <Route
@@ -59,7 +67,7 @@ function App() {
               <Route
                 path="/sign-up/*"
                 element={
-                  <AuthLayout>
+                  <AuthLayout signUp>
                     <SignUp routing="path" path="/sign-up" signInUrl="/sign-in" />
                   </AuthLayout>
                 }

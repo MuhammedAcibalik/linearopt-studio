@@ -3,21 +3,25 @@ import { useNavigate } from "react-router";
 import { ClerkProvider } from "@clerk/react";
 import { BACKEND_URL } from "@/lib/api";
 import { clerkConfigSchema } from "@/lib/schemas";
+import { useI18n } from "@/lib/i18n";
+import { Logo } from "@/components/AppShell";
+import { QueryState } from "@/components/Common";
 import type { ClerkConfigResponse } from "@/types/api";
 
 const appearance = {
   variables: {
-    colorPrimary: "#2563EB",
-    colorForeground: "#0F172A",
+    colorPrimary: "var(--color-primary)",
+    colorForeground: "var(--color-foreground)",
     colorBackground: "#FFFFFF",
-    colorBorder: "#E2E8F0",
-    fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-    borderRadius: "6px",
+    colorBorder: "var(--color-border)",
+    fontFamily: "var(--font-sans)",
+    borderRadius: "var(--radius-md)",
   },
 };
 
 export default function ClerkAuthProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
+  const { lang } = useI18n();
   const [config, setConfig] = useState<ClerkConfigResponse | null>(null);
   const [unavailable, setUnavailable] = useState(false);
 
@@ -55,14 +59,15 @@ export default function ClerkAuthProvider({ children }: { children: ReactNode })
     };
   }, []);
 
-  if (unavailable) {
+  if (!config) {
     return (
-      <p style={{ padding: 24 }}>
-        Sign-in is unavailable right now. Refresh the page to try again.
-      </p>
+      <main className="mx-auto max-w-xl space-y-5 px-4 py-8">
+        <Logo />
+        <QueryState error={unavailable ? (lang === "tr" ? "Kimlik hizmetine ulaşılamıyor." : "Sign-in is currently unavailable.") : undefined}
+          retry={unavailable ? () => window.location.reload() : undefined} />
+      </main>
     );
   }
-  if (!config) return null;
 
   return (
     <ClerkProvider

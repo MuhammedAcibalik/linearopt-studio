@@ -2,9 +2,9 @@ name: Authorization, integrity, workers and mathematical correctness
 
 on:
   push:
-    branches: [dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight]
+    branches: [dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation]
   pull_request:
-    branches: [main, dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight]
+    branches: [main, dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation]
   workflow_dispatch:
     inputs:
       staging:
@@ -425,6 +425,14 @@ jobs:
       - name: Test API contracts, editor and proof presentation
         working-directory: frontend
         run: pnpm exec vitest run --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/frontend-tests.json"
+      - name: Install Chromium for UI review
+        if: github.ref == 'refs/heads/feat/task-009-uiux-transformation' || github.head_ref == 'feat/task-009-uiux-transformation'
+        working-directory: frontend
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Verify UI with loopback fixtures
+        if: github.ref == 'refs/heads/feat/task-009-uiux-transformation' || github.head_ref == 'feat/task-009-uiux-transformation'
+        working-directory: frontend
+        run: node e2e/uiux-review.mjs check "$RUNNER_TEMP/task-009"
       - name: Publish actual frontend test counts
         run: |
           python3 - <<'PYTHON'

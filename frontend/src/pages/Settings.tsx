@@ -21,22 +21,29 @@ export default function Settings() {
   const { org, refresh, can } = useWorkspace();
   const [name, setName] = useState(org?.org.name || "");
   const [newOrg, setNewOrg] = useState("");
+  const [busy, setBusy] = useState(false);
   const pendingOrg = useRef<{ name: string; key: string } | null>(null);
 
   if (!org) return null;
 
   const rename = async () => {
+    if (busy || !can("org:manage")) return;
+    setBusy(true);
     try {
       await api.patch("/orgs/current", { name });
-      toast.success("OK");
+      toast.success(lang === "tr" ? "Çalışma alanı adı kaydedildi." : "Workspace name saved.");
       await refresh();
     } catch (e) {
       toast.error(errMsg(e));
+    } finally {
+      setBusy(false);
     }
   };
 
   const create = async () => {
     const trimmed = newOrg.trim();
+    if (busy || trimmed.length < 2) return;
+    setBusy(true);
     if (pendingOrg.current?.name !== trimmed) {
       pendingOrg.current = { name: trimmed, key: crypto.randomUUID() };
     }
@@ -52,69 +59,77 @@ export default function Settings() {
       await refresh();
     } catch (e) {
       toast.error(errMsg(e));
+    } finally {
+      setBusy(false);
     }
+  };
+  const tr = lang === "tr";
+  const limits: Record<keyof OrganizationEntitlements, string> = {
+    max_members: t("members"), max_projects: t("nav_projects"),
+    concurrent_jobs: tr ? "Eşzamanlı işler" : "Concurrent jobs", max_time_limit_s: t("time_limit"),
   };
 
   return (
     <div>
       <PageHeader
         title={t("nav_settings")}
-        subtitle={`${org.org.kind} · ${t("role")}: ${org.role}`}
+        subtitle={`${org.org.name} · ${t("role")} ${org.role}`}
       />
       <div className="grid gap-5 lg:grid-cols-2">
         <Panel title={t("workspace")} testId="workspace-panel">
-          <div className="flex gap-2">
+          <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void rename(); }}>
+            <Field label={tr ? "Çalışma alanı adı" : "Workspace name"}>
             <input
               className={inp}
               value={name}
-              disabled={!can("org:manage")}
+              readOnly={!can("org:manage")}
               onChange={(e) => setName(e.target.value)}
               data-testid="org-name-input"
             />
+            </Field>
             {can("org:manage") && (
               <button
-                onClick={() => void rename()}
-                className="rounded-md border border-[#E2E8F0] px-3 text-sm font-medium hover:bg-[#F1F5F9]"
+                type="submit" disabled={busy || name.trim().length < 2 || name === org.org.name}
+                className="button"
                 data-testid="org-rename-btn"
               >
                 {t("save")}
               </button>
             )}
-          </div>
-          <div className="mt-5 border-t border-[#E2E8F0] pt-4">
-            <Field label={t("new_org")}>
-              <div className="flex gap-2">
+          </form>
+          <div className="mt-5 border-t border-border pt-4">
+            <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void create(); }}>
+              <Field label={t("new_org")}>
                 <input
                   className={inp}
                   value={newOrg}
                   onChange={(e) => setNewOrg(e.target.value)}
                   data-testid="new-org-input"
                 />
+              </Field>
                 <button
-                  onClick={() => void create()}
-                  disabled={newOrg.length < 2}
-                  className="rounded-md bg-[#2563EB] px-3 text-sm font-medium text-white disabled:opacity-50"
+                  type="submit" disabled={busy || newOrg.trim().length < 2}
+                  className="button button-primary"
                   data-testid="new-org-btn"
                 >
-                  {t("save")}
+                  {tr ? "Oluştur" : "Create"}
                 </button>
-              </div>
-            </Field>
+            </form>
           </div>
         </Panel>
         <Panel title={`${t("plan")}: ${org.org.plan}`} testId="plan-panel">
-          <table className="w-full text-sm">
+          <table className="data-table">
             <thead>
-              <tr className="text-left text-xs text-[#64748B]">
-                <th className="pb-2 font-medium">{t("entitlements")}</th>
-                <th className="pb-2 text-right font-medium">Limit</th>
-                <th className="pb-2 text-right font-medium">{t("usage")}</th>
+              <tr className="text-left text-xs text-muted-foreground">
+                <th scope="col">{t("entitlements")}</th>
+                <th scope="col" className="text-right">{tr ? "Sınır" : "Limit"}</th>
+                <th scope="col" className="text-right">{t("usage")}</th>
               </tr>
             </thead>
             <tbody>
               {ENTITLEMENT_ROWS.map(([k, u]) => (
-                <tr key={k} className="border-t border-[#F1F5F9]">
-                  <td className="py-1.5">{k}</td>
+                <tr key={k} className="border-t border-border">
+                  <td>{limits[k]}</td>
                   <td className="tnum py-1.5 text-right">{num(org.entitlements[k])}</td>
                   <td className="tnum py-1.5 text-right">{u ? num(org.usage[u]) : "—"}</td>
                 </tr>
@@ -122,7 +137,7 @@ export default function Settings() {
             </tbody>
           </table>
           <div
-            className="mt-4 rounded-md border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#92400E]"
+            className="mt-4 rounded-md border border-[var(--warning-soft)] bg-[var(--warning-soft)] p-3 text-xs text-[var(--warning)]"
             data-testid="billing-status"
           >
             {t("billing")} · Iyzico:{" "}

@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Download, Printer, ZoomIn, ZoomOut } from "lucide-react";
-import { Kpi, PageHeader, Panel } from "@/components/Common";
-import { CuttingBar, Legend } from "@/components/CuttingPattern";
+import { ClipboardCheck, Download, Printer, ZoomIn, ZoomOut } from "lucide-react";
+import { Empty, Kpi, PageHeader, Panel, QueryState } from "@/components/Common";
+import { CuttingBar, Legend, SegmentDetails } from "@/components/CuttingPattern";
 import { StatusBadge } from "@/components/StatusBadge";
 import { api, download, errMsg } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -21,65 +21,68 @@ import type { components } from "@/types/openapi";
 type JobStatus = components["schemas"]["JobStatusOut"];
 type PatternPage = components["schemas"]["JobPatternPageOut"];
 
-const btn2 =
-  "inline-flex items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-white px-3 py-1.5 text-sm font-medium text-[#0F172A] hover:bg-[#F1F5F9]";
+const btn2 = "button";
 
 const Live = ({ job }: { job: Job }) => {
   const { t } = useI18n();
   return (
-    <Panel title={t("running")} testId="live-status-panel">
+    <Panel className="mb-5" title={t("running")} testId="live-status-panel">
       <ol className="space-y-1.5 text-sm">
         {(job.events || []).map((e, i) => (
-          <li key={i} className="flex gap-3">
-            <span className="tnum w-20 shrink-0 text-xs text-[#94A3B8]">{e.at?.slice(11, 19)}</span>
-            <span className="text-xs font-medium text-[#2563EB]">{e.stage}</span>
-            <span className="text-[#334155]">{e.message}</span>
+          <li key={i} className="flex flex-wrap gap-2">
+            <span className="tnum w-20 shrink-0 text-xs text-muted-foreground">{e.at?.slice(11, 19)}</span>
+            <span className="text-xs font-medium text-primary">{e.stage}</span>
+            <span className="text-foreground">{e.message}</span>
           </li>
         ))}
-        {!job.events?.length && <li className="text-[#64748B]">{job.state}</li>}
+        {!job.events?.length && <li className="text-muted-foreground">{job.state}</li>}
       </ol>
     </Panel>
   );
 };
 
-const Proof = ({ r }: { r: JobResult }) => {
-  const { t, num, objLabel, pct, lang } = useI18n();
+const Proof = ({ r, financial }: { r: JobResult; financial: boolean }) => {
+  const { t, num, mm, money, objLabel, pct, lang } = useI18n();
   const bounds = displayBounds(r.bounds);
-  const boundValue = (value: number) =>
-    bounds && ["stock_count", "distinct_patterns"].includes(bounds.objective)
-      ? num(value, 2)
-      : num(value / 100, 2);
+  const objectiveValue = (key: string, value: number) => {
+    if (key === "material_cost") return financial ? money(value, r.kpis?.currency ?? undefined) : "—";
+    if (key === "stock_count" || key === "distinct_patterns") return num(value, Number.isInteger(value) ? 0 : 2);
+    return mm(value);
+  };
 
   return (
-    <Panel title={t("objective_vector")} testId="objective-vector-panel">
-      <table className="w-full text-sm">
+    <Panel title={t("objective_vector")} testId="objective-vector-panel"
+      description={r.certification?.levels_proven != null && r.objective_vector?.length
+        ? (lang === "tr" ? `${num(r.certification.levels_proven)} / ${num(r.objective_vector.length)} öncelik seviyesi kanıtlandı.`
+          : `${num(r.certification.levels_proven)} of ${num(r.objective_vector.length)} priority levels proven.`)
+        : undefined}>
+      <div className="table-wrap">
+      <table className="data-table proof-table">
         <thead>
-          <tr className="text-left text-xs text-[#64748B]">
-            <th className="pb-2 font-medium">#</th>
-            <th className="pb-2 font-medium">{t("objective")}</th>
-            <th className="pb-2 text-right font-medium">{t("value")}</th>
-            <th className="pb-2 text-right font-medium">{t("status")}</th>
+          <tr className="text-left text-xs text-muted-foreground">
+            <th scope="col">#</th>
+            <th scope="col">{t("objective")}</th>
+            <th scope="col" className="text-right">{t("value")}</th>
+            <th scope="col" className="text-right">{t("status")}</th>
           </tr>
         </thead>
         <tbody>
           {(r.objective_vector || []).map((o, i) => (
-            <tr key={o.key} className="border-t border-[#F1F5F9]" data-testid={`objective-row-${o.key}`}>
-              <td className="py-1.5 text-xs text-[#64748B]">{i + 1}</td>
+            <tr key={o.key} className="border-t border-border" data-testid={`objective-row-${o.key}`}>
+              <td className="py-1.5 text-xs text-muted-foreground">{i + 1}</td>
               <td className="py-1.5">{objLabel(o.key)}</td>
               <td className="py-1.5 text-right font-medium">
-                {o.restricted
+                {o.restricted || (!financial && o.key === "material_cost")
                   ? lang === "tr"
                     ? "Kısıtlı"
                     : "Restricted"
                   : o.value == null
                     ? "—"
-                    : ["stock_count", "distinct_patterns"].includes(o.key)
-                      ? num(o.value)
-                      : num(o.value / 100, 2)}
+                    : objectiveValue(o.key, o.value)}
               </td>
               <td
                 className={`py-1.5 text-right text-xs font-medium ${
-                  o.proven ? "text-[#059669]" : "text-[#D97706]"
+                  o.proven ? "text-[var(--success)]" : "text-[var(--warning)]"
                 }`}
               >
                 {o.proven ? t("proven") : t("not_proven")}
@@ -88,30 +91,50 @@ const Proof = ({ r }: { r: JobResult }) => {
           ))}
         </tbody>
       </table>
+      </div>
       {bounds && (
-        <div className="mt-3 grid grid-cols-3 gap-2 border-t border-[#E2E8F0] pt-3 text-xs text-[#64748B]" data-testid="bounds">
+        <div className="mt-3 border-t pt-3 text-xs text-muted-foreground" data-testid="bounds">
+          <p className="mb-2 font-semibold text-foreground">{objLabel(bounds.objective)}</p>
+          <div className="grid grid-cols-3 gap-2">
           <div>
             {t("lower")}
-            <div className="tnum text-sm font-semibold text-[#0F172A]">{boundValue(bounds.lower)}</div>
+            <div className="tnum text-sm font-semibold text-foreground">{objectiveValue(bounds.objective, bounds.lower)}</div>
           </div>
           <div>
             {t("upper")}
-            <div className="tnum text-sm font-semibold text-[#0F172A]">{boundValue(bounds.upper)}</div>
+            <div className="tnum text-sm font-semibold text-foreground">{objectiveValue(bounds.objective, bounds.upper)}</div>
           </div>
           <div>
             {t("gap")}
-            <div className="tnum text-sm font-semibold text-[#0F172A]">
+            <div className="tnum text-sm font-semibold text-foreground">
               {r.bounds?.gap == null ? "—" : pct(r.bounds.gap)}
             </div>
           </div>
+          </div>
+          <p className="mt-2 leading-relaxed">{lang === "tr"
+            ? "Sınırlar gösterilen hedefin optimum değer aralığıdır. Açık, geçerli çözüm ile kanıt sınırı arasındaki göreli farktır."
+            : "These bounds bracket the optimum for this objective. The gap is the relative difference between the current solution and the proof bound."}</p>
         </div>
       )}
-      <div className="mt-3 text-xs text-[#64748B]">
-        <span className="font-medium text-[#334155]">{t("proof_basis")}:</span>{" "}
+      {financial && !!r.certification?.conditional_bounds?.length && (
+        <div className="mt-3 rounded-md bg-background p-3 text-xs text-muted-foreground">
+          <h3 className="font-semibold text-foreground">{lang === "tr" ? "Önceki seviyeler sabitken" : "With earlier levels fixed"}</h3>
+          <ul className="mt-1.5 space-y-1">
+            {r.certification.conditional_bounds.map(({ objective, lower, prefix }) => {
+              const value = objective === "reusable_remnant" ? -lower : lower;
+              const label = objective === "reusable_remnant" ? t("upper") : t("lower");
+              return <li key={objective}>{objLabel(objective)} · {label} {objectiveValue(objective, value)} · {lang === "tr"
+                ? `${num(prefix.length)} sabit seviye` : `${num(prefix.length)} fixed ${prefix.length === 1 ? "level" : "levels"}`}</li>;
+            })}
+          </ul>
+        </div>
+      )}
+      <div className="mt-3 text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">{t("proof_basis")}:</span>{" "}
         <span data-testid="proof-basis">{r.proof_basis || "—"}</span>
       </div>
       {r.limitations?.map((l, i) => (
-        <div key={i} className="mt-1 text-xs text-[#92400E]">
+        <div key={i} className="mt-1 text-xs text-[var(--warning)]">
           {l}
         </div>
       ))}
@@ -125,16 +148,16 @@ const Attempts = ({ r }: { r: JobResult }) => {
     <Panel title={t("attempts")} testId="attempts-panel">
       {r.fallback_activated && (
         <div
-          className="mb-3 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]"
+          className="mb-3 rounded-md border border-[var(--warning-soft)] bg-[var(--warning-soft)] px-3 py-2 text-xs text-[var(--warning)]"
           data-testid="fallback-banner"
         >
           {t("fallback")}
         </div>
       )}
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+      <div className="table-wrap">
+        <table className="data-table">
           <thead>
-            <tr className="text-left text-xs text-[#64748B]">
+            <tr className="text-left text-xs text-muted-foreground">
               <th className="pb-2 font-medium">Solver</th>
               <th className="pb-2 font-medium">{lang === "tr" ? "Solver bildirimi" : "Solver report"}</th>
               <th className="pb-2 font-medium">{lang === "tr" ? "Plan doğrulaması" : "Primal check"}</th>
@@ -143,19 +166,19 @@ const Attempts = ({ r }: { r: JobResult }) => {
           </thead>
           <tbody>
             {(r.attempts || []).map((a) => (
-              <tr key={a.solver} className="border-t border-[#F1F5F9] align-top" data-testid={`attempt-${a.solver}`}>
+              <tr key={a.solver} className="border-t border-border align-top" data-testid={`attempt-${a.solver}`}>
                 <td className="py-1.5">
                   <div className="font-medium">{a.name}</div>
-                  <div className="text-[11px] text-[#94A3B8]">
+                  <div className="text-[11px] text-muted-foreground">
                     {a.version || ""}
                     {a.injected ? ` · injected: ${a.injected}` : ""}
                   </div>
                 </td>
                 <td className="py-1.5 text-xs">
                   <span className="font-medium">{a.outcome}</span>
-                  {(a.error || a.reason) && <div className="text-[#64748B]">{a.error || a.reason}</div>}
+                  {(a.error || a.reason) && <div className="text-muted-foreground">{a.error || a.reason}</div>}
                   {a.verification_errors?.[0] && (
-                    <div className="text-[#DC2626]">{a.verification_errors[0]}</div>
+                    <div className="text-[var(--danger)]">{a.verification_errors[0]}</div>
                   )}
                 </td>
                 <td className="py-1.5 text-xs">
@@ -168,8 +191,8 @@ const Attempts = ({ r }: { r: JobResult }) => {
         </table>
       </div>
       {r.strategy && (
-        <p className="mt-3 text-xs text-[#64748B]">
-          <span className="font-medium text-[#334155]">{t("rationale")}:</span> {r.strategy.rationale}
+        <p className="mt-3 text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">{t("rationale")}:</span> {r.strategy.rationale}
         </p>
       )}
     </Panel>
@@ -179,8 +202,12 @@ const Attempts = ({ r }: { r: JobResult }) => {
 const Patterns = ({ id, orgId, financial, completedAt }: {
   id: string; orgId: string; financial: boolean; completedAt?: string | null;
 }) => {
-  const { t, mm, num, pct } = useI18n();
+  const { t, lang, mm, num, pct } = useI18n();
+  const tr = lang === "tr";
   const [zoom, setZoom] = useState(1);
+  const [activePattern, setActivePattern] = useState<string | null>(null);
+  const heading = useRef<HTMLDivElement>(null);
+  const paging = useRef(false);
   const [history, setHistory] = useState<(string | undefined)[]>([undefined]);
   const cursor = history.at(-1);
   const queryClient = useQueryClient();
@@ -192,42 +219,55 @@ const Patterns = ({ id, orgId, financial, completedAt }: {
     })).data,
   });
   const page = query.data;
+  useEffect(() => {
+    if (page && paging.current) {
+      paging.current = false;
+      heading.current?.focus();
+    }
+  }, [page]);
+  const changePage = (cursors: (string | undefined)[]) => {
+    paging.current = true;
+    setActivePattern(null);
+    setHistory(cursors);
+  };
   if (query.isError) return (
     <div>
-      <p role="alert" className="text-sm text-[#991B1B]">{errMsg(query.error)}</p>
+      <QueryState error={errMsg(query.error)} retry={!cursor ? () => void query.refetch() : undefined} />
       {cursor && (
         <button type="button" className={btn2} onClick={() => {
           void queryClient.invalidateQueries({ queryKey: pageKey });
-          setHistory([undefined]);
+          changePage([undefined]);
         }}>
           {t("first_patterns")}
         </button>
       )}
     </div>
   );
-  if (!page) return <p role="status" className="text-sm">{t("loading_patterns")}</p>;
+  if (!page) return <p role="status" className="query-state">{t("loading_patterns")}</p>;
   const next = page.next_cursor;
 
   return (
+    <div ref={heading} tabIndex={-1} aria-label={t("patterns")}>
     <Panel
       title={`${t("patterns")} (${num(page.offset + 1)}–${num(page.offset + page.items.length)} / ${num(page.total)})`}
+      description={tr ? "Her şerit gerçek stok uzunluğu ölçeğindedir." : "Each bar is drawn to its stock length scale."}
       testId="patterns-panel"
       actions={
-        <div className="no-print flex items-center gap-1">
+        <div className="no-print flex flex-wrap items-center gap-1">
           <button
-            className="rounded p-1 hover:bg-[#F1F5F9]"
+            type="button" className="button button-icon" disabled={zoom === 1}
             onClick={() => setZoom(Math.max(1, zoom / 1.5))}
             data-testid="zoom-out"
-            aria-label="zoom out"
+            aria-label={tr ? "Uzaklaştır" : "Zoom out"}
           >
             <ZoomOut size={15} />
           </button>
           <span className="tnum w-10 text-center text-xs">{Math.round(zoom * 100)}%</span>
           <button
-            className="rounded p-1 hover:bg-[#F1F5F9]"
+            type="button" className="button button-icon" disabled={zoom === 8}
             onClick={() => setZoom(Math.min(8, zoom * 1.5))}
             data-testid="zoom-in"
-            aria-label="zoom in"
+            aria-label={tr ? "Yakınlaştır" : "Zoom in"}
           >
             <ZoomIn size={15} />
           </button>
@@ -237,50 +277,57 @@ const Patterns = ({ id, orgId, financial, completedAt }: {
       <div className="mb-4">
         <Legend />
       </div>
-      <div className="space-y-5">
+      {(history.length > 1 || next) && (
+        <div className="no-print mb-4 flex flex-wrap gap-2">
+          <button type="button" className={btn2} disabled={history.length === 1}
+            onClick={() => changePage(history.slice(0, -1))}>{t("previous_patterns")}</button>
+          <button type="button" className={btn2} disabled={!next}
+            onClick={() => { if (next) changePage([...history, next]); }}>{t("next_patterns")}</button>
+        </div>
+      )}
+      {!page.items.length && <Empty>{t("empty")}</Empty>}
+      <div className="space-y-3">
         {page.items.map((p) => (
-          <div key={p.id} className="print-break" data-testid={`pattern-${p.id}`}>
+          <article key={p.id} className="pattern-card print-break" data-testid={`pattern-${p.id}`}>
             <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2 text-sm">
               <div>
-                <span className="font-semibold text-[#0F172A]">{p.id}</span>{" "}
-                <span className="text-[#64748B]">
+                <span className="font-semibold text-foreground">{p.id}</span>{" "}
+                <span className="text-muted-foreground">
                   · {p.stock} · {mm(p.stock_length)}
                 </span>{" "}
-                <span className="tnum ml-1 rounded bg-[#EFF6FF] px-1.5 py-0.5 text-xs font-semibold text-[#1E40AF]">
+                <span className="status-pill tnum ml-1 bg-muted text-primary">
                   ×{num(p.repetitions)}
                 </span>
               </div>
               {p.metrics && (
-                <div className="tnum flex flex-wrap gap-3 text-xs text-[#64748B]">
+                <div className="tnum flex flex-wrap gap-3 text-xs text-muted-foreground">
                   <span>
                     {Object.entries(p.counts || {})
                       .map(([c, n]) => `${c}×${n}`)
                       .join("  ")}
                   </span>
                   <span>Kerf {mm(p.metrics.kerf)}</span>
-                  <span className="text-[#DC2626]">
+                  <span className="text-[var(--danger)]">
                     {t("scrap")} {mm(p.metrics.scrap)}
                   </span>
-                  <span className="text-[#059669]">
+                  <span className="text-[var(--success)]">
                     {t("remnant")} {mm(p.metrics.remnant)}
                   </span>
-                  <span>{pct(p.metrics.parts_len / p.stock_length)}</span>
+                  <span>{t("utilization")} {pct(p.metrics.parts_len / p.stock_length)}</span>
                 </div>
               )}
             </div>
             <CuttingBar pattern={p} zoom={zoom} />
-          </div>
+            <button type="button" className="text-link no-print mt-1 min-h-9 text-xs"
+              aria-expanded={activePattern === p.id} onClick={() => setActivePattern(activePattern === p.id ? null : p.id)}>
+              {tr ? "Kesim ölçüleri" : "Segment measurements"} <span className="sr-only">{p.id}</span>
+            </button>
+            {activePattern === p.id && <SegmentDetails segments={p.segments} />}
+          </article>
         ))}
       </div>
-      {(history.length > 1 || next) && (
-        <div className="no-print mt-4 flex gap-2">
-          <button type="button" className={btn2} disabled={history.length === 1}
-            onClick={() => setHistory((old) => old.slice(0, -1))}>{t("previous_patterns")}</button>
-          <button type="button" className={btn2} disabled={!next}
-            onClick={() => { if (next) setHistory((old) => [...old, next]); }}>{t("next_patterns")}</button>
-        </div>
-      )}
     </Panel>
+    </div>
   );
 };
 
@@ -289,12 +336,12 @@ const Verification = ({ v }: { v: VerificationReport }) => {
   return (
     <Panel title={t("verification")} testId="verification-panel">
       <div
-        className={`mb-2 text-sm font-semibold ${v.valid ? "text-[#059669]" : "text-[#DC2626]"}`}
+        className={`mb-2 text-sm font-semibold ${v.valid ? "text-[var(--success)]" : "text-[var(--danger)]"}`}
         data-testid="verification-result"
       >
         {v.valid ? t("valid") : t("invalid")} · {v.verifier}
       </div>
-      <ul className="grid grid-cols-1 gap-1 text-xs text-[#475569] sm:grid-cols-2">
+      <ul className="grid grid-cols-1 gap-1 text-xs text-muted-foreground sm:grid-cols-2">
         {v.checks.map((c) => (
           <li key={c}>✓ {c}</li>
         ))}
@@ -306,7 +353,8 @@ const Verification = ({ v }: { v: VerificationReport }) => {
 export default function JobDetail() {
   const { can, org } = useWorkspace();
   const { id = "" } = useParams();
-  const { t, num, mm, pct, money } = useI18n();
+  const { t, lang, num, mm, pct, money } = useI18n();
+  const tr = lang === "tr";
   const queryClient = useQueryClient();
   const orgId = org?.org.id;
   const financial = can("cost:read");
@@ -324,16 +372,11 @@ export default function JobDetail() {
 
   if (jobQuery.isError) {
     return (
-      <div
-        className="rounded-md border border-[#FECACA] bg-[#FEF2F2] p-4 text-sm text-[#991B1B]"
-        data-testid="job-error"
-      >
-        {errMsg(jobQuery.error)}
-      </div>
+      <QueryState error={errMsg(jobQuery.error)} retry={() => void jobQuery.refetch()} testId="job-error" />
     );
   }
   const job = jobQuery.data;
-  if (!job) return <div className="h-40 animate-pulse rounded-[10px] bg-white" />;
+  if (!job) return <QueryState />;
 
   const r = job.result;
   const k = r?.kpis;
@@ -357,25 +400,25 @@ export default function JobDetail() {
         title={job.name}
         crumbs={
           <>
-            <Link to="/app/jobs" className="hover:text-[#2563EB]">
+            <Link to="/app/jobs" className="hover:text-primary">
               {t("nav_jobs")}
             </Link>{" "}
             / {id.slice(0, 8)}
           </>
         }
         subtitle={
-          <span className="inline-flex flex-wrap items-center gap-2">
+          <span className="inline-flex flex-wrap items-center gap-2" role="status">
             <StatusBadge status={job.result_status || job.state} testId="job-status-badge" />
             <span className="text-xs">
               {job.mode} · {r?.best_solver ? `${t("best_solver")}: ${r.best_solver}` : job.state}
             </span>
-            <span className="tnum text-xs text-[#94A3B8]">
+            {job.problem_hash && <span className="tnum text-xs text-muted-foreground">
               hash {(job.problem_hash || "").slice(0, 12)}
-            </span>
+            </span>}
           </span>
         }
         actions={
-          <div className="no-print flex gap-2">
+          <div className="no-print flex flex-wrap gap-2">
             {can("job:cancel") && !terminal && (
               <button className={btn2} onClick={cancel} data-testid="cancel-job-btn">
                 {t("cancel")}
@@ -384,7 +427,7 @@ export default function JobDetail() {
             {job.pattern_count > 0 && (
               <>
                 <button
-                  className={btn2}
+                  className="button button-primary"
                   onClick={() =>
                     download(`/jobs/${id}/cutting-list.csv`, `linearopt-${id.slice(0, 8)}.csv`, {
                       headers: orgId ? { "X-Org-Id": orgId } : undefined,
@@ -406,10 +449,18 @@ export default function JobDetail() {
           </div>
         }
       />
+      {(job.result_status === "GLOBAL_OPTIMAL" || job.result_status === "FEASIBLE_NOT_PROVEN") && (
+        <p className={`result-note ${job.result_status === "GLOBAL_OPTIMAL" ? "notice-success" : "notice-warning"}`}>
+          <ClipboardCheck size={19} className="mt-0.5 shrink-0" aria-hidden="true" />
+          {job.result_status === "GLOBAL_OPTIMAL"
+            ? (tr ? "Tüm hedef seviyeleri için global optimum bağımsız olarak kanıtlandı." : "Global optimality was independently proven at every objective level.")
+            : (tr ? "Kesim planı fiziksel olarak doğrulandı. Tüm hedef seviyeleri için global optimum henüz kanıtlanmadı." : "The cutting plan is verified feasible. Global optimality remains unproven across all objective levels.")}
+        </p>
+      )}
       {!terminal && <Live job={job} />}
       {r?.diagnostics && r.diagnostics.length > 0 && (
         <div
-          className="mb-5 rounded-md border border-[#FDE68A] bg-[#FFFBEB] p-3 text-sm text-[#92400E]"
+          className="mb-5 rounded-md border border-[var(--warning-soft)] bg-[var(--warning-soft)] p-3 text-sm text-[var(--warning)]"
           data-testid="diagnostics"
         >
           {r.diagnostics.map((d, i) => (
@@ -418,7 +469,7 @@ export default function JobDetail() {
         </div>
       )}
       {k && (
-        <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <div className="result-kpis mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           <Kpi
             label={t("stock_count")}
             value={num(k.stock_count)}
@@ -437,7 +488,7 @@ export default function JobDetail() {
           {can("cost:read") && (
             <Kpi
               label={t("cost")}
-              value={k.material_cost == null ? "—" : money(k.material_cost, k.currency ?? undefined)}
+              value={money(k.material_cost, k.currency ?? undefined).replaceAll("\u00a0", " ")}
               hint={`${t("duration")}: ${r?.timings?.total_s ?? "—"} s`}
               testId="kpi-cost"
             />
@@ -447,12 +498,17 @@ export default function JobDetail() {
       <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
         <div className="space-y-5">
           {orgId && job.pattern_count > 0 && (
-            <Patterns key={`${orgId}:${id}:${financial}:${job.completed_at ?? ""}`}
-              id={id} orgId={orgId} financial={financial} completedAt={job.completed_at} />
+            <>
+              <p className="no-print mb-2 text-xs text-muted-foreground">{tr
+                ? "CSV tüm kesim listesini indirir. Yazdırma yalnızca bu desen sayfasını içerir."
+                : "CSV downloads the full cutting list. Printing covers the current pattern page."}</p>
+              <Patterns key={`${orgId}:${id}:${financial}:${job.completed_at ?? ""}`}
+                id={id} orgId={orgId} financial={financial} completedAt={job.completed_at} />
+            </>
           )}
         </div>
         <div className="no-print space-y-5">
-          {r?.objective_vector && <Proof r={r} />}
+          {r?.objective_vector && <Proof r={r} financial={financial} />}
           {r?.verification && <Verification v={r.verification} />}
           {r?.attempts && r.attempts.length > 0 && <Attempts r={r} />}
         </div>

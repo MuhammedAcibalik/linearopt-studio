@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { MailPlus } from "lucide-react";
 import { toast } from "sonner";
-import { Field, inp, PageHeader, Panel } from "@/components/Common";
+import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
 import { api, errMsg } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
 import type { OrgRole, TeamResponse } from "@/types/api";
 
 export default function Team() {
-  const { t, date } = useI18n();
+  const { t, lang, date } = useI18n();
+  const tr = lang === "tr";
   const { can, me, org } = useWorkspace();
   const queryClient = useQueryClient();
   const orgId = org?.org.id;
@@ -16,56 +18,64 @@ export default function Team() {
     email: "",
     role: "planner",
   });
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
 
   const teamQuery = useQuery({
     queryKey: ["team", orgId],
-    queryFn: async () => (await api.get<TeamResponse>("/team")).data,
+    queryFn: async ({ signal }) => (await api.get<TeamResponse>("/team", { signal })).data,
     enabled: Boolean(orgId),
   });
 
   const act = async (fn: () => Promise<unknown>) => {
+    if (pending) return;
+    setPending(true);
+    setError("");
     try {
       await fn();
       await queryClient.invalidateQueries({ queryKey: ["team", orgId] });
     } catch (e) {
-      toast.error(errMsg(e));
+      setError(errMsg(e));
+    } finally {
+      setPending(false);
     }
   };
 
-  if (teamQuery.isError) {
-    toast.error(errMsg(teamQuery.error));
-  }
-
   const data = teamQuery.data;
   const manage = can("team:manage");
-  if (!data) return <div className="h-40 animate-pulse rounded-[10px] bg-white" />;
 
   return (
     <div>
-      <PageHeader title={t("nav_team")} />
+      <PageHeader title={t("nav_team")} subtitle={tr ? "Çalışma alanı üyelerini, rollerini ve bekleyen davetleri yönetin." : "Manage workspace members, their roles and pending invitations."} />
+      {teamQuery.isError ? <QueryState error={errMsg(teamQuery.error)} retry={() => void teamQuery.refetch()} />
+        : !data ? <QueryState /> : <>
+      {error && <div className="mb-4"><QueryState error={error} /></div>}
       <div className="grid gap-5 xl:grid-cols-[2fr_1fr]">
         <Panel title={t("members")} testId="members-panel">
-          <table className="w-full text-sm" data-testid="members-table">
+          {!data.members.length ? <Empty>{t("empty")}</Empty> : <div className="table-wrap" tabIndex={0} role="region" aria-label={t("members")}>
+          <table className="data-table narrow-table" data-testid="members-table">
             <thead>
-              <tr className="bg-[#F1F5F9] text-left text-xs text-[#64748B]">
-                <th className="px-3 py-2 font-medium">{t("email")}</th>
-                <th className="px-3 py-2 font-medium">{t("role")}</th>
-                <th />
+              <tr className="bg-muted text-left text-xs text-muted-foreground">
+                <th scope="col">{t("email")}</th>
+                <th scope="col">{t("role")}</th>
+                <th scope="col"><span className="sr-only">{tr ? "Eylemler" : "Actions"}</span></th>
               </tr>
             </thead>
             <tbody>
               {data.members.map((m) => (
-                <tr key={m.id} className="border-b border-[#F1F5F9]">
+                <tr key={m.id} className="border-b border-border">
                   <td className="px-3 py-2">
                     <div className="font-medium">{m.name || m.email}</div>
-                    <div className="text-xs text-[#64748B]">{m.email}</div>
+                    <div className="text-xs text-muted-foreground">{m.email}</div>
                   </td>
                   <td className="px-3 py-2">
                     {manage &&
                     m.user_id !== me?.user.user_id &&
                     data.roles.includes(m.role) ? (
                       <select
-                        className={`${inp} w-48`}
+                        className={`${inp} min-w-28`}
+                        disabled={pending}
+                        aria-label={`${t("role")} · ${m.name || m.email}`}
                         value={m.role}
                         onChange={(e) =>
                           void act(() =>
@@ -81,14 +91,18 @@ export default function Team() {
                         ))}
                       </select>
                     ) : (
-                      <span className="text-xs font-medium">{m.role}</span>
+                      <span className="status-pill bg-muted text-muted-foreground">{m.role}</span>
                     )}
                   </td>
                   <td className="px-3 py-2 text-right">
                     {manage && m.user_id !== me?.user.user_id && (
                       <button
-                        className="text-xs text-[#DC2626]"
-                        onClick={() => void act(() => api.delete(`/team/${m.id}`))}
+                        type="button" className="button text-[var(--danger)]" disabled={pending}
+                        onClick={() => {
+                          if (window.confirm(tr ? `“${m.email}” çalışma alanından kaldırılsın mı?` : `Remove “${m.email}” from this workspace?`)) {
+                            void act(() => api.delete(`/team/${m.id}`));
+                          }
+                        }}
                         data-testid={`member-remove-${m.email}`}
                       >
                         {t("remove")}
@@ -99,25 +113,30 @@ export default function Team() {
               ))}
             </tbody>
           </table>
+          </div>}
           {data.invitations.length > 0 && (
             <>
-              <div className="mb-2 mt-5 text-xs font-medium text-[#475569]">{t("pending")}</div>
+              <div className="mb-2 mt-5 text-xs font-medium text-muted-foreground">{t("pending")}</div>
               {data.invitations.map((i) => (
                 <div
                   key={i.id}
-                  className="flex items-center justify-between border-b border-[#F1F5F9] py-2 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-2 border-b py-2 text-sm break-all"
                   data-testid={`invite-${i.email}`}
                 >
                   <span>
                     {i.email} ·{" "}
-                    <span className="text-xs text-[#64748B]">
+                    <span className="text-xs text-muted-foreground">
                       {i.role} · {date(i.created_at)}
                     </span>
                   </span>
                   {manage && (
                     <button
-                      className="text-xs text-[#DC2626]"
-                      onClick={() => void act(() => api.delete(`/team/invitations/${i.id}`))}
+                      type="button" className="button text-[var(--danger)]" disabled={pending}
+                      onClick={() => {
+                        if (window.confirm(tr ? "Bekleyen davet iptal edilsin mi?" : "Revoke the pending invitation?")) {
+                          void act(() => api.delete(`/team/invitations/${i.id}`));
+                        }
+                      }}
                     >
                       {t("remove")}
                     </button>
@@ -129,10 +148,18 @@ export default function Team() {
         </Panel>
         {manage && (
           <Panel title={t("invite")} testId="invite-panel">
-            <div className="space-y-3">
+            <form className="space-y-3" onSubmit={(event) => {
+              event.preventDefault();
+              void act(async () => {
+                await api.post("/team/invite", { ...inv, email: inv.email.trim(), role: data.roles.includes(inv.role) ? inv.role : data.roles[0] });
+                setInv({ ...inv, email: "" });
+                toast.success(tr ? "Davet oluşturuldu." : "Invitation created.");
+              });
+            }}>
               <Field label={t("email")}>
                 <input
                   className={inp}
+                  type="email" autoComplete="email" required
                   value={inv.email}
                   onChange={(e) => setInv({ ...inv, email: e.target.value })}
                   data-testid="invite-email-input"
@@ -141,7 +168,7 @@ export default function Team() {
               <Field label={t("role")}>
                 <select
                   className={inp}
-                  value={inv.role}
+                  value={data.roles.includes(inv.role) ? inv.role : data.roles[0] ?? ""}
                   onChange={(e) => setInv({ ...inv, role: e.target.value as OrgRole })}
                   data-testid="invite-role-select"
                 >
@@ -153,24 +180,19 @@ export default function Team() {
                 </select>
               </Field>
               <button
-                className="w-full rounded-md bg-[#2563EB] px-3 py-2 text-sm font-medium text-white"
-                onClick={() =>
-                  void act(async () => {
-                    await api.post("/team/invite", inv);
-                    setInv({ ...inv, email: "" });
-                  })
-                }
+                className="button button-primary w-full" type="submit" disabled={pending || !data.roles.length}
                 data-testid="invite-submit"
               >
-                {t("invite")}
+                <MailPlus size={16} aria-hidden="true" />{t("invite")}
               </button>
-              <p className="text-xs text-[#64748B]">
-                The invitee joins this workspace after signing in with this verified email.
+              <p className="text-xs text-muted-foreground">
+                {tr ? "Davetli, bu doğrulanmış e-posta adresiyle giriş yaptığında çalışma alanına katılır." : "The invitee joins this workspace after signing in with this verified email."}
               </p>
-            </div>
+            </form>
           </Panel>
         )}
       </div>
+      </>}
     </div>
   );
 }

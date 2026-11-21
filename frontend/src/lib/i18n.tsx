@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { ObjectiveKey } from "@/types/api";
 
 export type Lang = "tr" | "en";
@@ -302,11 +302,11 @@ const Ctx = createContext<I18nContextValue | null>(null);
 export function I18nProvider({ children }: { children: ReactNode }) {
   const initialLang: Lang = localStorage.getItem("lo.lang") === "en" ? "en" : "tr";
   const [lang, setLangState] = useState<Lang>(initialLang);
+  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
 
   const setLang = (l: Lang) => {
     localStorage.setItem("lo.lang", l);
     setLangState(l);
-    document.documentElement.lang = l;
   };
 
   const locale = lang === "tr" ? "tr-TR" : "en-US";

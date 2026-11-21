@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useDeferredValue, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { Plus } from "lucide-react";
-import { Empty, Field, inp, PageHeader, Panel } from "@/components/Common";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Folder, Plus, Search } from "lucide-react";
+import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, errMsg, getActiveOrg } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
@@ -12,39 +13,29 @@ import type { Project, ProjectListResponse } from "@/types/api";
 type ProjectStatusFilter = "active" | "archived" | "all";
 
 export default function Projects() {
-  const { t, date } = useI18n();
-  const { can } = useWorkspace();
-  const [items, setItems] = useState<Project[] | null>(null);
+  const { t, lang, date } = useI18n();
+  const { can, org } = useWorkspace();
   const [q, setQ] = useState("");
+  const search = useDeferredValue(q);
   const [status, setStatus] = useState<ProjectStatusFilter>("active");
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ name: "", description: "", category: "" });
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState("");
   const pendingCreate = useRef<{ signature: string; key: string } | null>(null);
   const pendingToggles = useRef(new Map<string, { signature: string; key: string }>());
-
-  const load = () => {
-    void api
-      .get<ProjectListResponse>("/projects", { params: { q, status, size: 100 } })
-      .then((r) => setItems(r.data.items))
-      .catch((e) => toast.error(errMsg(e)));
-  };
-
-  useEffect(() => {
-    let active = true;
-    void api
-      .get<ProjectListResponse>("/projects", { params: { q, status, size: 100 } })
-      .then((r) => {
-        if (active) setItems(r.data.items);
-      })
-      .catch((e) => {
-        if (active) toast.error(errMsg(e));
-      });
-    return () => {
-      active = false;
-    };
-  }, [q, status]);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const tr = lang === "tr";
+  const projects = useQuery({
+    queryKey: ["projects", org?.org.id, search, status],
+    queryFn: async ({ signal }) => (await api.get<ProjectListResponse>("/projects", { signal, params: { q: search, status, size: 100 } })).data,
+  });
+  const items = projects.data?.items;
 
   const create = async () => {
+    if (busy || !form.name.trim()) return;
+    setBusy(true);
+    setFormError("");
     const tenant = getActiveOrg();
     const signature = JSON.stringify([tenant, form]);
     if (pendingCreate.current?.signature !== signature) {
@@ -57,13 +48,16 @@ export default function Projects() {
       pendingCreate.current = null;
       setOpen(false);
       setForm({ name: "", description: "", category: "" });
-      load();
+      void projects.refetch();
     } catch (e) {
-      toast.error(errMsg(e));
+      setFormError(errMsg(e));
+    } finally {
+      setBusy(false);
     }
   };
 
   const toggle = async (p: Project) => {
+    if (p.status === "active" && !window.confirm(tr ? `“${p.name}” projesi arşivlensin mi?` : `Archive “${p.name}”?`)) return;
     const tenant = getActiveOrg();
     const body = {
       version: p.version,
@@ -80,7 +74,7 @@ export default function Projects() {
         headers: { "Idempotency-Key": entry.key, "X-Org-Id": tenant },
       });
       pendingToggles.current.delete(p.id);
-      load();
+      void projects.refetch();
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -90,11 +84,12 @@ export default function Projects() {
     <div>
       <PageHeader
         title={t("nav_projects")}
+        subtitle={tr ? "Kesim işlerini projelere bağlayın ve proje geçmişine erişin." : "Organize cutting jobs by project and review their history."}
         actions={
           can("project:write") && (
-            <button
-              onClick={() => setOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#2563EB] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#1D4ED8]"
+            <button type="button" ref={trigger}
+              onClick={() => { setFormError(""); setOpen(true); }}
+              className="button button-primary"
               data-testid="new-project-btn"
             >
               <Plus size={15} />
@@ -103,57 +98,62 @@ export default function Projects() {
           )
         }
       />
-      <Panel>
-        <div className="mb-4 flex flex-wrap gap-2">
+      <Panel title={tr ? "Proje listesi" : "Project directory"}>
+        <div className="filter-row">
+          <Field label={t("search")}><span className="builder-search"><Search size={16} aria-hidden="true"/>
           <input
-            className={`${inp} max-w-xs`}
+            type="search" className={inp}
             placeholder={t("search")}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             data-testid="project-search"
           />
+          </span></Field>
+          <Field label={t("status")}>
           <select
-            className={`${inp} w-40`}
+            className={inp}
             value={status}
             onChange={(e) => setStatus(e.target.value as ProjectStatusFilter)}
             data-testid="project-status-filter"
           >
-            <option value="active">Active</option>
-            <option value="archived">Archived</option>
-            <option value="all">All</option>
+            <option value="active">{tr ? "Aktif" : "Active"}</option>
+            <option value="archived">{tr ? "Arşivlenmiş" : "Archived"}</option>
+            <option value="all">{tr ? "Tümü" : "All"}</option>
           </select>
+          </Field>
         </div>
-        {items && !items.length ? (
-          <Empty>{t("empty")}</Empty>
-        ) : (
-          <table className="w-full text-sm" data-testid="projects-table">
+        {projects.isError ? <QueryState error={errMsg(projects.error)} retry={() => void projects.refetch()} />
+          : !items ? <QueryState />
+          : !items.length ? <Empty>{tr ? "Bu filtrelerle eşleşen proje yok." : "No projects match these filters."}</Empty>
+          : <div className="table-wrap" tabIndex={0} role="region" aria-label={t("nav_projects")}>
+          <table className="data-table narrow-table" data-testid="projects-table">
             <thead>
-              <tr className="bg-[#F1F5F9] text-left text-xs text-[#64748B]">
-                <th className="px-3 py-2 font-medium">{t("name")}</th>
-                <th className="px-3 py-2 font-medium">{t("description")}</th>
-                <th className="px-3 py-2 font-medium">{t("created")}</th>
-                <th />
+              <tr className="bg-muted text-left text-xs text-muted-foreground">
+                <th scope="col">{t("name")}</th>
+                <th scope="col" className="table-secondary">{t("description")}</th>
+                <th scope="col" className="table-secondary">{tr ? "Güncelleme" : "Updated"}</th>
+                <th scope="col"><span className="sr-only">{tr ? "Eylemler" : "Actions"}</span></th>
               </tr>
             </thead>
             <tbody>
-              {(items || []).map((p) => (
-                <tr key={p.id} className="border-b border-[#F1F5F9] hover:bg-[#F8FAFC]">
+              {items.map((p) => (
+                <tr key={p.id} className="border-b border-border hover:bg-background">
                   <td className="px-3 py-2">
                     <Link
                       to={`/app/projects/${p.id}`}
-                      className="font-medium text-[#2563EB] hover:underline"
+                      className="text-link inline-flex items-center gap-2"
                       data-testid={`project-link-${p.id}`}
                     >
-                      {p.name}
+                      <Folder size={17} className="shrink-0" aria-hidden="true" />{p.name}
                     </Link>
                   </td>
-                  <td className="max-w-md truncate px-3 py-2 text-[#64748B]">{p.description}</td>
-                  <td className="px-3 py-2 text-[#64748B]">{date(p.updated_at)}</td>
+                  <td className="table-secondary max-w-[32rem] text-muted-foreground">{p.description}</td>
+                  <td className="table-secondary text-muted-foreground">{date(p.updated_at)}</td>
                   <td className="px-3 py-2 text-right">
                     {can("project:write") && (
                       <button
                         onClick={() => void toggle(p)}
-                        className="text-xs font-medium text-[#64748B] hover:text-[#0F172A]"
+                        type="button" className="button"
                         data-testid={`project-toggle-${p.id}`}
                       >
                         {p.status === "active" ? t("archive") : t("restore")}
@@ -164,14 +164,16 @@ export default function Projects() {
               ))}
             </tbody>
           </table>
-        )}
+        </div>}
       </Panel>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); trigger.current?.focus(); }}>
           <DialogHeader>
             <DialogTitle>{t("new_project")}</DialogTitle>
+            <DialogDescription>{tr ? "Kesim işleri için bir proje adı girin." : "Give the project for your cutting jobs a name."}</DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
+          <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void create(); }}>
+            {formError && <QueryState error={formError} />}
             <Field label={t("name")}>
               <input
                 className={inp}
@@ -189,14 +191,13 @@ export default function Projects() {
               />
             </Field>
             <button
-              onClick={() => void create()}
-              disabled={!form.name}
-              className="w-full rounded-md bg-[#2563EB] px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+              type="submit" disabled={busy || !form.name.trim()}
+              className="button button-primary w-full"
               data-testid="project-create-submit"
             >
               {t("save")}
             </button>
-          </div>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

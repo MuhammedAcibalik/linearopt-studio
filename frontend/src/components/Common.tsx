@@ -1,46 +1,52 @@
+import { AlertCircle, CircleDashed, Inbox, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { useI18n } from "@/lib/i18n";
 
 export interface PageHeaderProps {
   title: string;
   subtitle?: ReactNode;
   actions?: ReactNode;
   crumbs?: ReactNode;
+  eyebrow?: string;
 }
 
-export const PageHeader = ({ title, subtitle, actions, crumbs }: PageHeaderProps) => (
-  <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-    <div>
-      {crumbs && (
-        <div className="mb-1 text-xs text-[#64748B]" data-testid="breadcrumbs">
-          {crumbs}
-        </div>
-      )}
-      <h1 className="text-2xl font-semibold tracking-tight text-[#0F172A]" data-testid="page-title">
-        {title}
-      </h1>
-      {subtitle && <p className="mt-1 text-sm text-[#64748B]">{subtitle}</p>}
-    </div>
-    {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
-  </div>
-);
+export const PageHeader = ({ title, subtitle, actions, crumbs, eyebrow }: PageHeaderProps) => {
+  const { lang } = useI18n();
+  return (
+    <header className="page-header">
+      <div className="min-w-0">
+        {crumbs && <nav className="page-crumbs" aria-label={lang === "tr" ? "Sayfa yolu" : "Breadcrumb"} data-testid="breadcrumbs">{crumbs}</nav>}
+        {eyebrow && <p className="page-kicker mb-2">{eyebrow}</p>}
+        <h1 className="page-title" data-testid="page-title">{title}</h1>
+        {subtitle && <div className="page-subtitle">{subtitle}</div>}
+      </div>
+      {actions && <div className="flex min-w-0 flex-wrap gap-2 no-print">{actions}</div>}
+    </header>
+  );
+};
 
 export interface PanelProps {
   title?: string;
+  description?: ReactNode;
   children: ReactNode;
   actions?: ReactNode;
   className?: string;
   testId?: string;
+  id?: string;
 }
 
-export const Panel = ({ title, children, actions, className = "", testId }: PanelProps) => (
-  <section data-testid={testId} className={`rounded-[10px] border border-[#E2E8F0] bg-white ${className}`}>
+export const Panel = ({ title, description, children, actions, className = "", testId, id }: PanelProps) => (
+  <section id={id} data-testid={testId} className={`panel ${className}`}>
     {title && (
-      <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-3">
-        <h2 className="text-sm font-semibold text-[#0F172A]">{title}</h2>
+      <div className="panel-header">
+        <div className="min-w-0">
+          <h2 className="panel-title">{title}</h2>
+          {description && <div className="mt-1 text-sm text-muted-foreground">{description}</div>}
+        </div>
         {actions}
       </div>
     )}
-    <div className="p-4">{children}</div>
+    <div className="panel-body">{children}</div>
   </section>
 );
 
@@ -49,32 +55,44 @@ export interface KpiProps {
   value: string;
   hint?: string;
   testId?: string;
+  icon?: LucideIcon;
+  live?: boolean;
 }
 
-export const Kpi = ({ label, value, hint, testId }: KpiProps) => (
-  <div className="rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-3" data-testid={testId}>
-    <div className="text-xs font-medium text-[#64748B]">{label}</div>
-    <div className="tnum mt-1 text-[22px] font-semibold text-[#0F172A]">{value}</div>
-    {hint && <div className="mt-0.5 text-xs text-[#64748B]">{hint}</div>}
+export const Kpi = ({ label, value, hint, testId, icon: Icon, live }: KpiProps) => (
+  <div className="kpi" data-testid={testId}>
+    {Icon && <span className={`kpi-icon mb-3 ${live ? "kpi-icon-live" : ""}`}><Icon size={17} aria-hidden="true" /></span>}
+    <div className="kpi-label">{label}</div>
+    <div className="kpi-value tnum">{value}</div>
+    {hint && <div className="mt-1.5 text-xs text-muted-foreground">{hint}</div>}
   </div>
 );
 
-export const Empty = ({ children }: { children: ReactNode }) => (
-  <div
-    className="rounded-md border border-dashed border-[#E2E8F0] bg-[#F8FAFC] px-4 py-8 text-center text-sm text-[#64748B]"
-    data-testid="empty-state"
-  >
-    {children}
+export const Empty = ({ children, action }: { children: ReactNode; action?: ReactNode }) => (
+  <div className="empty-state" data-testid="empty-state">
+    <span className="kpi-icon"><Inbox size={18} aria-hidden="true" /></span>
+    <div>{children}</div>
+    {action}
   </div>
 );
+
+export const QueryState = ({ error, retry, testId }: { error?: string; retry?: () => void; testId?: string }) => {
+  const { lang } = useI18n();
+  const Icon = error ? AlertCircle : CircleDashed;
+  return (
+    <div role={error ? "alert" : "status"} className={`query-state ${error ? "query-error" : ""}`} data-testid={testId}>
+      <Icon size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1">{error || (lang === "tr" ? "İçerik yükleniyor…" : "Loading content…")}</span>
+      {retry && <button type="button" className="text-link" onClick={retry}>{lang === "tr" ? "Tekrar dene" : "Try again"}</button>}
+    </div>
+  );
+};
 
 export const Field = ({ label, children }: { label: string; children: ReactNode }) => (
-  <label className="block">
-    <span className="mb-1 block text-xs font-medium text-[#475569]">{label}</span>
+  <label className="block min-w-0">
+    <span className="field-label">{label}</span>
     {children}
   </label>
 );
 
-export const inp =
-  "h-8 w-full rounded-md border border-[#E2E8F0] bg-white px-2 text-sm tnum focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20";
-
+export const inp = "field-input";

@@ -1,6 +1,6 @@
 import { Link } from "react-router";
-import { Show } from "@clerk/react";
-import { ArrowRight, Cpu, GitBranch, ScanLine, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Show, useAuth } from "@clerk/react";
+import { ArrowRight, Cpu, GitBranch, Ruler, ScanLine, ShieldCheck, type LucideIcon } from "lucide-react";
 import { LangToggle, Logo } from "@/components/AppShell";
 import { CuttingBar, Legend } from "@/components/CuttingPattern";
 import { useI18n, type I18nKey } from "@/lib/i18n";
@@ -41,23 +41,25 @@ const FEATS: readonly (readonly [LucideIcon, I18nKey, I18nKey])[] = [
 
 export default function Landing() {
   const { t, lang } = useI18n();
+  const { isSignedIn } = useAuth();
+  const tr = lang === "tr";
   return (
-    <div className="min-h-screen bg-[#F8FAFC]">
-      <header className="mx-auto flex max-w-[1240px] items-center justify-between px-6 py-5">
+    <div className="min-h-screen bg-white">
+      <header className="landing-header">
         <Logo />
-        <div className="flex items-center gap-3">
+        <div className="landing-actions">
           <LangToggle />
           <Show when="signed-out">
             <Link
               to="/sign-in"
-              className="text-sm font-medium text-[#0F172A] hover:text-[#2563EB]"
+              className="button"
               data-testid="landing-sign-in"
             >
               {t("sign_in")}
             </Link>
             <Link
               to="/sign-up"
-              className="rounded-md bg-[#2563EB] px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-[#1D4ED8]"
+              className="button button-primary"
               data-testid="landing-sign-up"
             >
               {t("sign_up")}
@@ -66,7 +68,7 @@ export default function Landing() {
           <Show when="signed-in">
             <Link
               to="/app"
-              className="rounded-md bg-[#2563EB] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#1D4ED8]"
+              className="button button-primary"
               data-testid="landing-open-app"
             >
               {t("open_app")}
@@ -74,71 +76,80 @@ export default function Landing() {
           </Show>
         </div>
       </header>
-      <section className="mx-auto grid max-w-[1240px] gap-12 px-6 pb-16 pt-12 lg:grid-cols-[1.1fr_1fr] lg:pt-20">
-        <div>
-          <p className="mb-4 text-xs font-semibold uppercase tracking-[0.16em] text-[#2563EB]">
-            {t("tagline")}
+      <main>
+      <section className="landing-hero">
+        <div className="min-w-0">
+          <p className="page-kicker mb-4">
+            {tr ? "Profil, boru ve çubuklar için" : "For profiles, tubes and bars"}
           </p>
-          <h1 className="text-4xl font-semibold leading-[1.1] tracking-tight text-[#0F172A] sm:text-5xl">
-            {t("hero_title")}
+          <h1 className="landing-title">
+            {tr ? "Endüstriyel kesim planlarını güvenle hazırlayın" : "Plan industrial cuts with confidence"}
           </h1>
-          <p className="mt-5 max-w-xl text-base leading-relaxed text-[#475569]">{t("hero_sub")}</p>
-          <div className="mt-8 flex gap-3">
+          <p className="mt-5 max-w-xl text-base leading-relaxed text-muted-foreground">{t("hero_sub")}</p>
+          <div className="mt-7 flex flex-wrap gap-2.5">
             <Link
-              to="/sign-up"
-              className="inline-flex items-center gap-2 rounded-md bg-[#2563EB] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#1D4ED8]"
+              to={isSignedIn ? "/app" : "/sign-up"}
+              className="button button-primary"
               data-testid="hero-cta"
             >
-              {t("sign_up")} <ArrowRight size={16} />
+              {t(isSignedIn ? "open_app" : "sign_up")} <ArrowRight size={16} aria-hidden="true" />
             </Link>
             <a
               href="#features"
-              className="rounded-md border border-[#E2E8F0] bg-white px-5 py-2.5 text-sm font-medium text-[#0F172A] hover:bg-[#F1F5F9]"
+              className="button"
             >
               {lang === "tr" ? "Özellikler" : "Features"}
             </a>
           </div>
         </div>
-        <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-          <div className="mb-3 flex items-center justify-between text-xs text-[#64748B]">
-            <span className="font-medium text-[#0F172A]">P001 · 6000 mm · ×12</span>
-            <span>{lang === "tr" ? "Örnek geometri" : "Illustrative geometry"}</span>
+        <figure className="landing-demo">
+          <div className="landing-demo-card">
+          <figcaption className="mb-4 flex flex-wrap items-center gap-2.5">
+            <span className="kpi-icon"><Ruler size={17} aria-hidden="true" /></span>
+            <span>
+              <span className="block text-sm font-bold">{tr ? "Örnek kesim deseni" : "Illustrative cutting pattern"}</span>
+              <span className="text-xs text-muted-foreground">{tr ? "Ham stok" : "Raw stock"} · 6000 mm</span>
+            </span>
+          </figcaption>
+          <div className="tnum mb-1 flex justify-between text-[11px] text-muted-foreground" aria-hidden="true">
+            <span>0</span><span>1500</span><span>3000</span><span>4500</span><span>6000 mm</span>
           </div>
           <CuttingBar pattern={SAMPLE} />
           <div className="mt-3">
             <Legend />
           </div>
-          <div className="mt-5 grid grid-cols-3 gap-3 border-t border-[#E2E8F0] pt-4 text-xs text-[#64748B]">
+          <div className="mt-5 grid grid-cols-3 gap-2 border-t pt-4 text-xs text-muted-foreground">
             <div>
-              Kerf<div className="tnum text-sm font-semibold text-[#0F172A]">4 mm</div>
+              Kerf<div className="tnum text-sm font-semibold text-foreground">4 mm</div>
             </div>
             <div>
               {lang === "tr" ? "Baş trim" : "Head trim"}
-              <div className="tnum text-sm font-semibold text-[#0F172A]">10 mm</div>
+              <div className="tnum text-sm font-semibold text-foreground">10 mm</div>
             </div>
             <div>
               {lang === "tr" ? "Artık" : "Remnant"}
-              <div className="tnum text-sm font-semibold text-[#059669]">1185 mm</div>
+              <div className="tnum text-sm font-semibold text-[var(--success)]">1185 mm</div>
             </div>
           </div>
-        </div>
+          </div>
+        </figure>
       </section>
-      <section id="features" className="border-y border-[#E2E8F0] bg-white">
-        <div className="mx-auto grid max-w-[1240px] gap-px bg-[#E2E8F0] md:grid-cols-4">
+      <section id="features" aria-label={tr ? "Özellikler" : "Features"} className="border-y bg-background">
+        <div className="mx-auto grid max-w-[1240px] gap-px bg-border md:grid-cols-4">
           {FEATS.map(([Icon, k, dk]) => (
             <div key={k} className="bg-white p-6">
-              <Icon size={20} className="text-[#2563EB]" strokeWidth={1.75} />
-              <h3 className="mt-4 text-sm font-semibold text-[#0F172A]">{t(k)}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-[#64748B]">{t(dk)}</p>
+              <span className="kpi-icon"><Icon size={18} strokeWidth={1.75} aria-hidden="true" /></span>
+              <h2 className="mt-3 text-sm font-bold">{t(k)}</h2>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(dk)}</p>
             </div>
           ))}
         </div>
       </section>
       <section className="mx-auto max-w-[1240px] px-6 py-16" id="pricing">
-        <h2 className="text-lg font-semibold text-[#0F172A]">
+        <h2 className="text-lg font-semibold text-foreground">
           {lang === "tr" ? "Planlar" : "Plans"}
         </h2>
-        <p className="mt-1 text-sm text-[#64748B]">
+        <p className="mt-1 text-sm text-muted-foreground">
           {lang === "tr"
             ? "Fiyatlandırma ve ödeme (Iyzico) henüz aktif değil; haklar sunucu tarafında uygulanır."
             : "Pricing and payments (Iyzico) are not active yet; entitlements are enforced server-side."}
@@ -147,30 +158,31 @@ export default function Landing() {
           {TIERS.map(([n, m, c, tl]) => (
             <div
               key={n}
-              className="rounded-[10px] border border-[#E2E8F0] bg-white p-5"
+              className="panel p-5"
               data-testid={`tier-${n.toLowerCase()}`}
             >
-              <div className="text-sm font-semibold text-[#0F172A]">{n}</div>
-              <ul className="mt-3 space-y-1.5 text-sm text-[#475569]">
+              <div className="text-sm font-semibold text-foreground">{n}</div>
+              <ul className="mt-3 space-y-1.5 text-sm text-muted-foreground">
                 <li>
                   {lang === "tr" ? "Üye" : "Members"}:{" "}
-                  <span className="tnum font-medium text-[#0F172A]">{m}</span>
+                  <span className="tnum font-medium text-foreground">{m}</span>
                 </li>
                 <li>
                   {lang === "tr" ? "Eşzamanlı iş" : "Concurrent jobs"}:{" "}
-                  <span className="tnum font-medium text-[#0F172A]">{c}</span>
+                  <span className="tnum font-medium text-foreground">{c}</span>
                 </li>
                 <li>
                   {lang === "tr" ? "İş süresi" : "Job time"}:{" "}
-                  <span className="tnum font-medium text-[#0F172A]">{tl}</span>
+                  <span className="tnum font-medium text-foreground">{tl}</span>
                 </li>
               </ul>
             </div>
           ))}
         </div>
       </section>
-      <footer className="border-t border-[#E2E8F0] py-6 text-center text-xs text-[#94A3B8]">
-        © 2026 LinearOpt Studio — {t("tagline")}
+      </main>
+      <footer className="border-t py-6 text-center text-xs text-muted-foreground">
+        © 2026 LinearOpt Studio
       </footer>
     </div>
   );

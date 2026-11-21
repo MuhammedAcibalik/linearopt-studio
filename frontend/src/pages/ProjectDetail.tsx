@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
-import { Field, inp, PageHeader, Panel } from "@/components/Common";
+import { Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
 import { JobsTable } from "@/components/JobsTable";
 import { ApiError, api, errMsg, getActiveOrg } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -18,6 +18,10 @@ interface ProjectForm {
 
 export default function ProjectDetail() {
   const { id = "" } = useParams();
+  return <ProjectEditor key={id} id={id} />;
+}
+
+function ProjectEditor({ id }: { id: string }) {
   const nav = useNavigate();
   const { t, lang } = useI18n();
   const { can } = useWorkspace();
@@ -30,6 +34,8 @@ export default function ProjectDetail() {
   const writes = useRef<Promise<void>>(Promise.resolve());
   const duplicateKey = useRef<string | null>(null);
   const [duplicating, setDuplicating] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   const invalidate = useCallback(() => {
     ++lifetime.current;
@@ -46,9 +52,9 @@ export default function ProjectDetail() {
         version.current = data.version;
         setForm({ name: data.name, description: data.description, notes: data.notes });
       })
-      .catch((e) => toast.error(errMsg(e)));
+      .catch((e) => { if (lifetime.current === ticket) setLoadError(errMsg(e)); });
     return invalidate;
-  }, [id, invalidate]);
+  }, [id, invalidate, loadAttempt]);
 
   const edit = (k: keyof ProjectForm, v: string) => {
     if (!form) return;
@@ -70,6 +76,7 @@ export default function ProjectDetail() {
           );
           if (ticket !== lifetime.current) return;
           version.current = data.version;
+          setP(data);
           setSave("saved");
         } catch (e) {
           if (ticket === lifetime.current) {
@@ -100,7 +107,8 @@ export default function ProjectDetail() {
     }
   };
 
-  if (!p || !form) return <div className="h-40 animate-pulse rounded-[10px] bg-white" />;
+  if (loadError) return <QueryState error={loadError} retry={() => { setLoadError(""); setLoadAttempt(loadAttempt + 1); }} />;
+  if (!p || !form) return <QueryState />;
 
   const labels: Record<SaveState, string> = {
     tr: {
@@ -127,16 +135,17 @@ export default function ProjectDetail() {
         title={form.name}
         crumbs={
           <>
-            <Link to="/app/projects" className="hover:text-[#2563EB]">
+            <Link to="/app/projects" className="text-link">
               {t("nav_projects")}
             </Link>{" "}
-            / {p.name}
+            / <span aria-current="page">{p.name}</span>
           </>
         }
         subtitle={
           <span
             data-testid="autosave-status"
-            className={save === "conflict" || save === "error" ? "text-[#DC2626]" : ""}
+            role="status"
+            className={save === "conflict" || save === "error" ? "text-[var(--danger)]" : ""}
           >
             {labels[save]} · v{p.version}
           </span>
@@ -147,7 +156,7 @@ export default function ProjectDetail() {
               <button
                 onClick={() => void dup()}
                 disabled={duplicating}
-                className="rounded-md border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-medium hover:bg-[#F1F5F9]"
+                className="button"
                 data-testid="duplicate-project-btn"
               >
                 {t("duplicate")}
@@ -156,7 +165,7 @@ export default function ProjectDetail() {
             {can("job:run") && (
               <Link
                 to={`/app/optimize?project=${id}`}
-                className="rounded-md bg-[#2563EB] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#1D4ED8]"
+                className="button button-primary"
                 data-testid="project-new-optimization"
               >
                 {t("nav_optimize")}
@@ -166,11 +175,11 @@ export default function ProjectDetail() {
         }
       />
       <div className="grid gap-5 xl:grid-cols-[1fr_2fr]">
-        <Panel title={t("description")}>
+        <Panel title={lang === "tr" ? "Proje bilgileri" : "Project information"}>
           <div className="space-y-3">
             <Field label={t("name")}>
               <input
-                disabled={ro}
+                readOnly={ro}
                 className={inp}
                 value={form.name}
                 onChange={(e) => edit("name", e.target.value)}
@@ -179,7 +188,7 @@ export default function ProjectDetail() {
             </Field>
             <Field label={t("description")}>
               <input
-                disabled={ro}
+                readOnly={ro}
                 className={inp}
                 value={form.description}
                 onChange={(e) => edit("description", e.target.value)}
@@ -188,8 +197,8 @@ export default function ProjectDetail() {
             </Field>
             <Field label={lang === "tr" ? "Notlar" : "Notes"}>
               <textarea
-                disabled={ro}
-                className="h-32 w-full rounded-md border border-[#E2E8F0] p-2 text-sm"
+                readOnly={ro}
+                className={`${inp} min-h-32 resize-y`}
                 value={form.notes}
                 onChange={(e) => edit("notes", e.target.value)}
                 data-testid="project-detail-notes"

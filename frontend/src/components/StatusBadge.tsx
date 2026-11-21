@@ -4,21 +4,22 @@ import type { JobState, ResultStatus } from "@/types/api";
 export type BadgeStatus = JobState | ResultStatus | string;
 
 const STYLES: Record<string, string> = {
-  GLOBAL_OPTIMAL: "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]",
-  FEASIBLE_NOT_PROVEN: "bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]",
-  PROVEN_INFEASIBLE: "bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]",
-  FAILED: "bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]",
-  INVALID_INPUT: "bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]",
-  UNSUPPORTED_CONSTRAINT: "bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]",
-  SOLVER_CRASHED: "bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]",
-  QUEUED: "bg-[#EFF6FF] text-[#1E40AF] border-[#BFDBFE]",
-  RUNNING: "bg-[#EFF6FF] text-[#1E40AF] border-[#BFDBFE]",
-  VERIFYING: "bg-[#EFF6FF] text-[#1E40AF] border-[#BFDBFE]",
-  VALIDATING: "bg-[#EFF6FF] text-[#1E40AF] border-[#BFDBFE]",
+  GLOBAL_OPTIMAL: "notice-success",
+  FEASIBLE_NOT_PROVEN: "notice-warning",
+  PROVEN_INFEASIBLE: "notice-danger",
+  FAILED: "notice-danger",
+  INVALID_INPUT: "notice-danger",
+  UNSUPPORTED_CONSTRAINT: "notice-danger",
+  SOLVER_CRASHED: "notice-danger",
+  QUEUED: "notice-info",
+  RUNNING: "notice-info",
+  VERIFYING: "notice-info",
+  VALIDATING: "notice-info",
 };
 
 const LABELS: Record<Lang, Record<string, string>> = {
   tr: {
+    CREATED: "Oluşturuldu",
     GLOBAL_OPTIMAL: "Global optimal (kanıtlı)",
     FEASIBLE_NOT_PROVEN: "Uygun · kanıtlanmadı",
     PROVEN_INFEASIBLE: "Kanıtlı olarak çözümsüz",
@@ -36,6 +37,7 @@ const LABELS: Record<Lang, Record<string, string>> = {
     COMPLETED: "Tamamlandı",
   },
   en: {
+    CREATED: "Created",
     GLOBAL_OPTIMAL: "Global optimal (proven)",
     FEASIBLE_NOT_PROVEN: "Feasible · not proven",
     PROVEN_INFEASIBLE: "Proven infeasible",
@@ -54,6 +56,8 @@ const LABELS: Record<Lang, Record<string, string>> = {
   },
 };
 
+export const statusLabel = (lang: Lang, status: BadgeStatus) => LABELS[lang][status] || status;
+
 export interface StatusBadgeProps {
   status: BadgeStatus;
   testId?: string;
@@ -65,12 +69,12 @@ export const StatusBadge = ({ status, testId }: StatusBadgeProps) => {
     <span
       data-testid={testId || "status-badge"}
       data-status={status}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${
-        STYLES[status] || "bg-[#F1F5F9] text-[#334155] border-[#E2E8F0]"
+      className={`status-pill ${
+        STYLES[status] || "bg-muted text-muted-foreground"
       }`}
     >
-      <span className="h-1.5 w-1.5 rounded-full bg-current" />
-      {LABELS[lang][status] || status}
+      <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+      {statusLabel(lang, status)}
     </span>
   );
 };

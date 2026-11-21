@@ -16,4 +16,6 @@ TASK 007A, tek denemelik Worker ve dayanıklı sağlayıcı uzlaştırması ile 
 
 TASK 007B, sağlayıcı UID ve terminal kanıtını, restore readiness ve büyük sonuçla yarışan iptali sertleştirdi. Ticari çoklu execution tasarımı ve harcama/onay sınırı belgelendi. [Yerel ön kontrol ve staging yetkileri](TASK_007B_RELEASE_PREFLIGHT.md)
 
+TASK 009, doğrulanmış 007B tabanı üzerinde uygulama kabuğunu, optimizasyon formunu, sonuç incelemesini ve ekip dahil diğer ön yüz rotalarını yeniledi. Yerel Chromium çalışması sentetik kimlik ve API verileriyle yürütüldü. [Tasarım kararı, doğrulama ve kanıt indeksi](TASK_009_UIUX_TRANSFORMATION.md)
+
 Üretim açılışı blokeli. Yerel Docker çalıştırıcısında yetki devredilmiş cgroup v2 iş izolasyonu bulunmuyor. Korunan staging koşusu ve harici uyarı teslimatı ayrı doğrulama gerektiriyor. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)

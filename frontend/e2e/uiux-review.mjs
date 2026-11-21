@@ -1,0 +1,349 @@
+import assert from "node:assert/strict";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { gzipSync } from "node:zlib";
+import { chromium, expect } from "@playwright/test";
+import tailwind from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { createServer } from "vite";
+import { uiuxFixture } from "./uiux-fixtures.mjs";
+
+const root = path.resolve(import.meta.dirname, "..");
+const [phase, evidencePath] = process.argv.slice(2);
+assert(["before", "after", "check"].includes(phase), "Use before, after, or check");
+assert(evidencePath, "Pass an evidence directory outside the checkout");
+const evidence = path.resolve(evidencePath, phase);
+await mkdir(evidence, { recursive: true });
+const events = [];
+const server = await createServer({
+  root, configFile: false, envDir: false, envPrefix: [], plugins: [uiuxFixture(events), react(), tailwind()],
+  resolve: { alias: [
+    { find: "@clerk/react", replacement: "\0uiux-clerk" },
+    { find: "@", replacement: path.join(root, "src") },
+  ] },
+  define: { "import.meta.env.VITE_BACKEND_URL": "window.location.origin" },
+  server: { host: "127.0.0.1", port: 0, strictPort: true, hmr: false },
+});
+const paths = {
+  dashboard: "/app", optimize: "/app/optimize", result: "/app/jobs/j1",
+  jobs: "/app/jobs", projects: "/app/projects", project: "/app/projects/p1",
+  materials: "/app/materials", team: "/app/team", settings: "/app/settings",
+  admin: "/app/admin", help: "/app/help", landing: "/", signin: "/sign-in", signup: "/sign-up",
+};
+const cases = [];
+const accessibility = [];
+const contrast = {};
+const layouts = [];
+const errors = [];
+const metrics = [];
+let browser;
+
+async function measure(page, label, fn) {
+  const start = await page.evaluate(() => performance.now());
+  const commits = await page.evaluate(() => window.__commits);
+  await fn();
+  const end = await page.evaluate(() => ({ time: performance.now(), commits: window.__commits }));
+  metrics.push({ label, ms: Math.round(end.time - start), react_root_commits: end.commits - commits });
+}
+
+try {
+  await server.listen();
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  browser = await chromium.launch({ headless: true, chromiumSandbox: process.platform === "win32" });
+  const page = await browser.newPage({ acceptDownloads: true, reducedMotion: "reduce" });
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem("lo.lang", "en");
+    window.__commits = 0;
+    window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+      supportsFiber: true, inject: () => 1, onCommitFiberRoot: () => { window.__commits++; },
+    };
+  });
+  await page.route("**/*", (route) =>
+    new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  const open = async (route) => {
+    await page.goto(`${origin}${paths[route]}`);
+    const level = phase === "before" && ["signin", "signup"].includes(route) ? 2 : 1;
+    await expect(page.getByRole("heading", { level })).toBeVisible({ timeout: 20000 });
+    if (route === "dashboard" || route === "jobs") await expect(page.getByTestId("jobs-table")).toBeVisible();
+    if (route === "result") await expect(page.getByTestId("pattern-P01")).toBeVisible();
+    const loaded = { projects: "projects-table", project: "project-history", materials: "materials-table", team: "members-table", settings: "plan-panel", admin: "admin-solver-outcomes" }[route];
+    if (loaded) await expect(page.getByTestId(loaded)).toBeVisible();
+  };
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Performance.enable");
+  await page.setViewportSize({ width: 1440, height: 950 });
+  for (let i = 0; i < 3; i++) {
+    const started = performance.now();
+    await open("dashboard");
+    const perf = await page.evaluate(() => ({
+      paint: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null,
+      commits: window.__commits,
+    }));
+    metrics.push({ label: "dashboard ready after navigation", ms: Math.round(performance.now() - started), ...perf });
+    await measure(page, "dashboard to optimize", async () => {
+      await page.getByTestId("dashboard-new-optimization").click();
+      await expect(page.getByTestId("part-table")).toBeVisible();
+    });
+    await measure(page, "open paste dialog", async () => {
+      await page.getByTestId("paste-parts-btn").click();
+      await expect(page.getByTestId("paste-textarea")).toBeFocused();
+    });
+    await page.getByTestId("paste-textarea").fill(
+      Array.from({ length: 600 }, (_, row) => `CUT-${row + 1}\t${100 + row}\t2`).join("\n"),
+    );
+    await measure(page, "apply 600 rows", async () => {
+      await page.getByTestId("paste-apply").click();
+      await expect(page.getByTestId("part-row-range")).toContainText("600");
+    });
+    assert.equal(await page.getByTestId("part-table").locator("tbody tr").count(), 50);
+    await page.getByTestId("part-next-page").click();
+    await measure(page, "edit one row on page two", async () => {
+      await page.getByTestId("part-50-quantity").fill("3");
+      await expect(page.getByTestId("part-50-quantity")).toHaveValue("3");
+    });
+    const { metrics: memory } = await cdp.send("Performance.getMetrics");
+    metrics.push({ label: "600-row heap snapshot", ...Object.fromEntries(memory.filter((m) => ["JSHeapUsedSize", "JSHeapTotalSize", "Nodes"].includes(m.name)).map((m) => [m.name, m.value])) });
+    await open("dashboard");
+    await measure(page, "dashboard to 32 rendered patterns", async () => {
+      await page.getByTestId("job-link-j1").click();
+      await expect(page.getByTestId("pattern-P32")).toBeVisible();
+    });
+  }
+  cases.push("dashboard_to_builder", "bulk_paste_600_and_bounded_rows", "large_input_edit", "patterns_render");
+
+  const downloadPending = page.waitForEvent("download");
+  await page.getByTestId("export-csv-btn").click();
+  const csv = await readFile(await (await downloadPending).path(), "utf8");
+  assert.equal(csv.trim().split("\n").length, 37);
+  await page.getByRole("button", { name: "Next patterns" }).click();
+  await expect(page.getByTestId("pattern-P33")).toBeVisible();
+  cases.push("pattern_pagination_and_complete_csv");
+
+  if (phase !== "check") {
+    for (const [route] of Object.entries(paths)) {
+      const widths = [320, 375, 768, 1024, 1440, 1920];
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 950 });
+        await open(route);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        layouts.push({ route, width, overflow });
+        await page.screenshot({ path: path.join(evidence, `${route}-${width}.png`) });
+      }
+    }
+  }
+
+  if (phase !== "before") {
+    await page.setViewportSize({ width: 1440, height: 950 });
+    await open("dashboard");
+    Object.assign(contrast, await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1;
+      canvas.height = 1;
+      const context = canvas.getContext("2d");
+      const color = (value) => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = value;
+        context.fillRect(0, 0, 1, 1);
+        return [...context.getImageData(0, 0, 1, 1).data];
+      };
+      const luminance = (rgb) => rgb.slice(0, 3).reduce((sum, component, i) => {
+        const unit = component / 255;
+        return sum + [0.2126, 0.7152, 0.0722][i] * (unit <= 0.04045 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4);
+      }, 0);
+      return Object.fromEntries([".rail-link[aria-current]", ".rail-label", ".page-subtitle", ".kpi-label",
+        ".button-primary", ".notice-success", ".notice-warning", ".notice-danger"].map((selector) => {
+        const element = document.querySelector(selector);
+        let surface = element;
+        while (surface?.parentElement && color(getComputedStyle(surface).backgroundColor)[3] === 0) surface = surface.parentElement;
+        const values = [luminance(color(getComputedStyle(element).color)), luminance(color(getComputedStyle(surface).backgroundColor))];
+        return [selector, Number(((Math.max(...values) + .05) / (Math.min(...values) + .05)).toFixed(2))];
+      }));
+    }));
+    assert(Object.values(contrast).every((ratio) => ratio >= 4.5));
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Skip to main content" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("main")).toBeFocused();
+    await page.getByTestId("nav-jobs").click();
+    await expect(page.getByText("Optimization jobs", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("nav-jobs")).toHaveAttribute("aria-current", "page");
+    await page.getByRole("searchbox", { name: "Search this page" }).fill("Assembly");
+    await expect(page.getByTestId("jobs-table").locator("tbody tr")).toHaveCount(1);
+    await page.getByRole("searchbox", { name: "Search this page" }).fill("no-match");
+    await expect(page.getByTestId("empty-state")).toBeVisible();
+    cases.push("keyboard_skip_link_desktop_navigation_and_history_filter");
+
+    let failJobs = true;
+    let resumeJobs;
+    const pendingJobs = new Promise((resolve) => { resumeJobs = resolve; });
+    await page.route("**/api/jobs?*", async (route) => {
+      await pendingJobs;
+      if (failJobs) {
+        await route.fulfill({ status: 400, json: { detail: "Synthetic history error" } });
+      } else await route.continue();
+    });
+    await page.goto(`${origin}/app/jobs`);
+    await expect(page.getByTestId("page-title")).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Loading content" })).toBeVisible();
+    resumeJobs();
+    await expect(page.getByRole("alert")).toContainText("Synthetic history error");
+    await expect(page.getByTestId("empty-state")).toHaveCount(0);
+    failJobs = false;
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByTestId("jobs-table")).toBeVisible();
+    await page.unroute("**/api/jobs?*");
+    cases.push("loading_failed_query_and_visible_recovery");
+
+    await open("projects");
+    const newProject = page.getByTestId("new-project-btn");
+    await newProject.click();
+    await expect(page.getByTestId("project-name-input")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(newProject).toBeFocused();
+    await page.getByTestId("project-link-p1").click();
+    await expect(page.getByTestId("autosave-status")).toContainText("Saved");
+    await open("materials");
+    const editMaterial = page.getByTestId("material-edit-AL-6063");
+    await editMaterial.click();
+    await page.getByTestId("sl-0-qty").fill("1.25");
+    await page.getByTestId("material-save-btn").click();
+    await expect(page.getByTestId("sl-0-qty")).toBeFocused();
+    await expect(page.getByRole("alert")).toContainText("whole quantity");
+    await page.keyboard.press("Escape");
+    await expect(editMaterial).toBeFocused();
+    await open("team");
+    const inviteEmail = page.getByTestId("invite-email-input");
+    await inviteEmail.fill("invalid-email");
+    await page.getByTestId("invite-submit").click();
+    await expect(inviteEmail).toBeFocused();
+    assert(await inviteEmail.evaluate((input) => input.validity.typeMismatch));
+    cases.push("project_material_team_keyboard_and_invalid_inputs");
+
+    await open("result");
+    const pattern = page.getByTestId("pattern-P01");
+    await expect(pattern.getByRole("img")).toHaveAccessibleName(/Pattern P01, stock length/);
+    const rects = await pattern.locator("svg rect").evaluateAll((nodes) =>
+      nodes.map((node) => ({ start: Number(node.getAttribute("x")), width: Number(node.getAttribute("width")) })));
+    assert.deepEqual(rects[2], { start: 241000, width: 400 });
+    assert.equal(rects.reduce((sum, rect) => sum + rect.width, 0), 600000);
+    await pattern.getByRole("button", { name: /Segment measurements/ }).click();
+    await expect(pattern.getByRole("columnheader", { name: "Start" })).toBeVisible();
+    await expect(pattern.getByRole("row").filter({ hasText: "Kerf" }).first()).toContainText("4 mm");
+    await page.getByTestId("zoom-in").click();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+    await page.emulateMedia({ media: "print" });
+    await expect(page.getByTestId("patterns-panel")).toBeVisible();
+    await expect(page.getByTestId("export-csv-btn")).toBeHidden();
+    await page.emulateMedia({ media: "screen" });
+    cases.push("exact_geometry_accessible_measurements_zoom_print");
+
+    await open("optimize");
+    for (const [rowCount, total] of [[300, 50000], [600, 100000]]) {
+      await page.getByTestId("paste-parts-btn").click();
+      await page.getByTestId("paste-textarea").fill(Array.from({ length: rowCount }, (_, row) =>
+        `CUT-${row + 1}\t100\t${row === rowCount - 1 ? total - (rowCount - 1) * 166 : 166}`).join("\n"));
+      await page.getByTestId("paste-apply").click();
+      const totals = page.getByRole("heading", { name: "Input review" }).locator("../..").locator("..");
+      await expect(totals).toContainText(total.toLocaleString("en-US"));
+      await expect(page.getByTestId("part-row-range")).toContainText(`/ ${rowCount}`);
+    }
+    await page.getByRole("searchbox", { name: "Filter parts" }).fill("CUT-600");
+    await expect(page.getByTestId("part-599-quantity")).toHaveValue("566");
+    assert.equal(await page.getByTestId("part-table").locator("tbody tr").count(), 1);
+    await page.getByRole("button", { name: "Undo paste" }).click();
+    await expect(page.getByTestId("part-row-range")).toContainText("/ 300");
+    cases.push("industrial_300_600_rows_50000_100000_pieces_filter_undo");
+
+    await page.setViewportSize({ width: 320, height: 720 });
+    await open("optimize");
+    await page.getByTestId("paste-parts-btn").click();
+    const dialog = await page.getByRole("dialog").boundingBox();
+    assert(dialog.x >= 0 && dialog.y >= 0 && dialog.x + dialog.width <= 321 && dialog.y + dialog.height <= 721);
+    if (phase === "after") await page.screenshot({ path: path.join(evidence, "paste-dialog-320.png") });
+    for (let i = 0; i < 7; i++) {
+      await page.keyboard.press("Tab");
+      assert(await page.getByRole("dialog").evaluate((element) => element.contains(document.activeElement)));
+    }
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("paste-parts-btn")).toBeFocused();
+    const firstPart = page.getByTestId("part-0-quantity");
+    await firstPart.fill("1.5");
+    await page.getByTestId("run-optimization-btn").click();
+    await expect(firstPart).toBeFocused();
+    await expect(firstPart).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByRole("alert")).toContainText("Row 1");
+    assert.equal(events.length, 0);
+    await firstPart.fill("30");
+    const stockLength = page.getByTestId("stock-0-length_mm");
+    await stockLength.fill("20");
+    await page.getByTestId("rule-head_trim_mm").fill("16");
+    await page.getByTestId("run-optimization-btn").click();
+    await expect(stockLength).toBeFocused();
+    await expect(page.getByRole("alert")).toContainText("combined trims");
+    await stockLength.fill("6000");
+    await page.getByTestId("rule-head_trim_mm").fill("0");
+    const timeLimit = page.getByTestId("time-limit-input");
+    await timeLimit.fill("30.5");
+    await page.getByTestId("run-optimization-btn").click();
+    await expect(timeLimit).toBeFocused();
+    await expect(page.getByRole("alert")).toContainText("whole number");
+    assert.equal(events.length, 0);
+    await timeLimit.fill("30");
+    await page.getByTestId("objective-scrap_length").getByRole("button").first().click();
+    await expect(page.getByTestId("objectives-editor").getByTestId(/^objective-(stock_count|scrap_length)$/).first()).toHaveAttribute("data-testid", "objective-scrap_length");
+    await page.getByTestId("run-optimization-btn").click();
+    await expect(page.getByTestId("live-status-panel")).toBeVisible();
+    assert.deepEqual(events[0].body.problem.objectives, ["scrap_length", "stock_count"]);
+    assert.equal(events[0].org, "fixture-studio");
+    assert.equal(events[0].hasIdempotencyKey, true);
+    cases.push("mobile_dialog_viewport_escape_focus", "inline_numeric_error_no_post", "objective_order_and_real_submission_path");
+
+    const menuButton = page.getByRole("button", { name: "Open navigation" });
+    await menuButton.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    if (phase === "after") await page.screenshot({ path: path.join(evidence, "navigation-320.png") });
+    await page.keyboard.press("Escape");
+    await expect(menuButton).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.getByRole("link", { name: "Dashboard", exact: true }).click();
+    await expect(page.getByTestId("jobs-table")).toBeVisible();
+    await page.getByTestId("workspace-switcher").click();
+    await page.getByTestId("workspace-option-fixture-secondary").click();
+    await expect(page.getByTestId("empty-state")).toBeVisible();
+    await expect(page.getByTestId("dashboard-new-optimization")).toHaveCount(0);
+    await page.goto(`${origin}/app/optimize`);
+    await expect(page.getByTestId("run-optimization-btn")).toBeDisabled();
+    await expect(page.getByTestId("stock-0-unit_cost")).toHaveCount(0);
+    await page.getByTestId("lang-tr").click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "tr");
+    if (phase === "after") await page.screenshot({ path: path.join(evidence, "optimize-tr-viewer-320.png") });
+    const reducedMotion = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+    assert(reducedMotion);
+    const controls = await page.locator(".app-topbar button, .objective-button").evaluateAll((buttons) => buttons
+      .filter((button) => button.getClientRects().length && !button.classList.contains("fixture-account"))
+      .map((button) => ({ width: button.getBoundingClientRect().width, height: button.getBoundingClientRect().height })));
+    assert(controls.length && controls.every((control) => control.width >= 24 && control.height >= 24));
+    accessibility.push("keyboard entry and skip link", "dialog focus trap, Escape and restoration", "labelled inputs and error announcement", "table headings and accessible pattern image", "reduced motion media", "24 CSS px target minimum on sampled app controls", "4.5:1 contrast on eight sampled text-to-surface pairs");
+    cases.push("mobile_navigation_workspace_empty_permissions_and_localization");
+    assert.deepEqual(layouts.filter((l) => l.overflow > 1), []);
+    assert.deepEqual(errors, []);
+  }
+} finally {
+  await browser?.close();
+  await server.close();
+  const bundles = {};
+  const assets = path.join(root, "build", "assets");
+  for (const file of await readdir(assets).catch(() => [])) {
+    const ext = path.extname(file);
+    if (![".js", ".css"].includes(ext)) continue;
+    const bytes = await readFile(path.join(assets, file));
+    const total = bundles[ext] ??= { files: 0, bytes: 0, gzip: 0 };
+    total.files++;
+    total.bytes += bytes.length;
+    total.gzip += gzipSync(bytes).length;
+  }
+  await writeFile(path.join(evidence, "receipt.json"), JSON.stringify({ phase, cases, accessibility, contrast, layouts, metrics, bundles, errors }, null, 2));
+  console.log(JSON.stringify({ phase, cases, screenshots: layouts.length, overflow: layouts.filter((l) => l.overflow > 1), errors }));
+}

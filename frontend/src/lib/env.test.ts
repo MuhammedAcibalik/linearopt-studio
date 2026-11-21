@@ -95,4 +95,5 @@ test("Vercel SPA rules keep API and assets out of the revalidated HTML shell", (
   expect(vercel.git.deploymentEnabled["feat/task-007-managed-cloud"]).toBe(false);
   expect(vercel.git.deploymentEnabled["feat/task-007a-managed-execution"]).toBe(false);
   expect(vercel.git.deploymentEnabled["feat/task-007b-release-preflight"]).toBe(false);
+  expect(vercel.git.deploymentEnabled["feat/task-009-uiux-transformation"]).toBe(false);
 });

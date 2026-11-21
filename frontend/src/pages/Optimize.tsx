@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { toast } from "sonner";
-import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
-import { Field, inp, PageHeader, Panel } from "@/components/Common";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowDown, ArrowUp, ClipboardPaste, ListChecks, Play, Plus, Search, Trash2, X } from "lucide-react";
+import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, errMsg } from "@/lib/api";
 import { parsePastedParts, parseQuantity, partIssueText, validateParts, type PartRow } from "@/lib/part-input";
@@ -12,11 +12,9 @@ import type {
   FailureInjectionKind,
   Job,
   JobSubmission,
-  Material,
   MaterialListResponse,
   ObjectiveKey,
   OptimizationMode,
-  Project,
   ProjectListResponse,
   SolverKey,
   SolversResponse,
@@ -25,9 +23,15 @@ import type {
 export { inp };
 
 const PART_PAGE_SIZE = 50;
-const btn2 =
-  "inline-flex items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#F1F5F9]";
+const btn2 = "button";
 const numStr = (v: string | number | null | undefined) => String(v ?? "").trim().replace(",", ".");
+const decimalWithin = (value: string, min: number, max: number) => {
+  const normalized = numStr(value);
+  return /^\+?(?:\d+(?:\.\d{0,2}0*)?|\.\d{1,2}0*)$/.test(normalized)
+    && Number(normalized) >= min && Number(normalized) <= max;
+};
+const integer = (value: string) => /^\d+$/.test(value.trim()) && Number.isSafeInteger(Number(value)) ? Number(value) : NaN;
+const RULE_MAX: Record<keyof RulesState, number> = { kerf_mm: 100, head_trim_mm: 100000, tail_trim_mm: 100000, min_remnant_mm: 1000000 };
 
 interface StockRow {
   code: string;
@@ -44,24 +48,67 @@ interface RulesState {
   min_remnant_mm: string;
 }
 
-interface ColDef<T extends object> {
-  k: Extract<keyof T, string>;
+interface EntryColumn {
+  k: keyof StockRow;
   label: string;
   w: number;
   ph?: string;
 }
 
-interface RowsTableProps<T extends { code: string }> {
-  cols: readonly ColDef<T>[];
-  rows: T[];
-  setRows: (next: T[]) => void;
+interface RowsTableProps {
+  cols: readonly EntryColumn[];
+  rows: StockRow[];
+  setRows: Dispatch<SetStateAction<StockRow[]>>;
   prefix: string;
-  blank: T;
+  blank: StockRow;
   page?: number;
   setPage?: (page: number) => void;
+  filter?: string;
+  clearFilter?: () => void;
+  invalid?: string;
 }
 
-function RowsTable<T extends { code: string }>({
+const EntryRow = memo(function EntryRow({ row, index, cols, prefix, invalid, onEdit, onRemove }: {
+  row: StockRow;
+  index: number;
+  cols: readonly EntryColumn[];
+  prefix: string;
+  invalid?: string;
+  onEdit: (index: number, field: keyof StockRow, value: string) => void;
+  onRemove: (index: number) => void;
+}) {
+  const { lang } = useI18n();
+  return (
+    <tr role="row">
+      {cols.map((col) => {
+        const id = `${prefix}-${index}-${col.k}`;
+        return (
+          <td key={col.k} role="cell" className="entry-cell" style={{ width: col.w }}>
+            <span className="entry-label" aria-hidden="true">{col.label}</span>
+            <input
+              className={inp} value={row[col.k] ?? ""} placeholder={col.ph}
+              aria-label={`${col.label} · ${index + 1}`}
+              aria-invalid={invalid === id || undefined}
+              aria-describedby={invalid === id ? "optimization-error" : undefined}
+              inputMode={col.k === "quantity" ? "numeric" : col.k === "length_mm" || col.k === "unit_cost" ? "decimal" : undefined}
+              onChange={(event) => onEdit(index, col.k, event.target.value)}
+              data-testid={id}
+            />
+          </td>
+        );
+      })}
+      <td role="cell" className="entry-remove">
+        <button type="button" className="button button-icon text-muted-foreground" onClick={() => onRemove(index)}
+          data-testid={`${prefix}-${index}-remove`}
+          aria-label={lang === "tr" ? `${index + 1}. satırı kaldır` : `Remove row ${index + 1}`}>
+          <Trash2 size={14} aria-hidden="true" />
+        </button>
+      </td>
+    </tr>
+  );
+});
+
+function RowsTable({
   cols,
   rows,
   setRows,
@@ -69,73 +116,57 @@ function RowsTable<T extends { code: string }>({
   blank,
   page = 0,
   setPage,
-}: RowsTableProps<T>) {
+  filter = "",
+  clearFilter,
+  invalid,
+}: RowsTableProps) {
   const { t, lang } = useI18n();
+  const term = filter.trim().toLocaleLowerCase(lang);
+  const matching = useMemo(() => rows.flatMap((row, index) =>
+    !term || `${row.code} ${row.material}`.toLocaleLowerCase(lang).includes(term) ? [index] : []), [rows, term, lang]);
   const pageSize = setPage ? PART_PAGE_SIZE : Math.max(1, rows.length);
-  const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
+  const lastPage = Math.max(0, Math.ceil(matching.length / pageSize) - 1);
   const currentPage = Math.min(page, lastPage);
   const first = currentPage * pageSize;
-  const stop = Math.min(first + pageSize, rows.length);
-  const setCell = (i: number, k: keyof T, v: string) => {
-    const row = rows[i];
-    if (!row) return;
-    const next = rows.slice();
-    next[i] = { ...row, [k]: v };
-    setRows(next);
-  };
-  const remove = (i: number) => {
-    setRows(rows.filter((_, j) => j !== i));
-    if (stop - first === 1 && currentPage > 0) setPage?.(currentPage - 1);
-  };
+  const stop = Math.min(first + pageSize, matching.length);
+  const setCell = useCallback((index: number, field: keyof StockRow, value: string) => {
+    setRows((previous) => {
+      const row = previous[index];
+      if (!row) return previous;
+      const next = previous.slice();
+      next[index] = { ...row, [field]: value };
+      return next;
+    });
+  }, [setRows]);
+  const remove = useCallback((index: number) => {
+    setRows((previous) => previous.filter((_, i) => i !== index));
+  }, [setRows]);
 
   return (
     <div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm" data-testid={`${prefix}-table`}>
+      {!matching.length && <Empty>{term ? (lang === "tr" ? "Filtreye uyan parça yok." : "No parts match this filter.") : (lang === "tr" ? "Başlamak için satır ekleyin." : "Add a row to get started.")}</Empty>}
+      <div className="table-wrap" hidden={!matching.length}>
+        <table className="entry-table tnum" role="table" aria-label={t(prefix === "stock" ? "stocks" : "parts")} data-testid={`${prefix}-table`}>
           <thead>
-            <tr className="text-left text-xs text-[#64748B]">
+            <tr className="text-left text-xs text-muted-foreground">
               {cols.map((c) => (
-                <th key={c.k} className="px-1 pb-1.5 font-medium">
+                <th key={c.k} scope="col" className="px-1 pb-1.5 font-medium">
                   {c.label}
                 </th>
               ))}
-              <th />
+              <th scope="col"><span className="sr-only">{lang === "tr" ? "Eylemler" : "Actions"}</span></th>
             </tr>
           </thead>
-          <tbody>
-            {rows.slice(first, stop).map((r, offset) => {
-              const i = first + offset;
-              return (
-                <tr key={i}>
-                  {cols.map((c) => (
-                    <td key={c.k} className="px-1 py-0.5" style={{ minWidth: c.w }}>
-                      <input
-                        className={inp}
-                        value={String(r[c.k] ?? "")}
-                        placeholder={c.ph}
-                        aria-label={`${c.label} · ${i + 1}`}
-                        onChange={(e) => setCell(i, c.k, e.target.value)}
-                        data-testid={`${prefix}-${i}-${c.k}`}
-                      />
-                    </td>
-                  ))}
-                  <td className="px-1">
-                    <button
-                      className="rounded p-1 text-[#94A3B8] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
-                      onClick={() => remove(i)}
-                      data-testid={`${prefix}-${i}-remove`}
-                      aria-label={lang === "tr" ? `${i + 1}. satırı kaldır` : `Remove row ${i + 1}`}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
+          <tbody role="rowgroup">
+            {matching.slice(first, stop).map((index) => (
+              <EntryRow key={index} row={rows[index]!} index={index} cols={cols} prefix={prefix}
+                invalid={invalid?.startsWith(`${prefix}-${index}-`) ? invalid : undefined}
+                onEdit={setCell} onRemove={remove} />
+            ))}
           </tbody>
         </table>
       </div>
-      {setPage && rows.length > 0 && (
+      {setPage && matching.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {lastPage > 0 && (
             <button type="button" className={`${btn2} disabled:opacity-50`} disabled={currentPage === 0}
@@ -143,8 +174,8 @@ function RowsTable<T extends { code: string }>({
               {lang === "tr" ? "Önceki" : "Previous"}
             </button>
           )}
-          <span role="status" className="text-xs text-[#475569]" data-testid={`${prefix}-row-range`}>
-            {first + 1}–{stop} / {rows.length} {lang === "tr" ? "satır" : "rows"}
+          <span role="status" className="text-xs text-muted-foreground" data-testid={`${prefix}-row-range`}>
+            {first + 1}–{stop} / {matching.length} {lang === "tr" ? "satır" : "rows"}
           </span>
           {lastPage > 0 && (
             <button type="button" className={`${btn2} disabled:opacity-50`} disabled={currentPage === lastPage}
@@ -158,6 +189,7 @@ function RowsTable<T extends { code: string }>({
         type="button"
         className={`${btn2} mt-2`}
         onClick={() => {
+          clearFilter?.();
           setRows([...rows, { ...blank, code: `${blank.code}${rows.length + 1}` }]);
           setPage?.(Math.floor(rows.length / pageSize));
         }}
@@ -174,10 +206,14 @@ const PasteDialog = ({
   open,
   onClose,
   onApply,
+  restoreFocus,
+  rowCount,
 }: {
   open: boolean;
   onClose: () => void;
   onApply: (rows: PartRow[]) => void;
+  restoreFocus: () => void;
+  rowCount: number;
 }) => {
   const { t, lang } = useI18n();
   const [text, setText] = useState("");
@@ -196,17 +232,22 @@ const PasteDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}>
         <DialogHeader>
           <DialogTitle>{t("paste")}</DialogTitle>
         </DialogHeader>
-        <DialogDescription className="text-xs text-[#64748B]">
+        <DialogDescription className="text-xs text-muted-foreground">
           {lang === "tr"
             ? "Excel'den kopyalayın: kod, uzunluk (mm), adet[, malzeme] — sekme veya ; ile ayrılmış"
             : "Paste from Excel: code, length (mm), qty[, material] — tab or ; separated"}
         </DialogDescription>
+        <p className="notice-warning rounded-md p-2.5 text-sm">
+          {lang === "tr" ? `Uyguladığınızda mevcut ${rowCount} satır bu listeyle değiştirilir.` : `Applying replaces all ${rowCount} existing rows with this list.`}
+        </p>
         <textarea
-          className="h-48 w-full rounded-md border border-[#E2E8F0] p-2 font-mono text-xs"
+          className="field-input h-40 min-h-20 resize-y font-mono"
+          placeholder={"A120\t1250\t40"}
+          spellCheck={false}
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -219,18 +260,18 @@ const PasteDialog = ({
         />
         {issues.length > 0 && (
           <div id="paste-issues" role="alert" tabIndex={0}
-            className="max-h-36 overflow-y-auto text-sm text-[#B91C1C]" data-testid="paste-issues">
+            className="max-h-36 overflow-y-auto text-sm text-[var(--danger)]" data-testid="paste-issues">
             <ul className="list-inside list-disc">
               {issues.map((issue, index) => <li key={index}>{partIssueText(issue, lang)}</li>)}
             </ul>
           </div>
         )}
         <button
-          className="rounded-md bg-[#2563EB] px-3 py-2 text-sm font-medium text-white"
+          type="button" className="button button-primary"
           onClick={apply}
           data-testid="paste-apply"
         >
-          {t("save")}
+          {lang === "tr" ? "Listeyi değiştir" : "Replace part list"}
         </button>
       </DialogContent>
     </Dialog>
@@ -264,33 +305,33 @@ const ObjectivesEditor = ({
       {value.map((o, i) => (
         <div
           key={o}
-          className="flex items-center gap-2 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5 text-sm"
+          className="flex items-center gap-1.5 rounded-md border bg-background px-2 py-1.5 text-sm"
           data-testid={`objective-${o}`}
         >
-          <span className="tnum w-5 text-xs font-semibold text-[#2563EB]">{i + 1}.</span>
-          <span className="flex-1 text-[#0F172A]">{objLabel(o)}</span>
+          <span className="tnum grid size-7 shrink-0 place-items-center rounded-sm bg-white text-xs font-bold text-primary">{i + 1}</span>
+          <span className="min-w-0 flex-1 break-words font-semibold">{objLabel(o)}</span>
           <button
             disabled={i === 0}
             onClick={() => move(i, -1)}
-            className="p-0.5 text-[#64748B] disabled:opacity-30"
-            aria-label="up"
+            type="button" className="button button-icon objective-button"
+            aria-label={`${lang === "tr" ? "Yukarı taşı" : "Move up"} · ${objLabel(o)}`}
           >
             <ArrowUp size={14} />
           </button>
           <button
             disabled={i === value.length - 1}
             onClick={() => move(i, 1)}
-            className="p-0.5 text-[#64748B] disabled:opacity-30"
-            aria-label="down"
+            type="button" className="button button-icon objective-button"
+            aria-label={`${lang === "tr" ? "Aşağı taşı" : "Move down"} · ${objLabel(o)}`}
           >
             <ArrowDown size={14} />
           </button>
           <button
             disabled={value.length === 1}
             onClick={() => onChange(value.filter((x) => x !== o))}
-            className="p-0.5 text-[#64748B] disabled:opacity-30"
+            type="button" className="button button-icon objective-button"
             data-testid={`objective-remove-${o}`}
-            aria-label="remove"
+            aria-label={`${lang === "tr" ? "Kaldır" : "Remove"} · ${objLabel(o)}`}
           >
             <X size={14} />
           </button>
@@ -304,6 +345,7 @@ const ObjectivesEditor = ({
             if (e.target.value) onChange([...value, e.target.value as ObjectiveKey]);
           }}
           data-testid="objective-add"
+          aria-label={lang === "tr" ? "Hedef ekle" : "Add objective"}
         >
           <option value="">
             {lang === "tr"
@@ -331,7 +373,7 @@ const DEFAULT_PARTS: PartRow[] = [
 ];
 
 export default function Optimize() {
-  const { t, lang } = useI18n();
+  const { t, lang, num } = useI18n();
   const { can, org } = useWorkspace();
   const financial = can("cost:read");
   const nav = useNavigate();
@@ -339,6 +381,8 @@ export default function Optimize() {
   const [stocks, setStocks] = useState<StockRow[]>(DEFAULT_STOCKS);
   const [parts, setParts] = useState<PartRow[]>(DEFAULT_PARTS);
   const [partPage, setPartPage] = useState(0);
+  const [partFilter, setPartFilter] = useState("");
+  const [undoParts, setUndoParts] = useState<PartRow[] | null>(null);
   const [rules, setRules] = useState<RulesState>({
     kerf_mm: "4",
     head_trim_mm: "0",
@@ -352,36 +396,68 @@ export default function Optimize() {
   const [maxPieces, setMaxPieces] = useState("");
   const [name, setName] = useState("");
   const [projectId, setProjectId] = useState(sp.get("project") || "");
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [materials, setMaterials] = useState<Material[]>([]);
-  const [meta, setMeta] = useState<SolversResponse | null>(null);
   const [inject, setInject] = useState<Partial<Record<SolverKey, FailureInjectionKind>>>({});
   const [paste, setPaste] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+  const [issue, setIssue] = useState<{ message: string; field?: string } | null>(null);
+  const pasteButton = useRef<HTMLButtonElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   const pendingRun = useRef<{ signature: string; key: string } | null>(null);
+  const orgId = org?.org.id;
+  const allowed = can("job:run");
+  const timeMax = Math.min(3600, org?.entitlements.max_time_limit_s ?? 3600);
+  const tr = lang === "tr";
 
   useEffect(() => {
-    void api
-      .get<ProjectListResponse>("/projects", { params: { size: 100 } })
-      .then((r) => setProjects(r.data.items))
-      .catch(() => {});
-    void api
-      .get<MaterialListResponse>("/materials", { params: { size: 200 } })
-      .then((r) => setMaterials(r.data.items))
-      .catch(() => {});
-    void api
-      .get<SolversResponse>("/solvers")
-      .then((r) => setMeta(r.data))
-      .catch(() => {});
-  }, []);
+    if (!issue) return;
+    const input = issue.field && document.querySelector<HTMLElement>(`[data-testid="${issue.field}"]`);
+    (input || errorRef.current)?.focus();
+  }, [issue]);
+
+  const projectQuery = useQuery({
+    queryKey: ["optimize-projects", orgId],
+    queryFn: async ({ signal }) => (await api.get<ProjectListResponse>("/projects", { signal, params: { size: 100 } })).data.items,
+    enabled: Boolean(orgId && can("project:read")),
+  });
+  const materialQuery = useQuery({
+    queryKey: ["optimize-materials", orgId, financial],
+    queryFn: async ({ signal }) => (await api.get<MaterialListResponse>("/materials", { signal, params: { size: 200 } })).data.items,
+    enabled: Boolean(orgId && can("material:read")),
+  });
+  const solverQuery = useQuery({
+    queryKey: ["optimize-solvers", orgId],
+    queryFn: async ({ signal }) => (await api.get<SolversResponse>("/solvers", { signal })).data,
+    enabled: Boolean(orgId && can("job:read")),
+  });
+  const projects = projectQuery.data ?? [];
+  const materials = materialQuery.data ?? [];
+  const meta = solverQuery.data;
+  const partSummary = useMemo(() => {
+    let total = 0;
+    let valid = true;
+    const codes = new Set<string>();
+    for (const part of parts) {
+      const quantity = parseQuantity(part.quantity);
+      if (quantity === undefined) valid = false;
+      if (quantity) {
+        total += quantity;
+        if (part.code.trim()) codes.add(part.code);
+      }
+    }
+    return { total, types: codes.size, valid };
+  }, [parts]);
 
   const loadMaterial = (id: string) => {
     const m = materials.find((x) => x.id === id);
     if (!m) return;
     if (!m.stock_lengths.length) {
-      toast.error(lang === "tr" ? "Bu malzemede stok boyu yok" : "Material has no stock lengths");
+      setIssue({ message: tr ? "Bu malzemede stok boyu yok." : "This material has no stock lengths.", field: "load-material-select" });
       return;
     }
+    if ((stocks !== DEFAULT_STOCKS || parts !== DEFAULT_PARTS) && !window.confirm(tr
+      ? "Mevcut stok satırları değiştirilecek ve tüm parçalara katalog malzemesi atanacak. Devam edilsin mi?"
+      : "Replace the current stock rows and assign this material to every part?")) return;
     setStocks(
       m.stock_lengths.map((s) => ({
         code: `${m.code}-${s.length_mm}`,
@@ -392,26 +468,75 @@ export default function Optimize() {
       })),
     );
     setParts(parts.map((p) => ({ ...p, material: m.code })));
+    setPartFilter("");
+    setIssue(null);
   };
+
+  const fieldState = (id: string) => ({
+    "aria-invalid": issue?.field === id || undefined,
+    "aria-describedby": issue?.field === id ? "optimization-error" : undefined,
+  });
 
   const run = async () => {
     const targetOrg = org?.org.id;
-    if (busy || !targetOrg) return;
+    if (busy || !targetOrg || !allowed) return;
+    const fail = (message: string, field?: string) => setIssue({ message, field });
+    const time = integer(timeLimit);
+    const pieceMax = maxPieces.trim() ? integer(maxPieces) : null;
+    if (!stocks.length || stocks.length > 200) {
+      return fail(tr ? "1–200 stok satırı girin." : "Enter 1–200 stock rows.", "stock-add-row");
+    }
+    const codes = new Set<string>();
+    for (const [i, stock] of stocks.entries()) {
+      const label = tr ? `Stok satırı ${i + 1}` : `Stock row ${i + 1}`;
+      if (!stock.code.length || [...stock.code].length > 64 || codes.has(stock.code)) {
+        return fail(`${label} · ${tr ? "1–64 karakterlik benzersiz bir kod girin." : "Enter a unique code of 1–64 characters."}`, `stock-${i}-code`);
+      }
+      codes.add(stock.code);
+      if ([...stock.material].length > 64) return fail(`${label} · ${tr ? "Malzeme kodu en fazla 64 karakter olabilir." : "Use at most 64 characters for the material code."}`, `stock-${i}-material`);
+      if (!decimalWithin(stock.length_mm, .01, 1000000)) return fail(`${label} · ${tr ? "0,01–1.000.000 mm arasında uzunluk girin." : "Enter a length from 0.01 to 1,000,000 mm with up to two decimal places."}`, `stock-${i}-length_mm`);
+      if (financial && stock.unit_cost?.trim() && !decimalWithin(stock.unit_cost, 0, 1000000000)) {
+        return fail(`${label} · ${tr ? "Birim maliyeti 0–1.000.000.000 aralığında, en fazla iki ondalıkla girin." : "Enter a unit cost from 0 to 1,000,000,000 with up to two decimal places."}`, `stock-${i}-unit_cost`);
+      }
+    }
     const validated = validateParts(parts);
     if (validated.issues.length) {
       const issue = validated.issues[0]!;
-      if (issue.line) setPartPage(Math.floor((issue.line - 1) / PART_PAGE_SIZE));
-      toast.error(partIssueText(issue, lang));
-      return;
+      const fields: Partial<Record<typeof issue.code, keyof PartRow>> = {
+        code: "code", material: "material", length: "length_mm", quantity: "quantity", duplicate: "code",
+      };
+      const field = fields[issue.code];
+      if (issue.line) {
+        setPartFilter("");
+        setPartPage(Math.floor((issue.line - 1) / PART_PAGE_SIZE));
+      }
+      return fail(partIssueText(issue, lang), issue.line && field ? `part-${issue.line - 1}-${field}` : "part-add-row");
     }
     const stockQuantities = stocks.map(({ quantity }) => quantity.trim() ? parseQuantity(quantity) : null);
     const invalidStock = stockQuantities.indexOf(undefined);
     if (invalidStock >= 0) {
-      toast.error(lang === "tr"
+      return fail(lang === "tr"
         ? `Stok satırı ${invalidStock + 1} · 0 ile 1.000.000.000.000 arasında, binlik ayırıcı kullanmadan tam sayı girin.`
-        : `Stock row ${invalidStock + 1} · Enter a whole quantity between 0 and 1,000,000,000,000 without digit grouping.`);
-      return;
+        : `Stock row ${invalidStock + 1} · Enter a whole quantity between 0 and 1,000,000,000,000 without digit grouping.`, `stock-${invalidStock}-quantity`);
     }
+    for (const [key, label] of ruleKeys) {
+      if (!decimalWithin(rules[key].trim() || "0", 0, RULE_MAX[key])) return fail(
+        `${t(label)} · ${tr ? `0–${num(RULE_MAX[key])} mm, 0,01 mm hassasiyetinde girin.` : `Enter 0 to ${num(RULE_MAX[key])} mm in increments of 0.01 mm.`}`, `rule-${key}`);
+    }
+    const kerf = Math.round(Number(numStr(rules.kerf_mm)) * 100);
+    const head = Math.round(Number(numStr(rules.head_trim_mm)) * 100);
+    const tail = Math.round(Number(numStr(rules.tail_trim_mm)) * 100);
+    const consumed = head + tail + ((head > 0 ? 1 : 0) + (tail > 0 ? 1 : 0)) * kerf;
+    const tooShort = stocks.findIndex((stock) => Math.round(Number(numStr(stock.length_mm)) * 100) <= consumed);
+    if (tooShort !== -1) return fail(tr
+      ? `Stok satırı ${tooShort + 1} · Uzunluk, trimler ve trim kesimlerinin toplamından büyük olmalıdır.`
+      : `Stock row ${tooShort + 1} · Length must exceed the combined trims and their cuts.`, `stock-${tooShort}-length_mm`);
+    if (!(time >= 1 && time <= timeMax)) return fail(tr ? `Süre 1–${num(timeMax)} saniye arasında bir tam sayı olmalıdır.` : `Enter a whole number from 1 to ${num(timeMax)} seconds.`, "time-limit-input");
+    if (pieceMax !== null && !(pieceMax >= 1)) {
+      setAdvanced(true);
+      return fail(tr ? "Desen başına en az 1, tam sayı girin." : "Enter a whole number of at least one piece per pattern.", "max-pieces-input");
+    }
+    setIssue(null);
     setBusy(true);
     try {
       const body: JobSubmission = {
@@ -419,8 +544,8 @@ export default function Optimize() {
         project_id: projectId || null,
         mode,
         solvers,
-        time_limit_s: parseInt(timeLimit, 10) || 30,
-        inject_failures: inject,
+        time_limit_s: time,
+        inject_failures: meta?.failure_injection_enabled ? inject : {},
         problem: {
           stocks: stocks.map((s, index) => ({
             code: s.code,
@@ -439,8 +564,8 @@ export default function Optimize() {
             Object.entries(rules).map(([k, v]) => [k, numStr(v) || "0"]),
           ),
           objectives,
-          constraints: maxPieces
-            ? [{ type: "max_pieces_per_pattern", value: parseInt(maxPieces, 10) }]
+          constraints: pieceMax !== null
+            ? [{ type: "max_pieces_per_pattern", value: pieceMax }]
             : [],
         },
       };
@@ -457,25 +582,25 @@ export default function Optimize() {
       pendingRun.current = null;
       nav(`/app/jobs/${data.id}`);
     } catch (e) {
-      toast.error(errMsg(e));
+      fail(errMsg(e));
     } finally {
       setBusy(false);
     }
   };
 
-  const stockCols: readonly ColDef<StockRow>[] = [
+  const stockCols = useMemo<readonly EntryColumn[]>(() => [
     { k: "code", label: t("code"), w: 110 },
     { k: "material", label: t("material"), w: 110 },
     { k: "length_mm", label: t("length"), w: 100 },
     { k: "quantity", label: t("quantity"), w: 80, ph: t("unlimited") },
     ...(financial ? ([{ k: "unit_cost", label: t("unit_cost"), w: 90 }] as const) : []),
-  ];
-  const partCols: readonly ColDef<PartRow>[] = [
+  ], [financial, t]);
+  const partCols = useMemo<readonly EntryColumn[]>(() => [
     { k: "code", label: t("code"), w: 110 },
     { k: "material", label: t("material"), w: 110 },
     { k: "length_mm", label: t("length"), w: 100 },
     { k: "quantity", label: t("quantity"), w: 80 },
-  ];
+  ], [t]);
   const ruleKeys: readonly (readonly [keyof RulesState, "kerf" | "head_trim" | "tail_trim" | "min_remnant"])[] = [
     ["kerf_mm", "kerf"],
     ["head_trim_mm", "head_trim"],
@@ -490,39 +615,58 @@ export default function Optimize() {
     "timeout",
     "invalid_output",
   ];
+  const sections = [["stock-input", "stocks"], ["part-input", "parts"], ["cut-rules", "rules"], ["priority", "objectives"], ["run-options", "execution"]] as const;
+  const error = issue && (
+    <div id="optimization-error" className="query-state query-error mb-4" role="alert" tabIndex={-1} ref={errorRef}>
+      {issue.message}
+    </div>
+  );
 
   return (
-    <div>
+    <div onChangeCapture={(event) => {
+      if (event.target instanceof HTMLElement && issue?.field === event.target.dataset.testid) setIssue(null);
+    }}>
       <PageHeader
         title={t("nav_optimize")}
+        eyebrow={tr ? "Kesim planı oluştur" : "Create a cutting plan"}
         subtitle={
           lang === "tr"
             ? "Stok ve parçaları girin, kuralları ayarlayın, LinearOpt Solver Hub ile çözün."
             : "Enter stock and parts, set rules, solve with LinearOpt Solver Hub."
         }
         actions={
-          <button
+          <button type="button"
             onClick={() => void run()}
             disabled={busy || !can("job:run")}
-            className="rounded-md bg-[#2563EB] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#1D4ED8] disabled:opacity-60"
+            className="button button-primary"
             data-testid="run-optimization-btn"
           >
-            {busy ? t("running") : t("run")}
+            <Play size={16} aria-hidden="true" />{busy ? t("running") : t("run")}
           </button>
         }
       />
-      <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
-        <div className="space-y-5">
+      {!allowed && <p className="query-state mb-4">{tr ? "Bu rolde optimizasyon çalıştırma yetkiniz yok." : "Your role cannot submit optimization jobs."}</p>}
+      {error}
+      <nav className="builder-nav" aria-label={tr ? "Girdi bölümleri" : "Input sections"}>
+        {sections.map(([id, name], i) => <a key={id} href={`#${id}`}><span aria-hidden="true">{i + 1}</span>{t(name)}</a>)}
+        <a href="#input-review"><ListChecks size={16} aria-hidden="true" />{tr ? "Önizleme" : "Review"}</a>
+      </nav>
+      <div className="builder-grid">
+        <div className="min-w-0 space-y-4">
           <Panel
             title={`1 · ${t("stocks")}`}
+            id="stock-input"
+            description={tr ? "Boş adet sınırsız stoku ifade eder." : "Leave quantity blank for unlimited stock."}
             testId="stocks-panel"
             actions={
               materials.length > 0 && (
                 <select
-                  className={`${inp} h-7 w-48 text-xs`}
-                  defaultValue=""
+                  className={`${inp} max-w-full sm:w-auto`}
+                  value=""
+                  aria-label={t("load_material")}
                   onChange={(e) => loadMaterial(e.target.value)}
                   data-testid="load-material-select"
+                  {...fieldState("load-material-select")}
                 >
                   <option value="">{t("load_material")}</option>
                   {materials.map((m) => (
@@ -534,62 +678,82 @@ export default function Optimize() {
               )
             }
           >
+            {materialQuery.isError && <QueryState error={errMsg(materialQuery.error)} retry={() => void materialQuery.refetch()} />}
             <RowsTable
               cols={stockCols}
               rows={stocks}
               setRows={setStocks}
               prefix="stock"
+              invalid={issue?.field}
               blank={{ code: "S", material: "DEFAULT", length_mm: "", quantity: "", unit_cost: "0" }}
             />
           </Panel>
           <Panel
             title={`2 · ${t("parts")}`}
+            id="part-input"
+            description={tr ? "Uzunluk milimetre, adet tam sayı olarak girilir." : "Enter lengths in millimetres and quantities as whole numbers."}
             testId="parts-panel"
             actions={
-              <button
+              <button type="button" ref={pasteButton}
                 className={btn2}
                 onClick={() => setPaste(true)}
                 data-testid="paste-parts-btn"
               >
-                {t("paste")}
+                <ClipboardPaste size={16} aria-hidden="true" />{t("paste")}
               </button>
             }
           >
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <label className="builder-search">
+                <Search size={16} aria-hidden="true" />
+                <input type="search" className={inp} aria-label={tr ? "Parçaları filtrele" : "Filter parts"}
+                  placeholder={tr ? "Kod veya malzeme ara" : "Find code or material"}
+                  value={partFilter} onChange={(event) => { setPartFilter(event.target.value); setPartPage(0); }} />
+              </label>
+              {undoParts && <button type="button" className="button" onClick={() => {
+                setParts(undoParts); setUndoParts(null); setPartFilter(""); setPartPage(0);
+              }}>{tr ? "Yapıştırmayı geri al" : "Undo paste"}</button>}
+            </div>
             <RowsTable
               cols={partCols}
               rows={parts}
               setRows={setParts}
               page={partPage}
               setPage={setPartPage}
+              filter={partFilter}
+              clearFilter={() => setPartFilter("")}
+              invalid={issue?.field}
               prefix="part"
               blank={{ code: "P", material: "DEFAULT", length_mm: "", quantity: "1" }}
             />
           </Panel>
-        </div>
-        <div className="space-y-5">
-          <Panel title={`3 · ${t("rules")}`} testId="rules-panel">
+          <Panel title={`3 · ${t("rules")}`} id="cut-rules" testId="rules-panel">
             <div className="grid grid-cols-2 gap-3">
               {ruleKeys.map(([k, l]) => (
                 <Field key={k} label={t(l)}>
                   <input
                     className={inp}
+                    inputMode="decimal"
                     value={rules[k]}
                     onChange={(e) => setRules({ ...rules, [k]: e.target.value })}
                     data-testid={`rule-${k}`}
+                    {...fieldState(`rule-${k}`)}
                   />
                 </Field>
               ))}
             </div>
-            <p className="mt-3 text-xs leading-relaxed text-[#64748B]">
+            <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
               {lang === "tr"
                 ? "Politika lo-cut/1.0: parçalar arasında bir kerf; son parça çubuk sonuna denk gelirse son kesim yok; trimler kendi kesimleriyle düşülür. Min. artık 0 ise artık saklanmaz (fire sayılır)."
                 : "Policy lo-cut/1.0: one kerf between parts; no final cut if the last part ends at the bar end; trims are removed with their own cuts. Min remnant 0 = remnants are not retained (counted as scrap)."}
             </p>
           </Panel>
-          <Panel title={`4 · ${t("objectives")}`}>
+          <Panel title={`4 · ${t("objectives")}`} id="priority"
+            description={tr ? "Önce en üstteki hedef ele alınır. Sonraki hedefler önceki seviyelerin önceliğini korur." : "The top objective comes first. Each following objective respects the priorities above it."}>
             <ObjectivesEditor value={objectives} onChange={setObjectives} />
           </Panel>
-          <Panel title={`5 · ${t("execution")}`} testId="execution-panel">
+          <Panel title={`5 · ${t("execution")}`} id="run-options" testId="execution-panel"
+            description={tr ? `Çalışma alanı başına iş süresi üst sınırı ${num(timeMax)} saniye.` : `Jobs in this workspace have a ${num(timeMax)}-second time limit.`}>
             <div className="grid grid-cols-2 gap-3">
               <Field label={t("mode")}>
                 <select
@@ -608,14 +772,18 @@ export default function Optimize() {
                 <input
                   className={inp}
                   value={timeLimit}
+                  inputMode="numeric"
                   onChange={(e) => setTimeLimit(e.target.value)}
                   data-testid="time-limit-input"
+                  {...fieldState("time-limit-input")}
                 />
               </Field>
               <Field label={t("job_name")}>
                 <input
                   className={inp}
                   value={name}
+                  maxLength={160}
+                  placeholder={tr ? "İsteğe bağlı" : "Optional"}
                   onChange={(e) => setName(e.target.value)}
                   data-testid="job-name-input"
                 />
@@ -636,15 +804,17 @@ export default function Optimize() {
                 </select>
               </Field>
             </div>
-            <div className="mt-3">
-              <div className="mb-1 text-xs font-medium text-[#475569]">{t("solvers")}</div>
+            {projectQuery.isError && <div className="mt-3"><QueryState error={errMsg(projectQuery.error)} retry={() => void projectQuery.refetch()} /></div>}
+            <fieldset className="mt-4">
+              <legend className="field-label">{t("solvers")}</legend>
+              {solverQuery.isError && <QueryState error={errMsg(solverQuery.error)} retry={() => void solverQuery.refetch()} />}
               <div className="flex flex-wrap gap-3 text-sm">
                 {(meta?.solvers || [])
                   .filter((s) => s.available)
                   .map((s) => {
                     const key = s.key as SolverKey;
                     return (
-                      <label key={s.key} className="inline-flex items-center gap-1.5">
+                      <label key={s.key} className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-md border bg-background px-2.5">
                         <input
                           type="checkbox"
                           checked={solvers.includes(key)}
@@ -662,14 +832,14 @@ export default function Optimize() {
                     );
                   })}
               </div>
-              <p className="mt-1 text-xs text-[#64748B]">
+              <p className="mt-1 text-xs text-muted-foreground">
                 {lang === "tr"
-                  ? "Boş = uyumlu tüm çözücüler. Exact Engine her zaman paralel yedek olarak çalışır."
-                  : "Empty = all compatible solvers. Exact Engine always runs as parallel fallback."}
+                  ? "Çözücü seçmezseniz Solver Hub iş için uyumlu çözücüleri belirler."
+                  : "Leave all solvers unchecked to let Solver Hub select compatible solvers for the job."}
               </p>
-            </div>
-            <details className="mt-3 text-sm">
-              <summary className="cursor-pointer text-xs font-medium text-[#2563EB]">
+            </fieldset>
+            <details className="mt-3 text-sm" open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
+              <summary className="text-link cursor-pointer py-2 text-sm">
                 {t("advanced")}
               </summary>
               <div className="mt-3 grid grid-cols-2 gap-3">
@@ -677,14 +847,16 @@ export default function Optimize() {
                   <input
                     className={inp}
                     value={maxPieces}
+                    inputMode="numeric"
                     onChange={(e) => setMaxPieces(e.target.value)}
                     data-testid="max-pieces-input"
+                    {...fieldState("max-pieces-input")}
                   />
                 </Field>
               </div>
               {meta?.failure_injection_enabled && (
                 <div className="mt-3">
-                  <div className="mb-1 text-xs font-medium text-[#475569]">
+                  <div className="mb-1 text-xs font-medium text-muted-foreground">
                     {t("failure_injection")}
                   </div>
                   <div className="grid grid-cols-3 gap-2">
@@ -700,6 +872,7 @@ export default function Optimize() {
                           setInject(v);
                         }}
                         data-testid={`inject-${k}`}
+                        aria-label={`${t("failure_injection")} · ${k}`}
                       >
                         <option value="">{k}: —</option>
                         {injectKinds.map((m) => (
@@ -715,8 +888,28 @@ export default function Optimize() {
             </details>
           </Panel>
         </div>
+        <Panel title={tr ? "Girdi önizlemesi" : "Input review"} id="input-review" className="builder-review"
+          description={tr ? "Çalıştırmadan önce miktarları ve modu kontrol edin." : "Check quantities and the solver mode before running."}>
+          <dl className="builder-totals">
+            <div><dt>{tr ? "Stok satırı" : "Stock rows"}</dt><dd>{num(stocks.length)}</dd></div>
+            <div><dt>{tr ? "Talep satırı" : "Demand rows"}</dt><dd>{num(parts.length)}</dd></div>
+            <div><dt>{tr ? "Benzersiz parça kodu" : "Distinct part codes"}</dt><dd>{partSummary.valid ? num(partSummary.types) : "—"}</dd></div>
+            <div><dt>{tr ? "Toplam fiziksel parça" : "Total pieces"}</dt><dd>{partSummary.valid ? num(partSummary.total) : "—"}</dd></div>
+            <div><dt>{t("mode")}</dt><dd className="capitalize">{mode}</dd></div>
+            <div><dt>{t("time_limit")}</dt><dd>{timeLimit || "—"}</dd></div>
+          </dl>
+          {(!stocks.length || !parts.length || !partSummary.valid) && <p className="notice-warning mt-4 rounded-md p-2 text-sm">
+            {tr ? "Stok, parça ve adet alanlarını kontrol edin." : "Check the stock, part and quantity fields."}
+          </p>}
+          <button className="button button-primary mt-4 w-full" type="button" disabled={busy || !allowed} onClick={() => void run()}>
+            <Play size={16} aria-hidden="true" />{busy ? t("running") : t("run")}
+          </button>
+        </Panel>
       </div>
-      <PasteDialog open={paste} onClose={() => setPaste(false)} onApply={(rows) => { setParts(rows); setPartPage(0); }} />
+      <PasteDialog open={paste} rowCount={parts.length} onClose={() => setPaste(false)}
+        restoreFocus={() => pasteButton.current?.focus()} onApply={(rows) => {
+          setUndoParts(parts); setParts(rows); setPartFilter(""); setPartPage(0); setIssue(null);
+        }} />
     </div>
   );
 }

@@ -1,0 +1,142 @@
+const date = "2026-11-18T10:30:00Z";
+const primary = "fixture-studio";
+const orgs = [
+  { org_id: primary, name: "Anadolu Profil", kind: "personal", plan: "business", role: "owner" },
+  { org_id: "fixture-secondary", name: "Workshop North", kind: "organization", plan: "professional", role: "viewer" },
+];
+const material = { id: "m1", code: "AL-6063", family: "aluminum_profile", description: "Extruded aluminum profile", status: "active", supplier: "Fixture vendor", base_unit: "mm", version: 1, stock_lengths: [{ id: "s1", length_mm: "6000", quantity: 40, unit_cost: "24.00" }] };
+const kpis = { stock_count: 72, pieces: 216, utilization: 5380 / 6000, total_stock_length: 43200000, scrap_length: 230400, scrap_pct: 32 / 6000, reusable_remnant: 4233600, material_cost: 172800, currency: "TRY" };
+const jobs = [
+  ["j1", "Warehouse frame profiles", "COMPLETED", "FEASIBLE_NOT_PROVEN"],
+  ["j2", "Assembly line uprights", "RUNNING", null],
+  ["j3", "Door rail production", "COMPLETED", "GLOBAL_OPTIMAL"],
+  ["j4", "April frame replenishment", "QUEUED", null],
+  ["j5", "Cut-to-length batch B14", "FAILED", null],
+  ["j6", "Guard enclosure profiles", "COMPLETED", "GLOBAL_OPTIMAL"],
+].map(([id, name, state, result_status]) => ({ id, name, state, result_status, created_at: date, mode: "exact", kpis: result_status ? kpis : null }));
+const project = { id: "p1", name: "Warehouse profiles", description: "Structural profiles for aisle frames and cross-bracing.", notes: "Confirm stock availability before production.", created_at: date, updated_at: date, status: "active", version: 1, jobs: jobs.slice(0, 2) };
+const patternItems = Array.from({ length: 36 }, (_, i) => ({
+  id: `P${String(i + 1).padStart(2, "0")}`, stock: "AL-6063-6000", stock_length: 600000, repetitions: 2,
+  counts: { A120: 1, B240: 1, C360: 1 },
+  metrics: { parts_len: 538000, kerf: 1200, trim: 2000, scrap: 3200, remnant: 58800 },
+  segments: [
+    { kind: "head_trim", start: 0, length: 10 },
+    { kind: "part", part: "A120", start: 10, length: 2400 },
+    { kind: "kerf", start: 2410, length: 4 },
+    { kind: "part", part: "B240", start: 2414, length: 1750 },
+    { kind: "kerf", start: 4164, length: 4 },
+    { kind: "part", part: "C360", start: 4168, length: 1230 },
+    { kind: "kerf", start: 5398, length: 4 },
+    { kind: "remnant", start: 5402, length: 588 },
+    { kind: "tail_trim", start: 5990, length: 10 },
+  ].map((segment) => ({ ...segment, start: segment.start * 100, length: segment.length * 100 })),
+}));
+
+export function uiuxFixture(events) {
+  return {
+    name: "uiux-local-fixture",
+    resolveId(id) {
+      if (id === "\0uiux-clerk") return id;
+    },
+    load(id) {
+      if (id !== "\0uiux-clerk") return;
+      return `
+import { createElement as h } from "react";
+const signedIn = () => location.pathname.startsWith("/app");
+const getToken = async () => "fixture-only";
+export const ClerkProvider = ({ children }) => children;
+export const useAuth = () => ({ isSignedIn: signedIn(), getToken });
+export const Show = ({ when, children }) => (when === "signed-in") === signedIn() ? children : null;
+export const UserButton = () => h("button", { className: "fixture-account", "aria-label": "Fixture account" }, "AA");
+const widget = (title) => h("section", { className: "fixture-widget" }, h("h2", null, title),
+  h("label", null, "Email address", h("input", { type: "email", autoComplete: "email" })),
+  h("button", { type: "button" }, "Continue"), h("small", null, "Local authentication fixture"));
+export const SignIn = () => widget("Sign in");
+export const SignUp = () => widget("Create account");
+`;
+    },
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const url = new URL(req.url, "http://127.0.0.1");
+        if (!url.pathname.startsWith("/api/")) return next();
+        const json = (value, statusCode = 200) => {
+          res.statusCode = statusCode;
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(value));
+        };
+        if (url.pathname === "/api/clerk/config") return json({ enabled: true, publishable_key: "fixture" });
+        if (req.headers.authorization !== "Bearer fixture-only") return json({}, 403);
+        const org = orgs.find((o) => o.org_id === req.headers["x-org-id"]) ?? orgs[0];
+        const viewer = org.role === "viewer";
+        switch (url.pathname) {
+          case "/api/me": return json({
+            user: { user_id: "u1", email: "operator@example.invalid", name: "Ada An", platform_role: "platform_admin", personal_org_id: primary },
+            workspaces: orgs,
+          });
+          case "/api/orgs/current": return json({
+            org: { ...org, id: org.org_id }, role: org.role, roles: ["viewer", "owner"],
+            permissions: viewer ? ["job:read", "project:read", "material:read", "team:read"] : ["job:read", "job:run", "job:cancel", "cost:read", "project:read", "project:write", "material:read", "material:write", "team:read", "team:manage", "org:manage"],
+            usage: { projects: 7, jobs_total: 128, active_jobs: viewer ? 0 : 2, members: 4 },
+            entitlements: { max_projects: 25, concurrent_jobs: 4, max_members: 8, max_time_limit_s: 900 },
+            billing: { message: "Billing setup is inactive." },
+          });
+          case "/api/jobs": {
+            if (req.method === "POST") {
+              let body = "";
+              for await (const chunk of req) body += chunk;
+              events.push({ body: JSON.parse(body), hasIdempotencyKey: Boolean(req.headers["idempotency-key"]), org: org.org_id });
+              return json({ id: "j2" }, 201);
+            }
+            if (url.searchParams.get("q") === "fixture-error") return json({ detail: "Synthetic query error" }, 400);
+            const items = viewer ? [] : jobs;
+            return json({ items, total: items.length });
+          }
+          case "/api/jobs/j1/status": return json({
+            ...jobs[0], completed_at: date, pattern_count: patternItems.length, problem_hash: "a3bc407aba11",
+            result: { status: "FEASIBLE_NOT_PROVEN", best_solver: "HiGHS", kpis, objective_vector: [
+              { key: "stock_count", value: 72, proven: true },
+              { key: "scrap_length", value: 230400, proven: false },
+            ], proof_basis: "Certified first lexicographic level",
+            bounds: { lower: 72, upper: 72, gap: 0, objective: "stock_count", normalization: "minimization_key" },
+            certification: { guarantee: "independent_prefix", levels_proven: 1, conditional_bounds: [
+              { objective: "scrap_length", lower: 172800, prefix: [72] },
+            ] },
+            verification: { valid: true, verifier: "Independent checker", checks: ["Stock length conservation", "Part demand reconciliation"] },
+            attempts: [{ solver: "highs", name: "HiGHS", outcome: "FEASIBLE", verified: true, duration_s: 12.7 }],
+            timings: { total_s: 12.7 } },
+          });
+          case "/api/jobs/j2/status": return json({ ...jobs[1], pattern_count: 0, events: [] });
+          case "/api/jobs/j1/patterns": {
+            const offset = url.searchParams.has("cursor") ? 32 : 0;
+            const nextCursor = offset ? null : "fixture.32";
+            return json({ items: patternItems.slice(offset, offset + 32), offset, total: patternItems.length, next_cursor: nextCursor });
+          }
+          case "/api/jobs/j1/cutting-list.csv":
+            res.setHeader("Content-Type", "text/csv");
+            return res.end("pattern,quantity\n" + patternItems.map((p) => `${p.id},${p.repetitions}`).join("\n"));
+          case "/api/projects": return json({ items: [project], total: 1 });
+          case "/api/projects/p1": return json(project);
+          case "/api/materials": return json({ items: [material], total: 1 });
+          case "/api/materials/families": return json({ families: ["aluminum_profile", "steel_bar"] });
+          case "/api/team": return json({
+            members: [{ id: "m1", user_id: "u1", name: "Ada An", email: "operator@example.invalid", role: "owner", joined_at: date },
+              { id: "m2", user_id: "u2", name: "Cem Ozan", email: "planner@example.invalid", role: "planner", joined_at: date }],
+            invitations: [{ id: "t1", email: "viewer@example.invalid", role: "viewer", created_at: date }], roles: ["viewer", "planner", "owner"],
+          });
+          case "/api/admin/ops": return json({
+            tenants: 2, users: 4, worker: { id: "fixture-worker", running: 1, processed: 82, last_tick: date },
+            workers: [], job_states: { COMPLETED: 82, RUNNING: 1 }, result_statuses: { GLOBAL_OPTIMAL: 12 },
+            solver_outcomes: [{ solver: "HiGHS", count: 9, outcome: "FEASIBLE", avg_duration_s: 8.2 }],
+            tenant_execution_usage: [],
+          });
+          case "/api/solvers": return json({ failure_injection_enabled: false, solvers: [
+            { key: "ortools", name: "OR-Tools CP-SAT", available: true, version: "9.15" },
+            { key: "highs", name: "HiGHS", available: true, version: "1.14" },
+            { key: "exact", name: "LinearOpt Exact Engine", available: false },
+          ] });
+          default: return json({ detail: "Unknown synthetic route" }, 404);
+        }
+      });
+    },
+  };
+}

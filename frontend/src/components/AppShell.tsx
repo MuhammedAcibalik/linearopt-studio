@@ -1,44 +1,41 @@
-import { Link, NavLink, Outlet, useNavigate } from "react-router";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { UserButton } from "@clerk/react";
 import {
-  BookOpen,
-  Boxes,
-  FolderKanban,
-  History,
-  LayoutDashboard,
-  Scissors,
-  Settings,
-  ShieldCheck,
-  Users,
-  type LucideIcon,
+  BookOpen, Boxes, ChevronRight, Factory, FolderKanban, History, LayoutDashboard,
+  Menu, Scissors, Settings, ShieldCheck, Users, type LucideIcon,
 } from "lucide-react";
 import { useI18n, type I18nKey, type Lang } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
+import { QueryState } from "./Common";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
 type NavItem = readonly [to: string, key: I18nKey, icon: LucideIcon, end?: boolean];
+const MobileNavigation = lazy(() => import("./MobileNavigation"));
 
-const NAV: readonly NavItem[] = [
+const OPERATIONS: readonly NavItem[] = [
   ["/app", "nav_dashboard", LayoutDashboard, true],
   ["/app/optimize", "nav_optimize", Scissors],
   ["/app/jobs", "nav_jobs", History],
   ["/app/projects", "nav_projects", FolderKanban],
   ["/app/materials", "nav_materials", Boxes],
+];
+const WORKSPACE: readonly NavItem[] = [
   ["/app/team", "nav_team", Users],
   ["/app/settings", "nav_settings", Settings],
   ["/app/help", "nav_help", BookOpen],
 ];
+const ADMIN: NavItem = ["/app/admin", "nav_admin", ShieldCheck];
 
 export const Logo = () => (
-  <Link to="/" className="flex items-center gap-2" data-testid="brand-logo">
-    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
-      <rect x="1" y="9" width="24" height="8" rx="1.5" fill="#2563EB" />
-      <rect x="9" y="7" width="1.5" height="12" fill="#0F172A" />
-      <rect x="17" y="7" width="1.5" height="12" fill="#0F172A" />
-    </svg>
-    <span className="text-[15px] font-semibold tracking-tight text-[#0F172A]">
-      LinearOpt <span className="text-[#2563EB]">Studio</span>
+  <Link to="/" className="brand" data-testid="brand-logo">
+    <span className="brand-mark" aria-hidden="true">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none">
+        <path d="M3.5 8h17v8h-17z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+        <path d="M9.25 5.75v12.5m5.5-12.5v12.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      </svg>
     </span>
+    <span>LinearOpt <span className="brand-sub">Studio</span></span>
   </Link>
 );
 
@@ -46,17 +43,12 @@ export const LangToggle = () => {
   const { lang, setLang } = useI18n();
   const langs: readonly Lang[] = ["tr", "en"];
   return (
-    <div className="flex rounded-md border border-[#E2E8F0] bg-white p-0.5 text-xs" data-testid="lang-toggle">
-      {langs.map((l) => (
-        <button
-          key={l}
-          data-testid={`lang-${l}`}
-          onClick={() => setLang(l)}
-          className={`rounded px-2 py-1 font-medium uppercase transition-colors ${
-            lang === l ? "bg-[#EFF6FF] text-[#1E40AF]" : "text-[#64748B] hover:text-[#0F172A]"
-          }`}
-        >
-          {l}
+    <div className="language-toggle" role="group" aria-label={lang === "tr" ? "Arayüz dili" : "Interface language"} data-testid="lang-toggle">
+      {langs.map((value) => (
+        <button key={value} type="button" data-testid={`lang-${value}`} lang={value}
+          aria-label={value === "tr" ? "Türkçe" : "English"} aria-pressed={lang === value}
+          onClick={() => setLang(value)}>
+          {value.toUpperCase()}
         </button>
       ))}
     </div>
@@ -64,25 +56,22 @@ export const LangToggle = () => {
 };
 
 const WorkspaceSwitcher = () => {
+  const { lang } = useI18n();
   const { me, org, switchOrg } = useWorkspace();
   const navigate = useNavigate();
-  if (!me || !org) return <div className="h-9 w-56 animate-pulse rounded-md bg-[#F1F5F9]" />;
+  const label = lang === "tr" ? "Çalışma alanı" : "Workspace";
+  if (!me || !org) return <div className="workspace-placeholder" aria-hidden="true" />;
   return (
-    <Select
-      value={org.org.id}
-      onValueChange={async (id) => {
-        await switchOrg(id);
-        navigate("/app");
-      }}
-    >
-      <SelectTrigger
-        className="h-9 w-72 max-w-[60vw] bg-white text-sm"
-        data-testid="workspace-switcher"
-        title={org.org.name}
-      >
+    <Select value={org.org.id} onValueChange={async (id) => {
+      await switchOrg(id);
+      navigate("/app");
+    }}>
+      <SelectTrigger className="workspace-trigger" aria-label={label}
+        data-testid="workspace-switcher" title={org.org.name}>
+        <Factory size={16} className="shrink-0 text-primary" aria-hidden="true" />
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent align="start">
         {me.workspaces.map((w) => (
           <SelectItem key={w.org_id} value={w.org_id} data-testid={`workspace-option-${w.org_id}`}>
             {w.name}
@@ -93,87 +82,103 @@ const WorkspaceSwitcher = () => {
   );
 };
 
-export default function AppShell() {
-  const { t } = useI18n();
-  const { me, org, error } = useWorkspace();
-  const nav: readonly NavItem[] =
-    me?.user?.platform_role === "platform_admin"
-      ? [...NAV, ["/app/admin", "nav_admin", ShieldCheck]]
-      : NAV;
-
+function Navigation({ mobile = false, close }: { mobile?: boolean; close?: () => void }) {
+  const { t, lang } = useI18n();
+  const { me } = useWorkspace();
+  const groups = [
+    { label: lang === "tr" ? "Üretim" : "Production", items: OPERATIONS },
+    { label: lang === "tr" ? "Çalışma alanı" : "Workspace", items: me?.user.platform_role === "platform_admin" ? [...WORKSPACE, ADMIN] : WORKSPACE },
+  ];
   return (
-    <div className="flex min-h-screen bg-[#F8FAFC]">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-[#E2E8F0] bg-white md:flex">
-        <div className="px-5 py-4">
-          <Logo />
-        </div>
-        <nav className="flex-1 space-y-0.5 px-3" data-testid="sidebar-nav">
-          {nav.map(([to, key, Icon, end]) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              data-testid={`nav-${key.replace("nav_", "")}`}
-              className={({ isActive }) =>
-                `flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors ${
-                  isActive
-                    ? "bg-[#EFF6FF] font-medium text-[#1E40AF]"
-                    : "text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
-                }`
-              }
-            >
-              <Icon size={16} strokeWidth={1.75} />
-              {t(key)}
+    <nav className="rail-nav" aria-label={lang === "tr" ? "Ana gezinme" : "Main navigation"}
+      data-testid={mobile ? "mobile-nav" : "sidebar-nav"}>
+      {groups.map(({ label, items }) => (
+        <div key={label} className="rail-group">
+          <p className="rail-label">{label}</p>
+          {items.map(([to, key, Icon, end]) => (
+            <NavLink key={to} to={to} end={end} onClick={close} className="rail-link"
+              data-testid={`${mobile ? "mobile-" : ""}nav-${key.replace("nav_", "")}`}>
+              <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
+              <span>{t(key)}</span>
             </NavLink>
           ))}
-        </nav>
-        <div className="border-t border-[#E2E8F0] px-5 py-3 text-[11px] text-[#94A3B8]">
-          LinearOpt Solver Hub · v0.1
         </div>
+      ))}
+    </nav>
+  );
+}
+
+export default function AppShell() {
+  const { t, lang } = useI18n();
+  const { org, error, refresh } = useWorkspace();
+  const { pathname } = useLocation();
+  const [menu, setMenu] = useState(false);
+  const main = useRef<HTMLElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const menuDestination = useRef(false);
+  const lastPath = useRef(pathname);
+  useEffect(() => {
+    if (lastPath.current !== pathname) {
+      main.current?.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }
+    lastPath.current = pathname;
+  }, [pathname]);
+  useEffect(() => {
+    if (!menu) return;
+    const desktop = matchMedia("(min-width: 1024px)");
+    const closeOnDesktop = () => {
+      if (desktop.matches) {
+        menuDestination.current = true;
+        setMenu(false);
+      }
+    };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, [menu]);
+  const section = [...OPERATIONS, ...WORKSPACE, ADMIN].find(([to, , , end]) =>
+    end ? pathname === to : pathname === to || pathname.startsWith(`${to}/`));
+  const workspace = lang === "tr" ? "Çalışma alanı" : "Workspace";
+  return (
+    <div className="app-shell">
+      <a href="#main-content" className="skip-link">{lang === "tr" ? "Ana içeriğe geç" : "Skip to main content"}</a>
+      <aside className="app-rail">
+        <div className="rail-brand"><Logo /></div>
+        <Navigation />
       </aside>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-[#E2E8F0] bg-white/90 px-4 backdrop-blur md:px-8">
-          <div className="flex items-center gap-3">
-            <div className="md:hidden">
-              <Logo />
-            </div>
+      <div className="app-column">
+        <header className="app-topbar">
+          <div className="topbar-location">
+            <button ref={menuTrigger} type="button" className="button button-icon menu-trigger"
+              aria-label={lang === "tr" ? "Gezinmeyi aç" : "Open navigation"} aria-haspopup="dialog" aria-expanded={menu}
+              onClick={() => { menuDestination.current = false; setMenu(true); }}>
+              <Menu size={19} aria-hidden="true" />
+            </button>
+            {menu && <Suspense fallback={null}>
+              <MobileNavigation close={() => setMenu(false)} restoreFocus={() => {
+                if (menuDestination.current) main.current?.focus({ preventScroll: true });
+                else menuTrigger.current?.focus();
+              }}>
+                <div className="rail-brand"><Logo /></div>
+                <Navigation mobile close={() => { menuDestination.current = true; setMenu(false); }} />
+              </MobileNavigation>
+            </Suspense>}
             <WorkspaceSwitcher />
+            {section && <span className="topbar-section"><ChevronRight size={13} aria-hidden="true" />{t(section[1])}</span>}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="topbar-account">
             <LangToggle />
             <UserButton />
           </div>
         </header>
-        <nav className="flex gap-1 overflow-x-auto border-b border-[#E2E8F0] bg-white px-3 py-2 md:hidden">
-          {nav.map(([to, key, , end]) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) =>
-                `whitespace-nowrap rounded px-2.5 py-1 text-xs ${
-                  isActive ? "bg-[#EFF6FF] text-[#1E40AF]" : "text-[#475569]"
-                }`
-              }
-            >
-              {t(key)}
-            </NavLink>
-          ))}
-        </nav>
-        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 md:px-8">
-          {error && (
-            <div
-              className="mb-4 rounded-md border border-[#FECACA] bg-[#FEF2F2] p-3 text-sm text-[#991B1B]"
-              data-testid="workspace-error"
-            >
-              {error.message}
-            </div>
-          )}
+        <main id="main-content" ref={main} tabIndex={-1} className="app-main"
+          aria-label={workspace} aria-busy={!org && !error}>
+          {error && <QueryState error={error.message} retry={() => void refresh()} testId="workspace-error" />}
           {org ? (
-            <Outlet key={`${org.org.id}:${org.role}:${org.permissions.join(",")}`} />
-          ) : (
-            <div className="h-40 animate-pulse rounded-[10px] bg-white" />
-          )}
+            <Suspense fallback={<QueryState />}>
+              <Outlet key={`${org.org.id}:${org.role}:${org.permissions.join(",")}`} />
+            </Suspense>
+          ) : !error && <QueryState />}
         </main>
       </div>
     </div>

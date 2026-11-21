@@ -1,13 +1,14 @@
+import { memo, useState } from "react";
 import { useI18n, type Lang } from "@/lib/i18n";
 import type { CuttingPatternData, SegmentKind } from "@/types/api";
 
 const FILL: Record<SegmentKind, string> = {
-  part: "#2563EB",
-  kerf: "#0F172A",
-  head_trim: "#94A3B8",
-  tail_trim: "#94A3B8",
-  remnant: "#059669",
-  scrap: "#DC2626",
+  part: "var(--cut-part)",
+  kerf: "var(--cut-kerf)",
+  head_trim: "var(--cut-head)",
+  tail_trim: "var(--cut-tail)",
+  remnant: "var(--cut-remnant)",
+  scrap: "var(--cut-scrap)",
 };
 
 const KIND_LABEL: Record<Lang, Record<SegmentKind, string>> = {
@@ -16,36 +17,35 @@ const KIND_LABEL: Record<Lang, Record<SegmentKind, string>> = {
     kerf: "Kerf",
     head_trim: "Baş trim",
     tail_trim: "Son trim",
-    remnant: "Artık",
+    remnant: "Kullanılabilir artık",
     scrap: "Fire",
   },
   en: {
     part: "Part",
     kerf: "Kerf",
     head_trim: "Head trim",
-    tail_trim: "End trim",
-    remnant: "Remnant",
+    tail_trim: "Tail trim",
+    remnant: "Reusable remnant",
     scrap: "Scrap",
   },
 };
 
-const LEGEND_KINDS: readonly SegmentKind[] = ["part", "kerf", "head_trim", "remnant", "scrap"];
+const LEGEND_KINDS: readonly SegmentKind[] = ["part", "kerf", "head_trim", "tail_trim", "remnant", "scrap"];
 
 export const Legend = () => {
   const { lang } = useI18n();
   return (
-    <div className="flex flex-wrap gap-4 text-xs text-[#475569]" data-testid="cutting-legend">
+    <ul className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground" data-testid="cutting-legend">
       {LEGEND_KINDS.map((k) => (
-        <span key={k} className="inline-flex items-center gap-1.5">
+        <li key={k} className="inline-flex items-center gap-1.5">
           <span
-            className="inline-block h-3 w-4 rounded-sm"
-            style={{ background: FILL[k], opacity: k === "part" ? 0.85 : 1 }}
+            className="inline-block h-2.5 w-3.5 rounded-sm"
+            style={{ background: FILL[k] }} aria-hidden="true"
           />
           {KIND_LABEL[lang][k]}
-          {k === "head_trim" ? ` / ${KIND_LABEL[lang].tail_trim}` : ""}
-        </span>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 };
 
@@ -54,35 +54,37 @@ export interface CuttingBarProps {
   zoom?: number;
 }
 
-export const CuttingBar = ({ pattern, zoom = 1 }: CuttingBarProps) => {
+export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1 }: CuttingBarProps) {
   const { lang, mm } = useI18n();
   const L = pattern.stock_length;
-  const H = 44;
+  const H = 36;
+  const label = lang === "tr" ? `Desen ${pattern.id}, stok uzunluğu ${mm(L)}` : `Pattern ${pattern.id}, stock length ${mm(L)}`;
+  let partIndex = 0;
 
   return (
     <div
-      className="overflow-x-auto rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-2"
+      className="pattern-scroll table-wrap rounded-md border bg-background p-2"
       data-testid={`cutting-bar-${pattern.id}`}
+      role={zoom > 1 ? "region" : undefined} aria-label={zoom > 1 ? label : undefined}
+      tabIndex={zoom > 1 ? 0 : undefined}
     >
       <svg
+        className="pattern-svg"
         viewBox={`0 0 ${L} ${H}`}
         preserveAspectRatio="none"
+        role="img" aria-label={label}
         style={{ width: `${zoom * 100}%`, minWidth: "100%", height: H, display: "block" }}
       >
         {pattern.segments.map((s, i) => {
-          const minW = s.kind === "kerf" ? Math.max(s.length, L / 1500) : s.length;
+          const fill = s.kind === "part" && partIndex++ % 2 ? "var(--cut-part-alt)" : FILL[s.kind];
           return (
             <rect
               key={i}
               x={s.start}
-              y={s.kind === "kerf" ? 0 : 4}
-              width={minW}
-              height={s.kind === "kerf" ? H : H - 8}
-              fill={FILL[s.kind]}
-              fillOpacity={s.kind === "part" ? (i % 4 === 0 ? 0.9 : 0.75) : s.kind === "scrap" ? 0.35 : 1}
-              stroke={s.kind === "part" ? "#FFFFFF" : "none"}
-              strokeWidth={1}
-              vectorEffect="non-scaling-stroke"
+              y={0}
+              width={s.length}
+              height={H}
+              fill={fill}
             >
               <title>
                 {`${KIND_LABEL[lang][s.kind]}${s.part ? ` ${s.part}` : ""} · ${mm(s.length)} @ ${mm(s.start)}`}
@@ -92,8 +94,9 @@ export const CuttingBar = ({ pattern, zoom = 1 }: CuttingBarProps) => {
         })}
       </svg>
       <div
-        className="relative mt-1 h-4 text-[10px] text-[#475569]"
+        className="relative mt-1.5 h-4 text-[11px] text-muted-foreground"
         style={{ width: `${zoom * 100}%`, minWidth: "100%" }}
+        aria-hidden="true"
       >
         {pattern.segments
           .filter((s) => s.kind === "part" && s.length / L > 0.06)
@@ -103,10 +106,39 @@ export const CuttingBar = ({ pattern, zoom = 1 }: CuttingBarProps) => {
               className="tnum absolute truncate text-center"
               style={{ left: `${(s.start / L) * 100}%`, width: `${(s.length / L) * 100}%` }}
             >
-              {s.part} · {(s.length / 100).toLocaleString(lang === "tr" ? "tr-TR" : "en-US")}
+              {s.part}{s.length / L > .13 && ` · ${(s.length / 100).toLocaleString(lang)}`}
             </span>
           ))}
       </div>
     </div>
   );
-};
+});
+
+export function SegmentDetails({ segments }: { segments: CuttingPatternData["segments"] }) {
+  const { lang, mm, num } = useI18n();
+  const [shown, setShown] = useState(40);
+  const tr = lang === "tr";
+  return (
+    <div className="mt-3">
+      <div className="table-wrap">
+        <table className="data-table">
+          <thead><tr>
+            <th scope="col">{tr ? "Kesim bölümü" : "Segment"}</th>
+            <th scope="col" className="text-right">{tr ? "Başlangıç" : "Start"}</th>
+            <th scope="col" className="text-right">{tr ? "Uzunluk" : "Length"}</th>
+          </tr></thead>
+          <tbody>{segments.slice(0, shown).map((segment, i) => (
+            <tr key={i}>
+              <td>{KIND_LABEL[lang][segment.kind]}{segment.part && ` · ${segment.part}`}</td>
+              <td className="text-right">{mm(segment.start)}</td>
+              <td className="text-right">{mm(segment.length)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      {shown < segments.length && <button type="button" className="button mt-3" onClick={() => setShown(shown + 40)}>
+        {tr ? `Sonraki bölümleri göster (${num(shown)}/${num(segments.length)})` : `Show more segments (${num(shown)}/${num(segments.length)})`}
+      </button>}
+    </div>
+  );
+}

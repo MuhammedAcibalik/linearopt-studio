@@ -17,7 +17,7 @@ const DOC: Record<Lang, readonly (readonly [string, string])[]> = {
     ],
     [
       "Hedefler",
-      "Lexicographic sıralama: her seviye kesin olarak çözülür ve optimum değeri sabitlenir; ağırlıklı toplam kullanılmaz.",
+      "Sözlüksel sıralama önceliği en üst hedefe verir. Bir seviyenin optimumu kanıtlandığında değeri sabitlenebilir. Kanıt eksikse sonraki seviyeler koşullu olabilir.",
     ],
   ],
   en: [
@@ -35,7 +35,7 @@ const DOC: Record<Lang, readonly (readonly [string, string])[]> = {
     ],
     [
       "Objectives",
-      "Lexicographic: each level is solved exactly and its optimum fixed; no weighted sums.",
+      "Lexicographic order gives the top objective first priority. A proven optimum can be fixed before moving to the next level. Later levels can remain conditional if proof is incomplete.",
     ],
   ],
 };
@@ -44,13 +44,20 @@ export default function Help() {
   const { t, lang } = useI18n();
   return (
     <div>
-      <PageHeader title={t("nav_help")} />
-      <div className="grid gap-4 lg:grid-cols-2">
-        {DOC[lang].map(([h, b]) => (
-          <Panel key={h} title={h}>
-            <p className="text-sm leading-relaxed text-[#334155]">{b}</p>
-          </Panel>
-        ))}
+      <PageHeader title={t("nav_help")} subtitle={lang === "tr" ? "Kesim kuralları, çözücüler ve sonuç kanıtları." : "Cutting rules, solvers and result certification."} />
+      <div className="grid items-start gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <Panel title={lang === "tr" ? "Konular" : "Topics"}>
+          <nav className="grid gap-1 text-sm" aria-label={t("nav_help")}>
+            {DOC[lang].map(([h], index) => <a key={h} className="text-link min-h-9 py-2" href={`#topic-${index + 1}`}>{h}</a>)}
+          </nav>
+        </Panel>
+        <div className="space-y-4">
+          {DOC[lang].map(([h, b], index) => (
+            <Panel key={h} id={`topic-${index + 1}`} title={h}>
+              <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">{b}</p>
+            </Panel>
+          ))}
+        </div>
       </div>
     </div>
   );
