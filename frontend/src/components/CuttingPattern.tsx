@@ -56,9 +56,11 @@ export interface CuttingBarProps {
 
 export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1 }: CuttingBarProps) {
   const { lang, mm } = useI18n();
-  const L = pattern.stock_length;
-  const H = 36;
-  const label = lang === "tr" ? `Desen ${pattern.id}, stok uzunluğu ${mm(L)}` : `Pattern ${pattern.id}, stock length ${mm(L)}`;
+  const stockLength = pattern.stock_length;
+  const barHeight = 36;
+  // Large integer viewBox coordinates can saturate the browser's layout units.
+  const percent = (units: number) => units / stockLength * 100;
+  const label = lang === "tr" ? `Desen ${pattern.id}, stok uzunluğu ${mm(stockLength)}` : `Pattern ${pattern.id}, stock length ${mm(stockLength)}`;
   let partIndex = 0;
 
   return (
@@ -71,20 +73,22 @@ export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1 }: Cuttin
       <div className="pattern-track" style={{ width: `${zoom * 100}%` }}>
       <svg
         className="pattern-svg"
-        viewBox={`0 0 ${L} ${H}`}
+        viewBox={`0 0 100 ${barHeight}`}
         preserveAspectRatio="none"
         role="img" aria-label={label}
-        width="100%" height={H}
+        width="100%" height={barHeight}
       >
         {pattern.segments.map((s, i) => {
           const fill = s.kind === "part" && partIndex++ % 2 ? "var(--cut-part-alt)" : FILL[s.kind];
           return (
             <rect
               key={i}
-              x={s.start}
+              x={percent(s.start)}
               y={0}
-              width={s.length}
-              height={H}
+              width={percent(s.length)}
+              height={barHeight}
+              data-start-units={s.start}
+              data-length-units={s.length}
               fill={fill}
             >
               <title>
@@ -99,14 +103,14 @@ export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1 }: Cuttin
         aria-hidden="true"
       >
         {pattern.segments
-          .filter((s) => s.kind === "part" && s.length / L > 0.06)
+          .filter((s) => s.kind === "part" && percent(s.length) > 6)
           .map((s, i) => (
             <span
               key={i}
               className="tnum absolute truncate text-center"
-              style={{ left: `${(s.start / L) * 100}%`, width: `${(s.length / L) * 100}%` }}
+              style={{ left: `${percent(s.start)}%`, width: `${percent(s.length)}%` }}
             >
-              {s.part}{s.length / L > .13 && ` · ${(s.length / 100).toLocaleString(lang)}`}
+              {s.part}{percent(s.length) > 13 && ` · ${(s.length / 100).toLocaleString(lang)}`}
             </span>
           ))}
       </div>

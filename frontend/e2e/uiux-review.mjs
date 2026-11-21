@@ -270,7 +270,7 @@ try {
     const pattern = page.getByTestId("pattern-P01");
     await expect(pattern.getByRole("img")).toHaveAccessibleName(/Pattern P01, stock length/);
     const rects = await pattern.locator("svg rect").evaluateAll((nodes) =>
-      nodes.map((node) => ({ start: Number(node.getAttribute("x")), width: Number(node.getAttribute("width")) })));
+      nodes.map((node) => ({ start: Number(node.getAttribute("data-start-units")), width: Number(node.getAttribute("data-length-units")) })));
     assert.deepEqual(rects[2], { start: 241000, width: 400 });
     assert.equal(rects.reduce((sum, rect) => sum + rect.width, 0), 600000);
     await pattern.getByRole("button", { name: /Segment measurements/ }).click();
@@ -295,10 +295,18 @@ try {
     for (const [id, remainder] of [["EDGE1", "Reusable remnant"], ["EDGE2", "Scrap"]]) {
       const edge = page.getByTestId(`pattern-${id}`);
       await expect(edge).toBeVisible();
-      const geometry = await edge.locator("svg rect").evaluateAll((nodes) => nodes.map((node) =>
-        [Number(node.getAttribute("x")), Number(node.getAttribute("width"))]));
-      assert.deepEqual(geometry, [[0, 30], [30, 1], [31, 99999800], [99999831, 1],
-        [99999832, 20], [99999852, 1], [99999853, 97], [99999950, 1], [99999951, 49]]);
+      const geometry = await edge.locator("svg rect").evaluateAll((nodes) => nodes.map((node) => ({
+        original: [Number(node.getAttribute("data-start-units")), Number(node.getAttribute("data-length-units"))],
+        scaled: [Number(node.getAttribute("x")), Number(node.getAttribute("width"))],
+      })));
+      const expected = [[0, 30], [30, 1], [31, 99999800], [99999831, 1],
+        [99999832, 20], [99999852, 1], [99999853, 97], [99999950, 1], [99999951, 49]];
+      assert.deepEqual(geometry.map((segment) => segment.original), expected);
+      assert(geometry.every((segment, index) => segment.scaled.every((value, axis) =>
+        Math.abs(value - expected[index][axis] / 1000000) < 1e-12)));
+      const paintedRatio = await edge.locator("svg").evaluate((svg) =>
+        svg.querySelectorAll("rect")[2].getBoundingClientRect().width / svg.getBoundingClientRect().width);
+      assert(Math.abs(paintedRatio - 99999800 / 100000000) < .005, `Rendered long segment ratio was ${paintedRatio}`);
       await edge.getByRole("button", { name: /Segment measurements/ }).click();
       await expect(edge.getByRole("row").filter({ hasText: "Kerf" }).first()).toContainText("0.01 mm");
       await expect(edge.getByRole("row").filter({ hasText: remainder })).toContainText("0.97 mm");
