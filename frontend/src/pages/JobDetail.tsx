@@ -495,8 +495,8 @@ export default function JobDetail() {
           )}
         </div>
       )}
-      <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
-        <div className="space-y-5">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-5">
           {orgId && job.pattern_count > 0 && (
             <>
               <p className="no-print mb-2 text-xs text-muted-foreground">{tr
@@ -507,7 +507,7 @@ export default function JobDetail() {
             </>
           )}
         </div>
-        <div className="no-print space-y-5">
+        <div className="no-print min-w-0 space-y-5">
           {r?.objective_vector && <Proof r={r} financial={financial} />}
           {r?.verification && <Verification v={r.verification} />}
           {r?.attempts && r.attempts.length > 0 && <Attempts r={r} />}

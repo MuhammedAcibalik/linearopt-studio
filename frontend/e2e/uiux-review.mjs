@@ -236,7 +236,11 @@ try {
     await expect(pattern.getByRole("columnheader", { name: "Start" })).toBeVisible();
     await expect(pattern.getByRole("row").filter({ hasText: "Kerf" }).first()).toContainText("4 mm");
     await page.getByTestId("zoom-in").click();
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+    const bar = pattern.getByTestId("cutting-bar-P01");
+    await bar.scrollIntoViewIfNeeded();
+    await expect.poll(() => bar.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
+    const zoomOverflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.equal(zoomOverflow, 0, "Zoom must scroll inside the cutting diagram at 320 CSS pixels");
     await page.emulateMedia({ media: "print" });
     await expect(page.getByTestId("patterns-panel")).toBeVisible();
     await expect(page.getByTestId("export-csv-btn")).toBeHidden();
