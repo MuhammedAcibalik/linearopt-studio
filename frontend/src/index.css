@@ -268,6 +268,17 @@ table th {
 .result-kpis .kpi-value { font-size: clamp(1.05rem, 1.55vw, 1.45rem); }
 .pattern-card { padding: clamp(.55rem, 1.45vw, 1rem); border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 9rem; }
 .pattern-scroll { width: 100%; }
+.segment-field { display: none; }
+.segment-number { white-space: nowrap; }
+@media screen and (max-width: 599px) {
+  .segment-table, .segment-table tbody { display: block; }
+  .segment-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .segment-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem .7rem; padding: .55rem; border-bottom: 1px solid var(--color-border); }
+  .segment-table tbody td { padding: 0; border: 0; text-align: start; }
+  .segment-table tbody td:first-child { grid-column: 1 / -1; font-weight: 650; }
+  .segment-field { display: block; font-size: .72rem; color: var(--color-muted-foreground); }
+  .segment-number { font-size: .8rem; }
+}
 @media (max-width: 480px) { .proof-table :is(th, td) { padding-inline: .35rem; } }
 .builder-totals > div { display: flex; justify-content: space-between; gap: .5rem; border-bottom: 1px solid var(--color-border); padding: .65rem 0; font-size: .83rem; }
 .builder-totals dt { color: var(--color-muted-foreground); }

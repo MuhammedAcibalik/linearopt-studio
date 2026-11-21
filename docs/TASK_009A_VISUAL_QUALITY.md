@@ -7,7 +7,7 @@ Başlangıç revizyonu `2337755d3bc24d1b0d57f6a85b6549f464fc0815`. Önceki ve g�
 | Ortak gezinme | 28 başlangıç axe-core taramasında görünen TR ve EN etiketleri erişilebilir adla eşleşmiyordu. Erişilebilir adlar görünen metni ve dilin tam adını içerir. Çalışma alanı seçicisi açıldığında gizlenen arka plan etkileşime kapanır. Uzun adlar ve kırıntılar taşmadan satıra döner. |
 | Proje ve ekip | Dar ekranda proje açıklaması tek satırda kesiliyor, davet tarihi karakter ortasında bölünüyordu. Açıklama için çok satırlı alan kullanıldı. Davet adresinin satır kırılması metaveriden ayrıldı. |
 | Optimizasyon | Hedef sınır konumuna taşındığında devre dışı kalan ok klavye odağını kaybediyordu. Odak etkin oka taşınır ve yeni sıra duyurulur. Geçersiz toplu girişte odak metin alanına döner ve hata açıklamayla ilişkilendirilir. Ağ gönderimi ayrı bir durum olarak duyurulur. |
-| Kesim sonucu | Yazdırma stili yakınlaştırılan SVG’yi sıfırlarken etiket şeridi yakın kalıyordu. Çizim ve etiketler tek genişliği paylaşır. Segment başlangıçları ve uzunlukları doğrudan API koordinatlarından okunur. |
+| Kesim sonucu | Yazdırma stili yakınlaştırılan SVG’yi sıfırlarken etiket şeridi yakın kalıyordu. Çizim ve etiketler tek genişliği paylaşır. Dar ekranda uzun koordinatlar rakam ortasından bölünüyordu. Mobil ölçü satırları başlangıcı ve uzunluğu etiketli olarak gösterir. |
 
 ## Otomasyon
 

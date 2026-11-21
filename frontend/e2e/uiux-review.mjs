@@ -288,9 +288,16 @@ try {
       await edge.getByRole("button", { name: /Segment measurements/ }).click();
       await expect(edge.getByRole("row").filter({ hasText: "Kerf" }).first()).toContainText("0.01 mm");
       await expect(edge.getByRole("row").filter({ hasText: remainder })).toContainText("0.97 mm");
+      const coordinate = edge.getByText("999,998.31 mm", { exact: true });
+      await expect(coordinate).toBeVisible();
+      assert(await coordinate.evaluate((element) => {
+        const text = document.createRange();
+        text.selectNodeContents(element);
+        return text.getClientRects().length === 1 && element.getBoundingClientRect().right <= innerWidth;
+      }), "The exact start coordinate must fit on one line");
     }
     if (phase === "after") {
-      await page.getByTestId("pattern-EDGE2").scrollIntoViewIfNeeded();
+      await page.getByTestId("pattern-EDGE2").getByRole("button", { name: /Segment measurements/ }).scrollIntoViewIfNeeded();
       await page.screenshot({ path: path.join(evidence, "stress-result-320.png") });
     }
     cases.push("hundredth_mm_kerf_long_codes_trims_and_both_result_states");

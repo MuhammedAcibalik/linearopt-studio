@@ -119,20 +119,28 @@ export function SegmentDetails({ segments }: { segments: CuttingPatternData["seg
   const { lang, mm, num } = useI18n();
   const [shown, setShown] = useState(40);
   const tr = lang === "tr";
+  const startLabel = tr ? "Başlangıç" : "Start";
+  const lengthLabel = tr ? "Uzunluk" : "Length";
   return (
     <div className="mt-3">
       <div className="table-wrap">
-        <table className="data-table">
+        <table className="data-table segment-table" role="table">
           <thead><tr>
             <th scope="col">{tr ? "Kesim bölümü" : "Segment"}</th>
-            <th scope="col" className="text-right">{tr ? "Başlangıç" : "Start"}</th>
-            <th scope="col" className="text-right">{tr ? "Uzunluk" : "Length"}</th>
+            <th scope="col" className="text-right">{startLabel}</th>
+            <th scope="col" className="text-right">{lengthLabel}</th>
           </tr></thead>
-          <tbody>{segments.slice(0, shown).map((segment, i) => (
-            <tr key={i}>
-              <td>{KIND_LABEL[lang][segment.kind]}{segment.part && ` · ${segment.part}`}</td>
-              <td className="text-right">{mm(segment.start)}</td>
-              <td className="text-right">{mm(segment.length)}</td>
+          <tbody role="rowgroup">{segments.slice(0, shown).map((segment, i) => (
+            <tr key={i} role="row">
+              <td role="cell">{KIND_LABEL[lang][segment.kind]}{segment.part && ` · ${segment.part}`}</td>
+              <td role="cell" className="text-right">
+                <span className="segment-field" aria-hidden="true">{startLabel}</span>
+                <span className="segment-number">{mm(segment.start)}</span>
+              </td>
+              <td role="cell" className="text-right">
+                <span className="segment-field" aria-hidden="true">{lengthLabel}</span>
+                <span className="segment-number">{mm(segment.length)}</span>
+              </td>
             </tr>
           ))}</tbody>
         </table>
