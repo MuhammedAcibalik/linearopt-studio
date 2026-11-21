@@ -23,6 +23,10 @@ FROM runtime AS worker
 ENV LINEAROPT_MANAGED_ROLE=worker LINEAROPT_EXECUTION_MODE=cgroup
 CMD ["python", "-m", "worker"]
 
+FROM worker AS managed-attempt
+ENTRYPOINT ["python", "-m", "managed_attempt"]
+CMD []
+
 FROM runtime AS api
 ENV LINEAROPT_MANAGED_ROLE=api WORKER_ENABLED=false REQUIRE_ADMIN_MFA=true
 EXPOSE 8080

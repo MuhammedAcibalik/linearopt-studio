@@ -12,4 +12,6 @@ TASK 006D, bağımsız olarak sabitlenmiş stok sayısı altında `stock-prefix/
 
 TASK 007, Vercel statik SPA ile Cloud Run API ve Atlas ayrımını seçti. OCI rol imajları ve yerel Docker/CI smoke eklendi. Cloud Run Jobs iş başına izolasyon adayıdır ve mevcut hard Worker kabul koşulları açık. Desteklenen sentetik iş ayrıntısında yaklaşık 6,59 MB tamponlu yanıt ölçüldü. [Mimari, hazırlık ve kanıt indeksi](TASK_007_MANAGED_CLOUD.md) · [Maliyet modeli](TASK_007_COST_MODEL.md)
 
+TASK 007A, tek denemelik Worker ve dayanıklı sağlayıcı uzlaştırması ile sayfalı HTTP desen teslimini ekledi. Mevcut devredilmiş cgroup Worker şartı korunuyor. [Yaşam döngüsü, HTTP sözleşmesi ve staging probu](TASK_007A_MANAGED_EXECUTION.md)
+
 Üretim açılışı blokeli. Yerel Docker çalıştırıcısında yetki devredilmiş cgroup v2 iş izolasyonu bulunmuyor. Korunan staging koşusu ve harici uyarı teslimatı ayrı doğrulama gerektiriyor. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)

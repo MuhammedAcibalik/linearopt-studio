@@ -107,6 +107,8 @@ def recover_restored(uri,name):
         if not marker or marker.get("state") not in ("restored","recovering"):
             raise RecoveryError("authenticated_restore_required")
         if validate(db):raise RecoveryError("restore_relational_integrity_failed")
+        if db.jobs.find_one({"managed_attempt": {"$exists": True}}, {"_id": 1}):
+            raise RecoveryError("unresolved_managed_execution_requires_provider_evidence")
         db["_linearopt_recovery"].update_one({"_id":"restore"},{"$set":{"state":"recovering"}})
         for collection, models in INDEXES.items():db[collection].create_indexes(models)
         organizations=OrganizationStore(db,maintenance=True)

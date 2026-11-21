@@ -188,7 +188,8 @@ class JobStore:
         return result
 
     def release(self, org_id, jid):
-        if not self.jobs.find_one({"org_id": org_id, "id": jid, "state": {"$in": TERMINAL}}, {"_id": 1}):
+        if not self.jobs.find_one({"org_id": org_id, "id": jid, "state": {"$in": TERMINAL},
+                                   "managed_attempt": {"$exists": False}}, {"_id": 1}):
             return False
         result = self.db.organizations.update_one({"id": org_id, f"job_admissions.{jid}": {"$exists": True}},
             {"$unset": {f"job_admissions.{jid}": ""}, "$inc": {"admission_revision": 1}})
@@ -251,7 +252,7 @@ class JobStore:
              "time_limit_s": 1, "canonical.objectives": 1, "canonical.constraints": 1}).sort("queued_at_server", 1).limit(limit))
         return sorted(docs, key=lambda j: (active.get(j["org_id"], 0), -j.get("priority", 0), j["queued_at"]))
 
-    def claim(self, candidate, worker_id, execution_id=None):
+    def claim(self, candidate, worker_id, execution_id=None, managed_job=None):
         execution_id = execution_id or str(uuid4())
         org_id, jid = candidate["org_id"], candidate["id"]
         org = self.initialize_org(org_id)
@@ -260,8 +261,10 @@ class JobStore:
         query = {"org_id": org_id, "id": jid, "state": "QUEUED", "cancel_requested": {"$ne": True},
                  "worker_protocol": PROTOCOL, "execution_generation": candidate.get("execution_generation", 0),
                  "attempt": {"$lt": self.max_attempts}, "queued_at_server": {"$type": "date"}}
+        managed = {"managed_attempt": {"provider_job": managed_job, "phase": "prepared"}} if managed_job else {}
         try:
             return self.jobs.find_one_and_update(query, [{"$set": {
+                **{key: literal(value) for key, value in managed.items()},
                 "state": "RUNNING", "stage": "RUNNING", "worker_id": literal(worker_id),
                 "execution_id": literal(execution_id), "execution_generation": {"$add": ["$execution_generation", 1]},
                 "attempt": {"$add": [{"$ifNull": ["$attempt", 0]}, 1]}, "started_at": ISO_NOW,
@@ -341,6 +344,13 @@ class JobStore:
 
     def fail(self, claim, code, retryable=False, metrics=None):
         retry = retryable and claim.get("attempt", 0) < self.max_attempts
+        if claim.get("managed_attempt") and retry:
+            # Keep the generation reserved until the provider confirms termination.
+            query = self.ownership(claim)
+            return bool(self.jobs.update_one(query, [{"$set": {
+                "lease_until": "$$NOW", "failure_code": literal(code),
+                "execution_metrics": literal(metrics or {}),
+            }}]).matched_count)
         values = {"state": "QUEUED" if retry else "FAILED", "updated_at": ISO_NOW,
                   "failure_kind": "infrastructure", "failure_code": literal(code),
                   "execution_metrics": literal(metrics or {})}
@@ -379,7 +389,8 @@ class JobStore:
 
     def recover(self):
         recovered = exhausted = cancelled = 0
-        query = {"state": {"$in": ACTIVE}, "worker_protocol": PROTOCOL, "lease_until": {"$type": "date"},
+        query = {"state": {"$in": ACTIVE}, "worker_protocol": PROTOCOL, "managed_attempt": {"$exists": False},
+                 "lease_until": {"$type": "date"},
                  "$expr": {"$lte": ["$lease_until", "$$NOW"]}}
         for claim in self.jobs.find(query, {"_id": 0}):
             q = {**query, "org_id": claim["org_id"], "id": claim["id"],

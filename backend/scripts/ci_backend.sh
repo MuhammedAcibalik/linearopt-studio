@@ -56,6 +56,7 @@ fi
       tests/test_proof_adversarial.py tests/test_performance_algorithms.py \
       tests/test_operational_integrity.py tests/test_operational_security.py tests/test_disaster_recovery.py \
       tests/test_organization_entitlements.py tests/test_staging_gates.py tests/test_soak_reliability.py \
+      tests/test_managed_jobs.py tests/test_large_job_http.py \
       -q --tb=short -o cache_dir=/tmp/linearopt-pytest-cache \
       --junitxml="$RUNNER_TEMP/backend-results.xml"
     if [ "${RUN_PERF_BENCHMARK:-0}" = 1 ]; then

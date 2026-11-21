@@ -12,11 +12,14 @@ import { displayBounds } from "@/lib/proof";
 import { useWorkspace } from "@/lib/workspace";
 import {
   isTerminalJobState,
-  type CuttingPlan,
   type Job,
   type JobResult,
   type VerificationReport,
 } from "@/types/api";
+import type { components } from "@/types/openapi";
+
+type JobStatus = components["schemas"]["JobStatusOut"];
+type PatternPage = components["schemas"]["JobPatternPageOut"];
 
 const btn2 =
   "inline-flex items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-white px-3 py-1.5 text-sm font-medium text-[#0F172A] hover:bg-[#F1F5F9]";
@@ -173,13 +176,34 @@ const Attempts = ({ r }: { r: JobResult }) => {
   );
 };
 
-const Patterns = ({ plan }: { plan: CuttingPlan }) => {
+const Patterns = ({ id, orgId, financial }: { id: string; orgId: string; financial: boolean }) => {
   const { t, mm, num, pct } = useI18n();
   const [zoom, setZoom] = useState(1);
+  const [history, setHistory] = useState<(string | undefined)[]>([undefined]);
+  const cursor = history.at(-1);
+  const query = useQuery({
+    queryKey: ["job-patterns", orgId, id, financial, cursor],
+    queryFn: async ({ signal }) => (await api.get<PatternPage>(`/jobs/${id}/patterns`, {
+      params: { cursor }, headers: { "X-Org-Id": orgId }, signal,
+    })).data,
+  });
+  const page = query.data;
+  if (query.isError) return (
+    <div>
+      <p role="alert" className="text-sm text-[#991B1B]">{errMsg(query.error)}</p>
+      {cursor && (
+        <button type="button" className={btn2} onClick={() => setHistory([undefined])}>
+          {t("first_patterns")}
+        </button>
+      )}
+    </div>
+  );
+  if (!page) return <p role="status" className="text-sm">{t("loading_patterns")}</p>;
+  const next = page.next_cursor;
 
   return (
     <Panel
-      title={`${t("patterns")} (${plan.patterns.length})`}
+      title={`${t("patterns")} (${num(page.offset + 1)}–${num(page.offset + page.items.length)} / ${num(page.total)})`}
       testId="patterns-panel"
       actions={
         <div className="no-print flex items-center gap-1">
@@ -207,7 +231,7 @@ const Patterns = ({ plan }: { plan: CuttingPlan }) => {
         <Legend />
       </div>
       <div className="space-y-5">
-        {plan.patterns.map((p) => (
+        {page.items.map((p) => (
           <div key={p.id} className="print-break" data-testid={`pattern-${p.id}`}>
             <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2 text-sm">
               <div>
@@ -241,6 +265,14 @@ const Patterns = ({ plan }: { plan: CuttingPlan }) => {
           </div>
         ))}
       </div>
+      {(history.length > 1 || next) && (
+        <div className="no-print mt-4 flex gap-2">
+          <button type="button" className={btn2} disabled={history.length === 1}
+            onClick={() => setHistory((old) => old.slice(0, -1))}>{t("previous_patterns")}</button>
+          <button type="button" className={btn2} disabled={!next}
+            onClick={() => { if (next) setHistory((old) => [...old, next]); }}>{t("next_patterns")}</button>
+        </div>
+      )}
     </Panel>
   );
 };
@@ -270,10 +302,14 @@ export default function JobDetail() {
   const { t, num, mm, pct, money } = useI18n();
   const queryClient = useQueryClient();
   const orgId = org?.org.id;
+  const financial = can("cost:read");
+  const statusKey = ["job-status", orgId, id, financial];
 
   const jobQuery = useQuery({
-    queryKey: ["job", orgId, id],
-    queryFn: async () => (await api.get<Job>(`/jobs/${id}`)).data,
+    queryKey: statusKey,
+    queryFn: async ({ signal }) => (await api.get<JobStatus>(`/jobs/${id}/status`, {
+      headers: orgId ? { "X-Org-Id": orgId } : undefined, signal,
+    })).data,
     enabled: Boolean(orgId && id),
     refetchInterval: (query) =>
       query.state.data && !isTerminalJobState(query.state.data.state) ? 1000 : false,
@@ -298,10 +334,13 @@ export default function JobDetail() {
 
   const cancel = async () => {
     try {
-      const updated = (await api.post<Job>(`/jobs/${id}/cancel`)).data;
-      queryClient.setQueryData(["job", orgId, id], updated);
+      await api.post<Job>(`/jobs/${id}/cancel`, undefined, {
+        headers: orgId ? { "X-Org-Id": orgId } : undefined,
+      });
     } catch (e) {
       toast.error(errMsg(e));
+    } finally {
+      await queryClient.invalidateQueries({ queryKey: statusKey });
     }
   };
 
@@ -335,7 +374,7 @@ export default function JobDetail() {
                 {t("cancel")}
               </button>
             )}
-            {r?.plan && r.plan.patterns.length > 0 && (
+            {job.pattern_count > 0 && (
               <>
                 <button
                   className={btn2}
@@ -351,7 +390,7 @@ export default function JobDetail() {
                 </button>
                 <button className={btn2} onClick={() => window.print()} data-testid="print-btn">
                   <Printer size={14} />
-                  {t("print")}
+                  {t("print_pattern_page")}
                 </button>
               </>
             )}
@@ -398,7 +437,9 @@ export default function JobDetail() {
       )}
       <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
         <div className="space-y-5">
-          {r?.plan && r.plan.patterns.length > 0 && <Patterns plan={r.plan} />}
+          {orgId && job.pattern_count > 0 && (
+            <Patterns key={`${orgId}:${id}:${financial}`} id={id} orgId={orgId} financial={financial} />
+          )}
         </div>
         <div className="no-print space-y-5">
           {r?.objective_vector && <Proof r={r} />}

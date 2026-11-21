@@ -1,0 +1,366 @@
+{
+  "schema": "linearopt-task007a-local/1",
+  "scope": "Windows 11, Docker Desktop Linux amd64, supervised local attempts, fake provider, actual ASGI HTTP and MongoDB",
+  "source_base": "0e5c5a22e8695cd0031efdd68d7f54bfaf769235",
+  "focused_cases_passed": 14,
+  "synthetic_metrics": {
+    "result_original_bson_bytes_moderate": 6663910,
+    "result_original_serialization_s_moderate": 0.1369,
+    "result_original_bytes_moderate": 6504351,
+    "result_mongo_write_s_moderate": 0.0182,
+    "result_mongo_read_s_moderate": 0.0425,
+    "managed_first_pattern_page_s_moderate": 0.0189,
+    "managed_local_worker_elapsed_s": 1.3672,
+    "managed_local_worker_peak_rss": 130027520,
+    "managed_local_claim_to_start_ms": 317.0,
+    "result_original_bson_bytes_legacy-escaped": 11845666,
+    "result_original_serialization_s_legacy-escaped": 0.2234,
+    "result_original_bytes_legacy-escaped": 41047251,
+    "result_mongo_write_s_legacy-escaped": 0.0365,
+    "result_mongo_read_s_legacy-escaped": 0.0987,
+    "managed_first_pattern_page_s_legacy-escaped": 0.011,
+    "managed_local_cancel_ms": 25
+  },
+  "benchmark_resources": {
+    "cpu_affinity": "0-3",
+    "memory_bytes": 9663676416,
+    "network": "none"
+  },
+  "benchmarks": [
+    {
+      "problem_hash": "e12e5eeb02bcd79f23052d8b8ef04eb153c85d0c2c6b821a274cd570f4dde381",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 3,
+        "lower": 3,
+        "normalization": "minimization_key",
+        "gap": 0.0
+      },
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 3,
+          "proven": true
+        }
+      ],
+      "proof_levels": 1,
+      "proof_formats": [
+        "relaxation/v2",
+        "farley/v2",
+        "bellman/v1"
+      ],
+      "verified": true,
+      "status": "GLOBAL_OPTIMAL",
+      "case": "small",
+      "budget_s": 5,
+      "wall_s": 1.506,
+      "container_cpu_s": 3.585078,
+      "sampled_workspace_peak_bytes": 9566,
+      "cleanup": {
+        "cleanup_s": 0.00023415399937221082,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 11,
+          "solver": "exact",
+          "canonical_hash": "e12e5eeb02bcd79f23052d8b8ef04eb153c85d0c2c6b821a274cd570f4dde381",
+          "part_types": 2,
+          "stock_types": 1,
+          "total_demand": 6,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "solver_returned",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 523787,
+          "cpu_s": 0.5718,
+          "peak_virtual_bytes": 81539072,
+          "peak_rss_bytes": 65224704,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 0.75429,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 0.000487,
+          "search": {
+            "nodes": 0,
+            "max_search_depth": 0,
+            "search_depth_limit": 21845,
+            "patterns_generated": 0,
+            "pattern_generation_s": 0.0,
+            "memo_entries": 0,
+            "memo_limit": 99864,
+            "bound_cache_hits": 0,
+            "bound_cache_misses": 0
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 1.5063832799996817,
+        "hub_peak_rss_bytes": 62980096,
+        "solver_children_peak_rss_bytes": 334028800,
+        "execution_peak_rss_bytes": 396746752
+      }
+    },
+    {
+      "problem_hash": "49bce7b312ae19a2b59cf2145a8d0f4a6623bac59839acd613b604402f729ead",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 90,
+        "lower": 90,
+        "normalization": "minimization_key",
+        "gap": 0.0
+      },
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 90,
+          "proven": true
+        }
+      ],
+      "proof_levels": 1,
+      "proof_formats": [
+        "relaxation/v2",
+        "farley/v2",
+        "farley/v2"
+      ],
+      "verified": true,
+      "status": "GLOBAL_OPTIMAL",
+      "case": "medium",
+      "budget_s": 5,
+      "wall_s": 6.4084,
+      "container_cpu_s": 13.406132,
+      "sampled_workspace_peak_bytes": 38195,
+      "cleanup": {
+        "cleanup_s": 0.00023211999996419763,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 18,
+          "solver": "exact",
+          "canonical_hash": "49bce7b312ae19a2b59cf2145a8d0f4a6623bac59839acd613b604402f729ead",
+          "part_types": 24,
+          "stock_types": 1,
+          "total_demand": 360,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_time_limit",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 523918,
+          "cpu_s": 5.466067,
+          "peak_virtual_bytes": 95391744,
+          "peak_rss_bytes": 78565376,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 5.562683,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 4.974588,
+          "search": {
+            "nodes": 912041,
+            "max_search_depth": 85,
+            "search_depth_limit": 18724,
+            "patterns_generated": 912040,
+            "pattern_generation_s": 0.9763,
+            "memo_entries": 27470,
+            "memo_limit": 27594,
+            "bound_cache_hits": 791432,
+            "bound_cache_misses": 120609
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 6.409057193000081,
+        "hub_peak_rss_bytes": 64114688,
+        "solver_children_peak_rss_bytes": 351408128,
+        "execution_peak_rss_bytes": 414736384
+      }
+    },
+    {
+      "problem_hash": "0217b0f6d5f001aa91e5190b78a4679642ac8c2ca0a68fcf8cf6d7e9483236c4",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 49760,
+        "lower": 49760,
+        "normalization": "minimization_key",
+        "gap": 0.0
+      },
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 49760,
+          "proven": true
+        },
+        {
+          "key": "material_cost",
+          "value": 542624000,
+          "proven": true
+        }
+      ],
+      "proof_levels": 2,
+      "proof_formats": [
+        "relaxation/v2",
+        "farley/v3",
+        "stock-prefix/v1"
+      ],
+      "verified": true,
+      "status": "GLOBAL_OPTIMAL",
+      "case": "mill-finite-600x100k",
+      "budget_s": 5,
+      "wall_s": 0.961,
+      "container_cpu_s": 0.937971,
+      "sampled_workspace_peak_bytes": 705892,
+      "cleanup": {
+        "cleanup_s": 0.00016822599991428433,
+        "orphans_remaining": 0,
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 0.9616253069998493,
+        "hub_peak_rss_bytes": 73801728,
+        "solver_children_peak_rss_bytes": 0,
+        "execution_peak_rss_bytes": 73801728
+      }
+    },
+    {
+      "problem_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 35147,
+        "lower": 34941,
+        "normalization": "minimization_key",
+        "gap": 0.005861
+      },
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 35147,
+          "proven": false
+        },
+        {
+          "key": "scrap_length",
+          "value": 20663400,
+          "proven": false
+        }
+      ],
+      "proof_levels": 0,
+      "proof_formats": [
+        "relaxation/v2",
+        "farley/v2",
+        "farley/v2",
+        "farley/v2",
+        "farley/v2"
+      ],
+      "verified": true,
+      "status": "FEASIBLE_NOT_PROVEN",
+      "case": "600x100k",
+      "budget_s": 120,
+      "wall_s": 58.9345,
+      "container_cpu_s": 64.451053,
+      "sampled_workspace_peak_bytes": 1886995,
+      "cleanup": {
+        "cleanup_s": 0.00024478400064253947,
+        "orphans_remaining": 0,
+        "exact_solver_diagnostics": {
+          "pid": 11,
+          "solver": "exact",
+          "canonical_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+          "part_types": 600,
+          "stock_types": 1,
+          "total_demand": 100000,
+          "version": "lo-exact/0.3.0",
+          "requested_rlimit_as_bytes": 805306368,
+          "reason": "search_state_budget",
+          "exit_code": 0,
+          "signal": null,
+          "verified_incumbent_retained": true,
+          "start_ticks": 524775,
+          "cpu_s": 3.957323,
+          "peak_virtual_bytes": 120614912,
+          "peak_rss_bytes": 104521728,
+          "rlimit_stack_bytes": [
+            8388608,
+            -1
+          ],
+          "rlimit_as_bytes": [
+            805306368,
+            805306368
+          ],
+          "observed_wall_s": 4.117222,
+          "child_reaped": true,
+          "job_memory_events_delta": null,
+          "exception": null,
+          "solver_wall_s": 3.522709,
+          "search": {
+            "nodes": 18725,
+            "max_search_depth": 18724,
+            "search_depth_limit": 18724,
+            "patterns_generated": 18724,
+            "pattern_generation_s": 1.1252,
+            "memo_entries": 1383,
+            "memo_limit": 1383,
+            "bound_cache_hits": 0,
+            "bound_cache_misses": 18725
+          },
+          "verified_fallback_completed": true,
+          "process_tree_orphans": 0,
+          "execution_exit_code": 0
+        },
+        "isolation_mode": "supervised",
+        "hard_memory_enforced": false,
+        "duration_s": 58.93494189699959,
+        "hub_peak_rss_bytes": 82333696,
+        "solver_children_peak_rss_bytes": 430743552,
+        "execution_peak_rss_bytes": 508309504
+      }
+    }
+  ],
+  "image_smoke": {
+    "status": "PASS",
+    "checks": [
+      "immutable_python_and_nonroot_image",
+      "managed_roles_fail_closed_before_database_io",
+      "native_solvers_and_independent_primal_check",
+      "verified_buffered_http_envelope",
+      "mongodb_single_member_replica_set_started",
+      "api_health_readiness_auth_and_exact_cors",
+      "api_term_without_kill",
+      "api_replica_survived_peer_shutdown"
+    ],
+    "api_start_and_probe_s": 1.5,
+    "api_exit_code": 0,
+    "api_image_bytes": 662580074,
+    "http_envelope": {
+      "bson_job_bytes": 6891945,
+      "canonical_hash": "3a678a1ee9a8c2351f4b36f65397cb1e9aa69c83b8ddca593da2c60f581ea4ab",
+      "part_types": 512,
+      "patterns": 6144,
+      "privileged_http_body_bytes": 6594143,
+      "proof": "GLOBAL_OPTIMAL",
+      "verified": true,
+      "worker_json_bytes": 7082808,
+      "worker_limit_bytes": 8388608
+    },
+    "containment": "managed_worker_refused_without_delegation"
+  }
+}

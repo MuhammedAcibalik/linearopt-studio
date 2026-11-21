@@ -37,11 +37,11 @@ def check_rejection(image, env, expected, *command):
 
 
 def verify(prefix):
-    api, worker = f"{prefix}:api", f"{prefix}:worker"
-    database, service = f"{prefix}-db", f"{prefix}-api"
+    api, worker, attempt = f"{prefix}:api", f"{prefix}:worker", f"{prefix}:managed-attempt"
+    database, service, replica = f"{prefix}-db", f"{prefix}-api", f"{prefix}-replica"
     checked = []
     try:
-        for role, image in (("api", api), ("worker", worker)):
+        for role, image in (("api", api), ("worker", worker), ("managed-attempt", attempt)):
             docker("build", "--platform", "linux/amd64", "--target", role, "-t", image, str(BACKEND),
                    capture=False, timeout=300)
         image_bytes = int(docker("image", "inspect", "--format", "{{.Size}}", api).stdout)
@@ -66,6 +66,7 @@ def verify(prefix):
         check_rejection(worker, {}, "Hard job isolation is unavailable; worker startup blocked")
         check_rejection(worker, {"LINEAROPT_EXECUTION_MODE": "supervised"}, "Managed worker requires delegated job isolation")
         check_rejection(worker, {"CLERK_SECRET_KEY": "synthetic-runtime-marker"}, "Managed worker must not receive a Clerk secret")
+        check_rejection(attempt, {}, "Hard job isolation is unavailable; managed attempt blocked", str(uuid4()))
         checked.append("managed_roles_fail_closed_before_database_io")
 
         fixture = """
@@ -102,9 +103,10 @@ assert hub._evaluate(cp, result['plan'])[2] == (2,)
                  "MongoDB replica-set primary")
         checked.append("mongodb_single_member_replica_set_started")
         started = time.monotonic()
-        docker("run", "-d", "--name", service, "--network", prefix, *SANDBOX,
-               "-e", f"MONGO_URL=mongodb://{database}:27017/?replicaSet=task007", "-e", "DB_NAME=linearopt_007_smoke",
-               "-e", f"CORS_ORIGINS={ORIGIN}", "-e", f"CLERK_AUTHORIZED_PARTIES={ORIGIN}", api)
+        for name in (service, replica):
+            docker("run", "-d", "--name", name, "--network", prefix, *SANDBOX,
+                   "-e", f"MONGO_URL=mongodb://{database}:27017/?replicaSet=task007", "-e", "DB_NAME=linearopt_007_smoke",
+                   "-e", f"CORS_ORIGINS={ORIGIN}", "-e", f"CLERK_AUTHORIZED_PARTIES={ORIGIN}", api)
         request = """
 import json, urllib.request, urllib.error
 def call(path, expected, method='GET', headers=None):
@@ -126,6 +128,7 @@ headers['Origin']='https://other.example.invalid'
 assert 'Access-Control-Allow-Origin' not in call('/api/jobs',400,'OPTIONS',headers).headers
 """
         wait_for(lambda: docker("exec", service, "python", "-c", request, check=False), "API smoke checks")
+        wait_for(lambda: docker("exec", replica, "python", "-c", request, check=False), "Overlapping API replica")
         startup_s = round(time.monotonic() - started, 3)
         checked.append("api_health_readiness_auth_and_exact_cors")
         docker("stop", "-t", "10", service)
@@ -133,13 +136,15 @@ assert 'Access-Control-Allow-Origin' not in call('/api/jobs',400,'OPTIONS',heade
         if exit_code not in (0, 143):
             raise RuntimeError(f"Unexpected API shutdown exit code {exit_code}")
         checked.append("api_term_without_kill")
+        docker("exec", replica, "python", "-c", request)
+        checked.append("api_replica_survived_peer_shutdown")
         return {"status": "PASS", "checks": checked, "api_start_and_probe_s": startup_s,
                 "api_exit_code": exit_code, "api_image_bytes": image_bytes, "http_envelope": envelope,
                 "containment": "managed_worker_refused_without_delegation"}
     finally:
-        docker("rm", "-f", service, database, check=False)
+        docker("rm", "-f", service, replica, database, check=False)
         docker("network", "rm", prefix, check=False)
-        docker("image", "rm", api, worker, check=False)
+        docker("image", "rm", api, worker, attempt, check=False)
 
 
 def main():

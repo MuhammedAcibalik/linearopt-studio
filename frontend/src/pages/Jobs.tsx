@@ -15,7 +15,7 @@ export default function Jobs() {
 
   const jobsQuery = useQuery({
     queryKey: ["jobs", orgId, "all"],
-    queryFn: async () => (await api.get<JobListResponse>("/jobs", { params: { size: 100 } })).data.items,
+    queryFn: async () => (await api.get<JobListResponse>("/jobs", { params: { size: 100, compact: true } })).data.items,
     enabled: Boolean(orgId),
   });
 

@@ -1,10 +1,11 @@
 import csv
 import io
 import os
+from hashlib import sha256
 from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from pymongo.errors import PyMongoError
 from starlette.concurrency import run_in_threadpool
@@ -14,12 +15,17 @@ from job_store import JobStore, request_fingerprint, submission_id
 from throttling import Throttle
 
 from core import Principal, Repo, audit, db, now_iso, require
-from openapi_models import ERROR_RESPONSES, JobListOut, JobOut, SolversOut
+from openapi_models import ERROR_RESPONSES, JobListOut, JobOut, JobPatternPageOut, JobStatusOut, SolversOut
 from optimization import hub
 from optimization.canonical import InvalidInput, ProblemIn, UnsupportedConstraint, canonicalize
 import presentation
 
 router = APIRouter(prefix="/api")
+LEGACY_RESPONSE_LIMIT = 8 * 1024 * 1024
+PAGE_TARGET = 512 * 1024
+PAGE_LIMIT = 4 * 1024 * 1024
+MAX_PAGE_PATTERNS = 32
+PATTERN_ARRAY = {"$cond": [{"$isArray": "$result.plan.patterns"}, "$result.plan.patterns", []]}
 
 
 def failure_injection_enabled():
@@ -79,7 +85,7 @@ async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
 
 @router.get("/jobs", responses={200: {"model": JobListOut}, **ERROR_RESPONSES})
 async def list_jobs(p: Principal = Depends(require("job:read")), project_id: Optional[str] = None,
-                    page: int = Query(1, ge=1), size: int = Query(25, ge=1, le=100)):
+                    page: int = Query(1, ge=1), size: int = Query(25, ge=1, le=100), compact: bool = False):
     flt = {"project_id": project_id} if project_id else {}
     if project_id:
         await Repo("projects", p).get(project_id)
@@ -87,24 +93,89 @@ async def list_jobs(p: Principal = Depends(require("job:read")), project_id: Opt
     items = await repo.c.find(repo._q(flt), {"_id": 0, "canonical": 0, "input": 0, "events": 0, "result.plan": 0,
                                               "result.verification": 0}).sort("created_at", -1) \
         .skip((page - 1) * size).limit(size).to_list(size)
-    return {"items": [presentation.job(j, p) for j in items], "total": await repo.count(flt)}
+    return _bounded_json({"items": [presentation.job(j, p, compact) for j in items],
+                          "total": await repo.count(flt)}, LEGACY_RESPONSE_LIMIT, "Select a smaller job list page")
 
 
 @router.get("/jobs/{jid}", responses={200: {"model": JobOut}, **ERROR_RESPONSES})
 async def get_job(jid: str, p: Principal = Depends(require("job:read"))):
     j = await Repo("jobs", p).get(jid)
-    return presentation.job(j, p)
+    return _bounded_json(presentation.job(j, p), LEGACY_RESPONSE_LIMIT,
+                         "Job detail exceeds the response limit. Use /status, /patterns or the CSV export.")
+
+
+@router.get("/jobs/{jid}/status", responses={200: {"model": JobStatusOut}, **ERROR_RESPONSES})
+async def job_status(jid: str, p: Principal = Depends(require("job:read"))):
+    repo = Repo("jobs", p)
+    docs = await repo.c.aggregate([
+        {"$match": repo._q({"id": jid})},
+        {"$set": {"pattern_count": {"$size": PATTERN_ARRAY}}},
+        {"$unset": ["_id", "canonical", "input", "result.plan", "result.attempts.model",
+                    "result.certification.level_records", "result.certification.rejected_evidence"]},
+    ]).to_list(1)
+    if not docs:
+        raise HTTPException(404, "Not found")
+    job = docs[0]
+    return _bounded_json({**presentation.job(job, p, compact=True), "pattern_count": job["pattern_count"]},
+                         PAGE_LIMIT, "Job status exceeds the response limit")
+
+
+def _bounded_json(data, limit, detail):
+    response = JSONResponse(data)
+    if len(response.body) > limit:
+        raise HTTPException(413, detail)
+    return response
+
+
+async def _pattern_slice(repo, jid, offset, limit):
+    docs = await repo.c.aggregate([
+        {"$match": repo._q({"id": jid})},
+        {"$project": {"_id": 0, "total": {"$size": PATTERN_ARRAY},
+                      "patterns": {"$slice": [PATTERN_ARRAY, offset, limit]},
+                      "generation": {"$ifNull": ["$execution_generation", 0]}, "completed_at": 1}},
+    ]).to_list(1)
+    if not docs:
+        raise HTTPException(404, "Not found")
+    return docs[0]
+
+
+@router.get("/jobs/{jid}/patterns", responses={200: {"model": JobPatternPageOut}, **ERROR_RESPONSES})
+async def job_patterns(jid: str, p: Principal = Depends(require("job:read")),
+                       limit: int = Query(MAX_PAGE_PATTERNS, ge=1, le=MAX_PAGE_PATTERNS),
+                       cursor: Optional[str] = Query(None, pattern=r"^[0-9a-f]{24}\.[1-9][0-9]{0,8}$")):
+    version, _, index = cursor.partition(".") if cursor else ("", "", "0")
+    offset = int(index)
+    page = await _pattern_slice(Repo("jobs", p), jid, offset, limit)
+    snapshot = sha256(repr((p.org_id, jid, page["generation"], page.get("completed_at"), page["total"])).encode()).hexdigest()[:24]
+    if cursor and (version != snapshot or offset >= page["total"]):
+        raise HTTPException(409, "Pattern cursor no longer matches this result")
+    items = []
+    used_bytes = 0
+    for raw in page["patterns"]:
+        pattern = presentation.cutting_pattern(raw, p.can("cost:read"))
+        pattern_bytes = len(JSONResponse(pattern).body) + 1
+        if items and used_bytes + pattern_bytes > PAGE_TARGET:
+            break
+        if pattern_bytes > PAGE_LIMIT - 256:
+            raise HTTPException(413, "Pattern exceeds the page limit. Use the CSV export.")
+        used_bytes += pattern_bytes
+        items.append(pattern)
+    end = offset + len(items)
+    return _bounded_json({"items": items, "total": page["total"], "offset": offset,
+                          "next_cursor": f"{snapshot}.{end}" if end < page["total"] else None},
+                         PAGE_LIMIT, "Pattern page exceeds the response limit")
 
 
 @router.post("/jobs/{jid}/cancel", responses={200: {"model": JobOut}, **ERROR_RESPONSES})
 async def cancel_job(jid: str, p: Principal = Depends(require("job:cancel"))):
-    await Repo("jobs", p).get(jid)
+    await Repo("jobs", p).get(jid, {"_id": 1})
     try:
         job = await run_in_threadpool(JobStore(core.db.delegate).cancel, p.org_id, jid)
     except PyMongoError:
         raise HTTPException(503, "Cancellation outcome unavailable; retry the same request") from None
     await audit(p, "job.cancel", "job", jid)
-    return presentation.job(job, p)
+    return _bounded_json(presentation.job(job, p), LEGACY_RESPONSE_LIMIT,
+                         "Job detail exceeds the response limit. Check /status for cancellation state.")
 
 
 @router.get(
@@ -113,24 +184,40 @@ async def cancel_job(jid: str, p: Principal = Depends(require("job:cancel"))):
     responses={200: {"content": {"text/csv": {"schema": {"type": "string"}}}}, **ERROR_RESPONSES},
 )
 async def export_csv(jid: str, p: Principal = Depends(require("job:read"))):
-    j = presentation.job(await Repo("jobs", p).get(jid), p)
-    plan = (j.get("result") or {}).get("plan")
-    if not plan:
+    repo = Repo("jobs", p)
+    first = await _pattern_slice(repo, jid, 0, MAX_PAGE_PATTERNS)
+    if not first["total"]:
         raise HTTPException(status_code=409, detail="Job has no verified plan")
-    buf = io.StringIO()
-    w = csv.writer(buf)
-    w.writerow(["pattern", "stock", "stock_length_mm", "repetitions", "part", "pieces_per_bar", "part_length_mm",
-                "remnant_mm", "scrap_mm"])
-    for pat in plan["patterns"]:
-        m = pat["metrics"]
-        for code, n in pat["counts"].items():
-            seg = next(s for s in pat["segments"] if s.get("part") == code)
-            w.writerow([_csv_text(pat["id"]), _csv_text(pat["stock"]), pat["stock_length"] / 100,
-                        pat["repetitions"], _csv_text(code), n,
-                        seg["length"] / 100, m["remnant"] / 100, m["scrap"] / 100])
     await audit(p, "job.export_csv", "job", jid)
-    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
-                             headers={"Content-Disposition": f'attachment; filename="linearopt-{jid[:8]}.csv"'})
+
+    async def rows():
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["pattern", "stock", "stock_length_mm", "repetitions", "part", "pieces_per_bar",
+                         "part_length_mm", "remnant_mm", "scrap_mm"])
+        yield buf.getvalue()
+        for offset in range(0, first["total"], MAX_PAGE_PATTERNS):
+            page = first if offset == 0 else await _pattern_slice(repo, jid, offset, MAX_PAGE_PATTERNS)
+            if any(page.get(key) != first.get(key) for key in ("generation", "completed_at", "total")):
+                raise RuntimeError("CSV result changed during export")
+            buf.seek(0)
+            buf.truncate()
+            for pat in page["patterns"]:
+                metrics = pat["metrics"]
+                lengths = {s["part"]: s["length"] for s in pat["segments"] if s.get("part")}
+                for code, count in pat["counts"].items():
+                    writer.writerow([_csv_text(pat["id"]), _csv_text(pat["stock"]), _mm(pat["stock_length"]),
+                                     pat["repetitions"], _csv_text(code), count, _mm(lengths[code]),
+                                     _mm(metrics["remnant"]), _mm(metrics["scrap"])])
+            yield buf.getvalue()
+
+    return StreamingResponse(rows(), media_type="text/csv",
+                             headers={"Content-Disposition": 'attachment; filename="linearopt-cutting-list.csv"'})
+
+
+def _mm(value):
+    whole, fraction = divmod(abs(value), 100)
+    return f"{'-' if value < 0 else ''}{whole}.{fraction:02d}"
 
 
 def _csv_text(value):

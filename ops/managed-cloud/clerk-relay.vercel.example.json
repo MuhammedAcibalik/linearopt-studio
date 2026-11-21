@@ -1,0 +1,17 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/__clerk/:path*",
+      "destination": "https://api.example.invalid/api/__clerk/:path*"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/api/__clerk/:path*",
+      "headers": [
+        {"key": "Cache-Control", "value": "private, no-store"},
+        {"key": "Vercel-CDN-Cache-Control", "value": "private, no-store"}
+      ]
+    }
+  ]
+}

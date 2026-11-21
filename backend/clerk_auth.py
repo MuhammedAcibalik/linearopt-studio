@@ -26,8 +26,9 @@ PROXY_PATH = "/api/__clerk"
 _HOP_HEADERS = {
     "host", "connection", "keep-alive", "content-length", "transfer-encoding",
     "te", "trailer", "upgrade", "proxy-authorization", "proxy-authenticate",
-    "content-encoding",
+    "content-encoding", "x-linearopt-client-ip", "x-forwarded-for",
 }
+_EDGE_CACHE_HEADERS = {"cdn-cache-control", "vercel-cdn-cache-control", "surrogate-control"}
 
 clerk_router = APIRouter(prefix="/api")
 _http = requests.Session()
@@ -98,8 +99,11 @@ def _client_ip(request: Request) -> str:
     try:
         trusted = any(ipaddress.ip_address(peer) in ipaddress.ip_network(cidr.strip())
                       for cidr in os.environ.get("TRUSTED_PROXY_CIDRS", "").split(",") if cidr.strip())
-        if trusted and request.headers.get("x-forwarded-for"):
-            return str(ipaddress.ip_address(request.headers["x-forwarded-for"].split(",")[0].strip()))
+        if trusted and request.headers.get("x-linearopt-client-ip"):
+            verified = request.headers["x-linearopt-client-ip"].strip()
+            return str(ipaddress.ip_address(verified)) if "%" not in verified else ""
+        if os.environ.get("LINEAROPT_MANAGED_ROLE") == "api":
+            return ""
         return str(ipaddress.ip_address(peer))
     except ValueError:
         return ""
@@ -123,10 +127,13 @@ async def clerk_proxy(path: str, request: Request):
         raise HTTPException(status_code=404)
     if not configuration_status()["configured"]:
         raise HTTPException(503, "Identity provider configuration unavailable")
+    client_ip = _client_ip(request)
+    if not client_ip:
+        raise HTTPException(503, "Verified client IP is unavailable")
     headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP_HEADERS}
     headers["Clerk-Proxy-Url"] = os.environ["PUBLIC_APP_ORIGIN"].rstrip("/") + PROXY_PATH
     headers["Clerk-Secret-Key"] = _secret_key()
-    headers["X-Forwarded-For"] = _client_ip(request)
+    headers["X-Forwarded-For"] = client_ip
     headers["Accept-Encoding"] = "gzip"  # requests cannot decode brotli
 
     try:
@@ -145,7 +152,7 @@ async def clerk_proxy(path: str, request: Request):
         return Response(status_code=502)
     response = Response(content=upstream.content, status_code=upstream.status_code)
     raw = upstream.raw.headers
-    for name in {n.lower() for n in raw.keys()} - _HOP_HEADERS:
+    for name in {n.lower() for n in raw.keys()} - _HOP_HEADERS - _EDGE_CACHE_HEADERS:
         # getlist keeps every Set-Cookie separate; joining them breaks sessions.
         for value in raw.getlist(name):
             response.raw_headers.append((name.encode(), value.encode()))

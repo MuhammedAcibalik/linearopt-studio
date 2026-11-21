@@ -51,7 +51,7 @@ class Worker:
     async def io(self, fn, *args, **kwargs):
         return await asyncio.to_thread(fn, *args, **kwargs)
 
-    async def supervise(self, claim, budget):
+    async def supervise(self, claim, budget, stop=None):
         from worker_resources import process_info
         supervision_started = time.monotonic()
         execution = None
@@ -60,6 +60,7 @@ class Worker:
         metrics = {}
         shutting_down = False
         cancelled = False
+        observed = None
         cgroup_peak = None
         sample_task = None
         key = claim["execution_id"]
@@ -70,7 +71,12 @@ class Worker:
                 options = {"watchdog_s": min(10.0, self.store.lease_ms / 2000)}
                 if containment.required():
                     options["on_domain_ready"] = lambda identity: self.pool.bind_containment(key, identity)
-                execution = await self.io(self.execution_factory, claim, **options)
+                starting = asyncio.create_task(self.io(self.execution_factory, claim, **options))
+                try:
+                    execution = await asyncio.shield(starting)
+                except asyncio.CancelledError:
+                    execution = await starting
+                    raise
                 identity = getattr(execution, "containment_identity", None)
                 registered = await self.io(self.pool.register, key, execution.process.pid, identity) if identity else \
                              await self.io(self.pool.register, key, execution.process.pid)
@@ -110,6 +116,10 @@ class Worker:
                     return True
 
                 while failure is None:
+                    if stop is not None and stop.is_set():
+                        failure = "worker_shutdown"
+                        shutting_down = True
+                        break
                     now = time.monotonic()
                     if now >= heartbeat_at and not await renew_heartbeat():
                         break
@@ -196,6 +206,8 @@ class Worker:
                         self.pending_resources.discard(key)
                 else:
                     failure = "orphan_cleanup_incomplete"
+                if claim.get("managed_attempt") and key in self.pending_resources:
+                    raise RuntimeError("Managed cleanup has not been verified")
                 cancelled = await self.io(self.store.acknowledge_cancel, claim, metrics)
                 if not cancelled:
                     if failure:
@@ -239,6 +251,29 @@ class Worker:
                 worker_state.update(self.metrics)
         if shutting_down:
             raise asyncio.CancelledError
+        return observed.get("result_status") if observed else None
+
+    async def run_attempt(self, token, stop=None):
+        """Consume a single dispatch intent and reuse normal solver supervision."""
+        from managed_jobs import consume_attempt
+        arm_subreaper()
+        claim = await self.io(consume_attempt, self.store, token)
+        if not claim:
+            return 3
+        if stop is not None and stop.is_set():
+            await self.io(self.store.fail, claim, "worker_shutdown", retryable=True)
+            return 143
+        try:
+            budget = execution_budget(claim)
+        except (KeyError, TypeError, ValueError):
+            await self.io(self.store.fail, claim, "invalid_execution_snapshot")
+            return 1
+        if not await self.io(self.pool.reserve, token, budget):
+            await self.io(self.store.fail, claim, "resource_admission_unavailable", retryable=True)
+            return 1
+        self.metrics["running"] += 1
+        status = await self.supervise(claim, budget, stop)
+        return 0 if status in {"GLOBAL_OPTIMAL", "FEASIBLE_NOT_PROVEN", "PROVEN_INFEASIBLE", "UNKNOWN", "CANCELLED"} else 1
 
     async def tick(self):
         from worker_resources import terminate_execution

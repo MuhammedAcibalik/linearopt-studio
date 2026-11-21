@@ -439,6 +439,13 @@ class JobEventOut(BaseModel):
     objective: Optional[Union[float, List[float]]] = None
 
 
+class JobPatternPageOut(BaseModel):
+    items: List[CuttingPatternOut]
+    total: int
+    offset: int
+    next_cursor: Optional[str] = None
+
+
 class JobSummaryOut(BaseModel):
     id: str
     name: str
@@ -475,6 +482,10 @@ class JobOut(BaseModel):
     input: Optional[ProblemOut] = None
     result: Optional[JobResultOut] = None
     events: Optional[List[JobEventOut]] = None
+
+
+class JobStatusOut(JobOut):
+    pattern_count: int
 
 
 class JobListOut(BaseModel):

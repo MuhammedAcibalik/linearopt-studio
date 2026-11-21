@@ -6,7 +6,8 @@
   "outputDirectory": "build",
   "git": {
     "deploymentEnabled": {
-      "feat/task-007-managed-cloud": false
+      "feat/task-007-managed-cloud": false,
+      "feat/task-007a-managed-execution": false
     }
   },
   "rewrites": [

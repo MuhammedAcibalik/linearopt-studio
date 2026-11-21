@@ -1,0 +1,6 @@
+FROM python:3.11.17-slim@sha256:b95327ce1439e687237841b0210677aeadd62d55a060a5f6bcb9c15bf6251dd3
+WORKDIR /probe
+COPY runtime_probe.py .
+USER 10001:10001
+ENTRYPOINT ["python", "-u", "runtime_probe.py"]
+CMD ["baseline"]

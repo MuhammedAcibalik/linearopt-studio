@@ -15,7 +15,7 @@ export default function Dashboard() {
 
   const jobsQuery = useQuery({
     queryKey: ["jobs", orgId, "dashboard"],
-    queryFn: async () => (await api.get<JobListResponse>("/jobs", { params: { size: 6 } })).data.items,
+    queryFn: async () => (await api.get<JobListResponse>("/jobs", { params: { size: 6, compact: true } })).data.items,
     enabled: Boolean(orgId),
   });
 

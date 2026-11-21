@@ -67,13 +67,15 @@ def kpis(doc, financial):
 
 def plan(doc, financial):
     out = pick(doc, "units")
-    out["patterns"] = []
-    for pattern in doc.get("patterns", []):
-        pat = pick(pattern, "id stock material stock_length repetitions counts")
-        pat["segments"] = [pick(s, "kind start length part") for s in pattern.get("segments", [])]
-        pat["metrics"] = pick(pattern.get("metrics"), METRIC_FIELDS + (" cost" if financial else ""))
-        out["patterns"].append(pat)
+    out["patterns"] = [cutting_pattern(pattern, financial) for pattern in doc.get("patterns", [])]
     return out
+
+
+def cutting_pattern(pattern, financial):
+    pat = pick(pattern, "id stock material stock_length repetitions counts")
+    pat["segments"] = [pick(s, "kind start length part") for s in pattern.get("segments", [])]
+    pat["metrics"] = pick(pattern.get("metrics"), METRIC_FIELDS + (" cost" if financial else ""))
+    return pat
 
 
 def proof_receipt(doc):
@@ -104,7 +106,7 @@ def result_status(doc, fallback=None):
     return status
 
 
-def result(doc, financial):
+def result(doc, financial, compact=False):
     out = pick(doc, "hub schema_version cut_policy mode status best_solver fallback_activated")
     current = proof_receipt(doc)
     out["status"] = result_status(doc)
@@ -150,11 +152,12 @@ def result(doc, financial):
         c = doc["certification"]
         out["certification"] = pick(c, "version guarantee levels_proven")
         if financial:
-            out["certification"].update(pick(c, "method level_records certificates rejected_evidence conditional_bounds"))
+            fields = "method conditional_bounds" if compact else "method level_records certificates rejected_evidence conditional_bounds"
+            out["certification"].update(pick(c, fields))
     if "attempts" in doc:
         safe = "solver name version duration_s outcome solver_reported_status proof_trust verified nodes peak_rss_mb cpu_s memory_cap_mb first_feasible_s injected"
         protected = "levels_proven solver_reported_levels reported_objective_rejected lower_bound basis reason model lp_bound objective error verification_errors"
-        out["attempts"] = [pick(a, safe + (" " + protected if financial else "")) for a in doc["attempts"]]
+        out["attempts"] = [pick(a, safe + (" " + protected if financial and not compact else "")) for a in doc["attempts"]]
     if financial:
         out.update(pick(doc, "problem_hash solution_hash proof_basis limitations diagnostics"))
         if not current:
@@ -171,7 +174,7 @@ def result(doc, financial):
     return out
 
 
-def job(doc, p):
+def job(doc, p, compact=False):
     financial = p.can("cost:read")
     out = pick(doc, "id org_id name project_id created_by mode solvers time_limit_s state attempt cancel_requested "
                     "created_at updated_at queued_at started_at completed_at result_status stage")
@@ -180,7 +183,7 @@ def job(doc, p):
     if "input" in doc:
         out["input"] = problem(doc["input"], financial)
     if doc.get("result") is not None:
-        out["result"] = result(doc["result"], financial)
+        out["result"] = result(doc["result"], financial, compact)
         if out["result"].get("status"):
             out["result_status"] = out["result"]["status"]
     elif "result_status" in doc:

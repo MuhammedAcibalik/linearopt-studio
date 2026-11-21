@@ -19,6 +19,8 @@ Jobs use worker protocol 2, server-time heartbeats, at most two attempts, bounde
 
 Use the Vercel static Vite SPA, a Cloud Run HTTP service for FastAPI and a private MongoDB Atlas deployment. The verified buffered job subject exceeded the Vercel Functions 4.5 MB response limit; the application also starts its recovery loops with the API lifespan. Evaluate Cloud Run Jobs with one isolated provider task per optimization attempt. Keep MongoDB JobStore authoritative and require independent containment, fencing, cleanup and cancellation receipts before accepting this alternative. The current OCI Worker requires the existing delegated cgroup contract. [TASK 007 decision, evidence and staging gates](TASK_007_MANAGED_CLOUD.md)
 
+ADR-004 implementation adds a MongoDB-backed single-flight launch intent and one-shot worker that keeps the delegated Linux gate. Provider-safe recovery holds admissions across lost responses and provider execution termination. Large results use bounded pattern slices over immutable job results. [TASK 007A implementation and acceptance boundary](TASK_007A_MANAGED_EXECUTION.md)
+
 ## Modules
 - `backend/optimization/` canonical, physical, patterns, verifier, exact_engine, adapter_cpsat, adapter_highs, hub
 - `backend/core.py` identity, tenancy (Principal, Repo), RBAC (8 roles), entitlements, audit
