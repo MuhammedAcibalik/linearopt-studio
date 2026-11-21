@@ -212,7 +212,12 @@ try {
     await expect(page.getByRole("alert")).toContainText("whole quantity");
     await page.keyboard.press("Escape");
     await expect(editMaterial).toBeFocused();
+    await page.setViewportSize({ width: 320, height: 720 });
     await open("team");
+    const removeMember = page.getByRole("button", { name: "Remove · Cem Ozan" });
+    await expect(removeMember).toBeVisible();
+    const removal = await removeMember.boundingBox();
+    assert(removal.width >= 65 && removal.height <= 44 && removal.x + removal.width <= 320);
     const inviteEmail = page.getByTestId("invite-email-input");
     await inviteEmail.fill("invalid-email");
     await page.getByTestId("invite-submit").click();

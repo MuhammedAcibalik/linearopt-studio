@@ -53,7 +53,7 @@ export default function Team() {
       <div className="grid gap-5 xl:grid-cols-[2fr_1fr]">
         <Panel title={t("members")} testId="members-panel">
           {!data.members.length ? <Empty>{t("empty")}</Empty> : <div className="table-wrap" tabIndex={0} role="region" aria-label={t("members")}>
-          <table className="data-table narrow-table" data-testid="members-table">
+          <table className="data-table team-table" role="table" aria-label={t("members")} data-testid="members-table">
             <thead>
               <tr className="bg-muted text-left text-xs text-muted-foreground">
                 <th scope="col">{t("email")}</th>
@@ -61,14 +61,15 @@ export default function Team() {
                 <th scope="col"><span className="sr-only">{tr ? "Eylemler" : "Actions"}</span></th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {data.members.map((m) => (
-                <tr key={m.id} className="border-b border-border">
-                  <td className="px-3 py-2">
+                <tr key={m.id} role="row">
+                  <td role="cell" className="team-identity">
                     <div className="font-medium">{m.name || m.email}</div>
                     <div className="text-xs text-muted-foreground">{m.email}</div>
                   </td>
-                  <td className="px-3 py-2">
+                  <td role="cell" className="team-role">
+                    <span className="team-role-label" aria-hidden="true">{t("role")}</span>
                     {manage &&
                     m.user_id !== me?.user.user_id &&
                     data.roles.includes(m.role) ? (
@@ -94,10 +95,11 @@ export default function Team() {
                       <span className="status-pill bg-muted text-muted-foreground">{m.role}</span>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-right">
+                  <td role="cell" className="team-actions">
                     {manage && m.user_id !== me?.user.user_id && (
                       <button
                         type="button" className="button text-[var(--danger)]" disabled={pending}
+                        aria-label={`${t("remove")} · ${m.name || m.email}`}
                         onClick={() => {
                           if (window.confirm(tr ? `“${m.email}” çalışma alanından kaldırılsın mı?` : `Remove “${m.email}” from this workspace?`)) {
                             void act(() => api.delete(`/team/${m.id}`));
