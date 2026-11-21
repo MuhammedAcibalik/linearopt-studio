@@ -247,7 +247,7 @@ const Patterns = ({ id, orgId, financial, completedAt }: {
   const next = page.next_cursor;
 
   return (
-    <div ref={heading} tabIndex={-1} aria-label={t("patterns")}>
+    <div ref={heading} tabIndex={-1} role="region" aria-label={t("patterns")}>
     <Panel
       title={`${t("patterns")} (${num(page.offset + 1)}–${num(page.offset + page.items.length)} / ${num(page.total)})`}
       description={tr ? "Her şerit gerçek stok uzunluğu ölçeğindedir." : "Each bar is drawn to its stock length scale."}

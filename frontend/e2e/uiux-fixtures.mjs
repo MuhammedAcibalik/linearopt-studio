@@ -66,7 +66,7 @@ const getToken = async () => "fixture-only";
 export const ClerkProvider = ({ children }) => children;
 export const useAuth = () => ({ isSignedIn: signedIn(), getToken });
 export const Show = ({ when, children }) => (when === "signed-in") === signedIn() ? children : null;
-export const UserButton = () => h("button", { className: "fixture-account", "aria-label": "Fixture account" }, "AA");
+export const UserButton = () => h("button", { className: "fixture-account", "aria-label": "AA · Fixture account" }, "AA");
 const widget = (title) => h("section", { className: "fixture-widget" }, h("h2", null, title),
   h("label", null, "Email address", h("input", { type: "email", autoComplete: "email" })),
   h("button", { type: "button" }, "Continue"), h("small", null, "Local authentication fixture"));

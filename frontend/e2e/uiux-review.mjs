@@ -253,6 +253,7 @@ try {
     cases.push("project_material_team_keyboard_and_invalid_inputs");
 
     await open("result");
+    await expect(page.getByRole("region", { name: "Cutting patterns", exact: true })).toBeVisible();
     const pattern = page.getByTestId("pattern-P01");
     await expect(pattern.getByRole("img")).toHaveAccessibleName(/Pattern P01, stock length/);
     const rects = await pattern.locator("svg rect").evaluateAll((nodes) =>
