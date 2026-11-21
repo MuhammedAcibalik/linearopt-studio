@@ -3,12 +3,15 @@ from copy import deepcopy
 import csv
 import io
 import time
+from types import SimpleNamespace
 
 from bson import BSON
 from fastapi.responses import JSONResponse
 from starlette.requests import Request
 import pytest
+from urllib3._collections import HTTPHeaderDict
 
+import clerk_auth
 from clerk_auth import _client_ip
 import presentation
 from test_authorization import CENTS, api, financial_job, mongo_store, no_money
@@ -52,6 +55,11 @@ def test_large_result_routes(api, case, count, code_char, threshold, record_prop
     assert legacy.status_code == (200 if case == "moderate" else 413)
     if legacy.status_code == 200:
         assert len(legacy.json()["result"]["plan"]["patterns"]) == count
+    else:
+        for _ in range(2):
+            receipt = api.client.post(path + "/cancel?compact=true", headers=owner)
+            assert receipt.status_code == 200 and receipt.json()["state"] == "COMPLETED"
+            assert "result" not in receipt.json()
     status = api.client.get(path + "/status", headers=viewer)
     assert status.status_code == 200
     assert status.json()["pattern_count"] == count
@@ -106,6 +114,40 @@ def test_page_byte_budget_does_not_skip_the_next_pattern(api):
     third = api.client.get(url, headers=api.headers(), params={"cursor": second.json()["next_cursor"]})
     assert [p["id"] for p in third.json()["items"]] == ["4"]
     assert third.json()["next_cursor"] is None
+    api.db.jobs.update_one({"id": "big-patterns"}, {"$inc": {"execution_generation": 1}})
+    assert api.client.get(url, headers=api.headers(), params={"cursor": first.json()["next_cursor"]}).status_code == 409
+
+
+def test_oversized_individual_pattern_can_be_exported_without_truncation(api):
+    job = financial_job("A", "oversized", "project-A")
+    job.pop("idempotency_key")
+    pattern = job["result"]["plan"]["patterns"][0]
+    pattern["material"] = "x" * (4 * 1024 * 1024)
+    pattern["repetitions"] = 999999999999
+    follow = deepcopy(pattern)
+    follow.update(id="P002", material="M")
+    job["result"]["plan"]["patterns"].append(follow)
+    api.db.jobs.insert_one(job)
+    path = "/api/jobs/oversized"
+    headers = api.headers("viewer")
+    assert api.client.get(path + "/patterns", headers=headers).status_code == 413
+    reply = api.client.get(path + "/cutting-list.csv", headers=headers)
+    assert reply.status_code == 200
+    rows = list(csv.DictReader(io.StringIO(reply.text)))
+    assert [(r["pattern"], r["repetitions"]) for r in rows] == [
+        ("P001", "999999999999"), ("P002", "999999999999")]
+
+
+def test_restore_quarantine_invalidates_readiness_after_start(api, monkeypatch):
+    import server
+    monkeypatch.setattr(server.app.state, "identity_ready", True, raising=False)
+    monkeypatch.setattr(server.app.state, "storage_ready", True, raising=False)
+    assert api.client.get("/api/ready").status_code == 200
+    api.db["_linearopt_recovery"].insert_one({"_id": "restore", "state": "recovering"})
+    assert api.client.get("/api/ready").status_code == 503
+    assert api.client.get("/api/health").status_code == 200
+    api.db["_linearopt_recovery"].update_one({"_id": "restore"}, {"$set": {"state": "ready"}})
+    assert api.client.get("/api/ready").status_code == 200
 
 
 def test_managed_clerk_relay_rejects_forwarded_spoofing(monkeypatch):
@@ -120,3 +162,30 @@ def test_managed_clerk_relay_rejects_forwarded_spoofing(monkeypatch):
     assert _client_ip(request("192.0.2.9", spoof, verified)) == "203.0.113.8"
     assert _client_ip(request("192.0.2.9", spoof)) == ""
     assert _client_ip(request("192.0.2.10", verified)) == ""
+
+
+def test_clerk_relay_preserves_session_headers_without_edge_cache(api, monkeypatch):
+    monkeypatch.setenv("PUBLIC_APP_ORIGIN", "https://app.example.invalid")
+    monkeypatch.setattr(clerk_auth, "_is_production", lambda: True)
+    monkeypatch.setattr(clerk_auth, "_client_ip", lambda _: "203.0.113.9")
+    raw = HTTPHeaderDict()
+    raw.add("Set-Cookie", "example=fixture; Path=/; Secure; SameSite=None")
+    raw.add("Set-Cookie", "context=fixture; HttpOnly; SameSite=Lax")
+    for name in ("CDN-Cache-Control", "Vercel-CDN-Cache-Control", "Surrogate-Control"):
+        raw.add(name, "public, max-age=600")
+
+    def upstream(method, url, **kwargs):
+        assert kwargs["headers"]["authorization"] == "Bearer fixture"
+        assert kwargs["headers"]["cookie"] == "example=fixture"
+        assert kwargs["headers"]["X-Forwarded-For"] == "203.0.113.9"
+        assert "x-forwarded-for" not in kwargs["headers"]
+        return SimpleNamespace(content=b"{}", status_code=200, raw=SimpleNamespace(headers=raw))
+
+    monkeypatch.setattr(clerk_auth._http, "request", upstream)
+    reply = api.client.get("/api/__clerk/v1/client", headers={
+        "Authorization": "Bearer fixture", "Cookie": "example=fixture", "X-Forwarded-For": "198.51.100.9",
+    })
+    assert reply.status_code == 200
+    assert [x.split("SameSite=")[1] for x in reply.headers.get_list("Set-Cookie")] == ["None", "Lax"]
+    assert reply.headers["Cache-Control"] == "private, no-store"
+    assert not any(h in reply.headers for h in ("CDN-Cache-Control", "Vercel-CDN-Cache-Control", "Surrogate-Control"))

@@ -1,0 +1,25 @@
+{
+  "source": [
+    "https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs/run",
+    "https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions",
+    "https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions/list",
+    "https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions/cancel"
+  ],
+  "parent": "projects/123/locations/us-central1/jobs/preflight",
+  "operation": {
+    "name": "projects/123/locations/us-central1/operations/preflight-run",
+    "done": false
+  },
+  "execution": {
+    "name": "projects/123/locations/us-central1/jobs/preflight/executions/preflight-ex",
+    "job": "projects/123/locations/us-central1/jobs/preflight",
+    "uid": "182a1ba7-8923-4184-9101-294d60c68b4c",
+    "taskCount": 1,
+    "parallelism": 1,
+    "createTime": "2026-11-21T10:00:00Z",
+    "startTime": "2026-11-21T10:00:01Z",
+    "etag": "synthetic-version",
+    "template": {"maxRetries": 0, "timeout": "125s", "containers": [{"name": "solver", "args": []}]},
+    "runningCount": 1
+  }
+}

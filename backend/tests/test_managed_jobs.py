@@ -28,7 +28,7 @@ class Provider:
         self.launches.append(token)
         name = self.parent + "/executions/probe-1"
         self.executions[name] = {
-            "name": name, "taskCount": 1, "reconciling": True,
+            "name": name, "uid": str(uuid4()), "etag": "probe-version", "taskCount": 1, "reconciling": True,
             "template": {"containers": [{"name": "solver", "args": [token]}]},
         }
         if self.lose_reply:
@@ -41,7 +41,8 @@ class Provider:
     def get(self, name):
         return self.executions[name]
 
-    def cancel(self, name):
+    def cancel(self, name, etag):
+        assert self.executions[name]["etag"] == etag
         self.cancels.append(name)
 
     def end(self, token, success=False):
@@ -263,7 +264,7 @@ def test_provider_http_contract_and_scope(monkeypatch):
     }}})]
     good = provider.parent + "/executions/execution-1"
     provider.get(good)
-    provider.cancel(good)
+    provider.cancel(good, "opaque")
     assert calls[-2][1] == good and calls[-1][1] == good + ":cancel"
     with pytest.raises(ProviderUnavailable):
-        provider.cancel(good + "/../../not-allowed")
+        provider.cancel(good + "/../../not-allowed", "opaque")

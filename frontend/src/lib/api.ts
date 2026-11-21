@@ -140,8 +140,8 @@ export const errMsg = (e: unknown): string => {
   return "Error";
 };
 
-export const download = async (path: string, filename: string): Promise<void> => {
-  const headers = await resolveHeaders(undefined, false);
+export const download = async (path: string, filename: string, options?: Pick<RequestConfig, "headers">): Promise<void> => {
+  const headers = await resolveHeaders(options?.headers);
   const res = await fetch(buildUrl(path), { method: "GET", headers });
   if (!res.ok) {
     const payload = await parseErrorPayload(res);

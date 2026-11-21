@@ -1,0 +1,176 @@
+{
+  "schema": "linearopt-task007b-local/1",
+  "source_base": "d3ef19e8ac67d280a589211934dabcce09ff611b",
+  "provider_simulation": "PASS",
+  "live_provider": "NOT_VERIFIED",
+  "scope": "Windows 11, Docker Desktop, disposable MongoDB, real Chromium with local synthetic HTTP",
+  "focused_cases_passed": 28,
+  "metrics": {
+    "managed_local_worker_elapsed_s": 1.3713,
+    "managed_local_worker_peak_rss": 130854912,
+    "managed_local_claim_to_start_ms": 340.0,
+    "result_original_bson_bytes_moderate": 6663910,
+    "result_original_serialization_s_moderate": 0.0845,
+    "result_original_bytes_moderate": 6504351,
+    "result_mongo_write_s_moderate": 0.0179,
+    "result_mongo_read_s_moderate": 0.0312,
+    "managed_first_pattern_page_s_moderate": 0.0226,
+    "managed_local_cancel_ms": 265,
+    "result_original_bson_bytes_legacy-escaped": 11845666,
+    "result_original_serialization_s_legacy-escaped": 0.2938,
+    "result_original_bytes_legacy-escaped": 41047251,
+    "result_mongo_write_s_legacy-escaped": 0.0318,
+    "result_mongo_read_s_legacy-escaped": 0.057,
+    "managed_first_pattern_page_s_legacy-escaped": 0.0102
+  },
+  "browser": {
+    "status": "PASS",
+    "browser": "Chromium",
+    "transport": "loopback synthetic HTTP",
+    "scenarios": [
+      "retry_polling_and_compact_cancel",
+      "navigation_stale_cursor_and_pagination",
+      "full_export_from_second_page"
+    ],
+    "export_rows": 40
+  },
+  "managed_images": {
+    "status": "PASS",
+    "checks": [
+      "immutable_python_and_nonroot_image",
+      "managed_roles_fail_closed_before_database_io",
+      "native_solvers_and_independent_primal_check",
+      "verified_buffered_http_envelope",
+      "mongodb_three_member_replica_set_started",
+      "api_health_readiness_auth_and_exact_cors",
+      "api_term_without_kill",
+      "api_replica_survived_peer_shutdown",
+      "live_api_survived_mongodb_primary_loss_with_majority_writes"
+    ],
+    "api_start_and_probe_s": 1.5,
+    "api_exit_code": 0,
+    "api_image_bytes": 662584921,
+    "http_envelope": {
+      "bson_job_bytes": 6891945,
+      "canonical_hash": "3a678a1ee9a8c2351f4b36f65397cb1e9aa69c83b8ddca593da2c60f581ea4ab",
+      "part_types": 512,
+      "patterns": 6144,
+      "privileged_http_body_bytes": 6594143,
+      "proof": "GLOBAL_OPTIMAL",
+      "verified": true,
+      "worker_json_bytes": 7082808,
+      "worker_limit_bytes": 8388608
+    },
+    "mongodb_primary_replacement_s": 11.297,
+    "containment": "managed_worker_refused_without_delegation"
+  },
+  "benchmark_resources": {
+    "cpu_affinity": "0-3",
+    "memory_bytes": 9663676416,
+    "network": "none",
+    "containment": "supervised"
+  },
+  "benchmarks": [
+    {
+      "case": "mill-finite-600x100k",
+      "budget_s": 5,
+      "problem_hash": "0217b0f6d5f001aa91e5190b78a4679642ac8c2ca0a68fcf8cf6d7e9483236c4",
+      "status": "GLOBAL_OPTIMAL",
+      "verified": true,
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 49760,
+        "lower": 49760,
+        "normalization": "minimization_key",
+        "gap": 0.0
+      },
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 49760,
+          "proven": true
+        },
+        {
+          "key": "material_cost",
+          "value": 542624000,
+          "proven": true
+        }
+      ],
+      "proof_levels": 2,
+      "proof_formats": [
+        "relaxation/v2",
+        "farley/v3",
+        "stock-prefix/v1"
+      ],
+      "wall_s": 0.8923,
+      "container_cpu_s": 0.749261,
+      "timings": {
+        "first_independent_bound_s": 0.0019,
+        "presolve_s": 0.0022,
+        "first_feasible_s": 0.2132,
+        "best_incumbent_s": 0.31,
+        "heuristics_s": 0.3079,
+        "selection_s": 0.0,
+        "early_certification_s": 0.0167,
+        "total_s": 0.3657,
+        "final_verification_s": 0.0212
+      },
+      "execution_peak_rss_bytes": 70791168,
+      "remaining_descendants": 0,
+      "oom_kills": 0
+    },
+    {
+      "case": "600x100k",
+      "budget_s": 120,
+      "problem_hash": "d2cd4de26cc86c486d7517d5195bae46f9c9f207dec6a486d28242948224cc7c",
+      "status": "FEASIBLE_NOT_PROVEN",
+      "verified": true,
+      "bounds": {
+        "objective": "stock_count",
+        "upper": 35147,
+        "lower": 34941,
+        "normalization": "minimization_key",
+        "gap": 0.005861
+      },
+      "objective_vector": [
+        {
+          "key": "stock_count",
+          "value": 35147,
+          "proven": false
+        },
+        {
+          "key": "scrap_length",
+          "value": 20663400,
+          "proven": false
+        }
+      ],
+      "proof_levels": 0,
+      "proof_formats": [
+        "relaxation/v2",
+        "farley/v2",
+        "farley/v2",
+        "farley/v2",
+        "farley/v2"
+      ],
+      "wall_s": 58.7664,
+      "container_cpu_s": 63.593884,
+      "timings": {
+        "first_independent_bound_s": 0.0019,
+        "presolve_s": 0.0021,
+        "first_feasible_s": 0.1831,
+        "best_incumbent_s": 58.0971,
+        "heuristics_s": 0.1894,
+        "selection_s": 0.0,
+        "early_certification_s": 0.012,
+        "solver_wait_s": 57.8944,
+        "solver_cleanup_s": 0.0,
+        "certification_s": 0.0885,
+        "total_s": 58.2173,
+        "final_verification_s": 0.0166
+      },
+      "execution_peak_rss_bytes": 499027968,
+      "remaining_descendants": 0,
+      "oom_kills": 0
+    }
+  ]
+}

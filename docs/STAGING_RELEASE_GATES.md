@@ -1,5 +1,7 @@
 # Independently auditable staging release gates
 
+[TASK 007B preflight and future authorization](TASK_007B_RELEASE_PREFLIGHT.md) describes the separate synthetic provider probe. The protected staging gates below continue to govern release.
+
 For the managed-cloud candidate and its additional provider acceptance tests, see [TASK 007 staging](TASK_007_MANAGED_CLOUD.md#staging-ve-geri-dönüş). The existing delegated-runtime gate and protected workflow remain authoritative until a reviewed equivalent contract has its own evidence.
 
 No command below deploys the application. Use only this development branch and

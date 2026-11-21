@@ -176,13 +176,17 @@ const Attempts = ({ r }: { r: JobResult }) => {
   );
 };
 
-const Patterns = ({ id, orgId, financial }: { id: string; orgId: string; financial: boolean }) => {
+const Patterns = ({ id, orgId, financial, completedAt }: {
+  id: string; orgId: string; financial: boolean; completedAt?: string | null;
+}) => {
   const { t, mm, num, pct } = useI18n();
   const [zoom, setZoom] = useState(1);
   const [history, setHistory] = useState<(string | undefined)[]>([undefined]);
   const cursor = history.at(-1);
+  const queryClient = useQueryClient();
+  const pageKey = ["job-patterns", orgId, id, financial, completedAt];
   const query = useQuery({
-    queryKey: ["job-patterns", orgId, id, financial, cursor],
+    queryKey: [...pageKey, cursor],
     queryFn: async ({ signal }) => (await api.get<PatternPage>(`/jobs/${id}/patterns`, {
       params: { cursor }, headers: { "X-Org-Id": orgId }, signal,
     })).data,
@@ -192,7 +196,10 @@ const Patterns = ({ id, orgId, financial }: { id: string; orgId: string; financi
     <div>
       <p role="alert" className="text-sm text-[#991B1B]">{errMsg(query.error)}</p>
       {cursor && (
-        <button type="button" className={btn2} onClick={() => setHistory([undefined])}>
+        <button type="button" className={btn2} onClick={() => {
+          void queryClient.invalidateQueries({ queryKey: pageKey });
+          setHistory([undefined]);
+        }}>
           {t("first_patterns")}
         </button>
       )}
@@ -335,7 +342,7 @@ export default function JobDetail() {
   const cancel = async () => {
     try {
       await api.post<Job>(`/jobs/${id}/cancel`, undefined, {
-        headers: orgId ? { "X-Org-Id": orgId } : undefined,
+        headers: orgId ? { "X-Org-Id": orgId } : undefined, params: { compact: true },
       });
     } catch (e) {
       toast.error(errMsg(e));
@@ -379,7 +386,9 @@ export default function JobDetail() {
                 <button
                   className={btn2}
                   onClick={() =>
-                    download(`/jobs/${id}/cutting-list.csv`, `linearopt-${id.slice(0, 8)}.csv`).catch(
+                    download(`/jobs/${id}/cutting-list.csv`, `linearopt-${id.slice(0, 8)}.csv`, {
+                      headers: orgId ? { "X-Org-Id": orgId } : undefined,
+                    }).catch(
                       (e) => toast.error(errMsg(e)),
                     )
                   }
@@ -438,7 +447,8 @@ export default function JobDetail() {
       <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
         <div className="space-y-5">
           {orgId && job.pattern_count > 0 && (
-            <Patterns key={`${orgId}:${id}:${financial}`} id={id} orgId={orgId} financial={financial} />
+            <Patterns key={`${orgId}:${id}:${financial}:${job.completed_at ?? ""}`}
+              id={id} orgId={orgId} financial={financial} completedAt={job.completed_at} />
           )}
         </div>
         <div className="no-print space-y-5">

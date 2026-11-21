@@ -38,7 +38,9 @@ def check_rejection(image, env, expected, *command):
 
 def verify(prefix):
     api, worker, attempt = f"{prefix}:api", f"{prefix}:worker", f"{prefix}:managed-attempt"
-    database, service, replica = f"{prefix}-db", f"{prefix}-api", f"{prefix}-replica"
+    databases = [f"{prefix}-db-{i}" for i in range(3)]
+    database = databases[0]
+    service, replica = f"{prefix}-api", f"{prefix}-replica"
     checked = []
     try:
         for role, image in (("api", api), ("worker", worker), ("managed-attempt", attempt)):
@@ -91,21 +93,26 @@ assert hub._evaluate(cp, result['plan'])[2] == (2,)
         checked.append("verified_buffered_http_envelope")
 
         docker("network", "create", "--internal", prefix)
-        docker("run", "-d", "--name", database, "--network", prefix, "--tmpfs", "/data/db",
-               "--tmpfs", "/data/configdb", "--memory", "2g", MONGO,
-               "--bind_ip_all", "--replSet", "task007", "--wiredTigerCacheSizeGB", "0.25")
-        wait_for(lambda: docker("exec", database, "mongosh", "--quiet", "--eval",
-                                "quit(db.adminCommand({ping:1}).ok === 1 ? 0 : 1)", check=False), "MongoDB")
+        for member in databases:
+            docker("run", "-d", "--name", member, "--network", prefix, "--tmpfs", "/data/db",
+                   "--tmpfs", "/data/configdb", "--memory", "768m", MONGO,
+                   "--bind_ip_all", "--replSet", "task007", "--wiredTigerCacheSizeGB", "0.25")
+        for member in databases:
+            wait_for(lambda: docker("exec", member, "mongosh", "--quiet", "--eval",
+                                    "quit(db.adminCommand({ping:1}).ok === 1 ? 0 : 1)", check=False), "MongoDB")
+        members = [{"_id": i, "host": f"{member}:27017", "priority": 2 if i == 0 else 1}
+                   for i, member in enumerate(databases)]
         docker("exec", database, "mongosh", "--quiet", "--eval",
-               f"quit(rs.initiate({{_id:'task007',members:[{{_id:0,host:'{database}:27017'}}]}}).ok === 1 ? 0 : 1)")
+               f"quit(rs.initiate({{_id:'task007',members:{json.dumps(members)}}}).ok === 1 ? 0 : 1)")
         wait_for(lambda: docker("exec", database, "mongosh", "--quiet", "--eval",
                                 "quit(db.adminCommand({hello:1}).isWritablePrimary ? 0 : 1)", check=False),
                  "MongoDB replica-set primary")
-        checked.append("mongodb_single_member_replica_set_started")
+        checked.append("mongodb_three_member_replica_set_started")
+        seeds = ",".join(f"{member}:27017" for member in databases)
         started = time.monotonic()
         for name in (service, replica):
             docker("run", "-d", "--name", name, "--network", prefix, *SANDBOX,
-                   "-e", f"MONGO_URL=mongodb://{database}:27017/?replicaSet=task007", "-e", "DB_NAME=linearopt_007_smoke",
+                   "-e", f"MONGO_URL=mongodb://{seeds}/?replicaSet=task007", "-e", "DB_NAME=linearopt_007_smoke",
                    "-e", f"CORS_ORIGINS={ORIGIN}", "-e", f"CLERK_AUTHORIZED_PARTIES={ORIGIN}", api)
         request = """
 import json, urllib.request, urllib.error
@@ -138,11 +145,34 @@ assert 'Access-Control-Allow-Origin' not in call('/api/jobs',400,'OPTIONS',heade
         checked.append("api_term_without_kill")
         docker("exec", replica, "python", "-c", request)
         checked.append("api_replica_survived_peer_shutdown")
+        mongo_check = """
+import os, sys
+from pymongo import MongoClient
+from pymongo.write_concern import WriteConcern
+with MongoClient(os.environ['MONGO_URL'], serverSelectionTimeoutMS=3000) as client:
+    hello = client.admin.command('hello')
+    assert (hello['primary'].split(':')[0] == sys.argv[1]) == (sys.argv[2] == 'before')
+    coll = client[os.environ['DB_NAME']].preflight.with_options(write_concern=WriteConcern(w='majority', j=True))
+    if sys.argv[2] == 'after':
+        assert coll.find_one({'_id': 'before'}) == {'_id': 'before'}
+    coll.replace_one({'_id': sys.argv[2]}, {'_id': sys.argv[2]}, upsert=True)
+"""
+        docker("exec", replica, "python", "-c", mongo_check, database, "before")
+        failover_start = time.monotonic()
+        # Only the run-owned primary is stopped. A surviving majority must elect
+        # a different primary and honor both the pre-election and post-election writes.
+        docker("stop", "-t", "10", database)
+        wait_for(lambda: docker("exec", replica, "python", "-c", mongo_check, database, "after", check=False),
+                 "MongoDB majority after primary replacement")
+        docker("exec", replica, "python", "-c", request)
+        failover_s = round(time.monotonic() - failover_start, 3)
+        checked.append("live_api_survived_mongodb_primary_loss_with_majority_writes")
         return {"status": "PASS", "checks": checked, "api_start_and_probe_s": startup_s,
                 "api_exit_code": exit_code, "api_image_bytes": image_bytes, "http_envelope": envelope,
+                "mongodb_primary_replacement_s": failover_s,
                 "containment": "managed_worker_refused_without_delegation"}
     finally:
-        docker("rm", "-f", service, replica, database, check=False)
+        docker("rm", "-f", service, replica, *databases, check=False)
         docker("network", "rm", prefix, check=False)
         docker("image", "rm", api, worker, attempt, check=False)
 

@@ -25,8 +25,9 @@ def main():
         dispatch = ManagedDispatch(db.delegate, provider)
         if args.prepare and not dispatch.prepare(*args.prepare):
             return 3
-        dispatch.reconcile()
-        return 0
+        state = dispatch.reconcile()
+        print(f"managed_reconciliation={state}")
+        return 4 if state == "unavailable" else 0
     finally:
         provider.session.close()
         client.close()

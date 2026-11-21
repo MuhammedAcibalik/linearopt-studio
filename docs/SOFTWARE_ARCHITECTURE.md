@@ -21,6 +21,8 @@ Use the Vercel static Vite SPA, a Cloud Run HTTP service for FastAPI and a priva
 
 ADR-004 implementation adds a MongoDB-backed single-flight launch intent and one-shot worker that keeps the delegated Linux gate. Provider-safe recovery holds admissions across lost responses and provider execution termination. Large results use bounded pattern slices over immutable job results. [TASK 007A implementation and acceptance boundary](TASK_007A_MANAGED_EXECUTION.md)
 
+TASK 007B requires a bound execution UID and unambiguous provider termination evidence. Commercial concurrency is a future MongoDB transactional admission design with per-attempt reconciliation and explicit regional quotas. [Preflight and release decision](TASK_007B_RELEASE_PREFLIGHT.md)
+
 ## Modules
 - `backend/optimization/` canonical, physical, patterns, verifier, exact_engine, adapter_cpsat, adapter_highs, hub
 - `backend/core.py` identity, tenancy (Principal, Repo), RBAC (8 roles), entitlements, audit

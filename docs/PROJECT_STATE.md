@@ -14,4 +14,6 @@ TASK 007, Vercel statik SPA ile Cloud Run API ve Atlas ayrımını seçti. OCI r
 
 TASK 007A, tek denemelik Worker ve dayanıklı sağlayıcı uzlaştırması ile sayfalı HTTP desen teslimini ekledi. Mevcut devredilmiş cgroup Worker şartı korunuyor. [Yaşam döngüsü, HTTP sözleşmesi ve staging probu](TASK_007A_MANAGED_EXECUTION.md)
 
+TASK 007B, sağlayıcı UID ve terminal kanıtını, restore readiness ve büyük sonuçla yarışan iptali sertleştirdi. Ticari çoklu execution tasarımı ve harcama/onay sınırı belgelendi. [Yerel ön kontrol ve staging yetkileri](TASK_007B_RELEASE_PREFLIGHT.md)
+
 Üretim açılışı blokeli. Yerel Docker çalıştırıcısında yetki devredilmiş cgroup v2 iş izolasyonu bulunmuyor. Korunan staging koşusu ve harici uyarı teslimatı ayrı doğrulama gerektiriyor. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)

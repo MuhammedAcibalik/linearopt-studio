@@ -174,12 +174,13 @@ async def live():
 @app.get("/api/ready", responses={200: {"model": ReadyOut}, 503: ERROR_RESPONSES[503]})
 async def ready():
     from clerk_auth import configuration_status
-    import containment
     await health()
     identity = configuration_status()
     storage = bool(getattr(app.state, "storage_ready", False))
     if not identity["configured"] or not storage or not getattr(app.state, "identity_ready", False):
         raise HTTPException(503, "Application prerequisites unavailable")
+    if await db["_linearopt_recovery"].find_one({"_id": "restore", "state": {"$ne": "ready"}}, {"_id": 1}):
+        raise HTTPException(503, "Restore quarantine active")
     hard = bool(await db.worker_telemetry.find_one({"hard_isolation_available": True, "restore_quarantined": {"$ne": True},
         "$expr": {"$gt": ["$last_seen", {"$dateSubtract": {"startDate": "$$NOW", "unit": "second", "amount": 30}}]}}, {"id": 1}))
     if identity["environment"] == "live" and not hard:

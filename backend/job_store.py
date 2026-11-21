@@ -373,14 +373,15 @@ class JobStore:
             self.release(claim["org_id"], claim["id"])
         return bool(changed)
 
-    def cancel(self, org_id, jid):
+    def cancel(self, org_id, jid, projection=None):
+        projection = projection or {"_id": 0}
         job = self.jobs.find_one_and_update({"org_id": org_id, "id": jid, "state": {"$in": NONTERMINAL}},
             [{"$set": {"cancel_requested": True, "cancel_requested_at": {"$ifNull": ["$cancel_requested_at", "$$NOW"]}, "updated_at": ISO_NOW,
                 "state": {"$cond": [{"$in": ["$state", ["VALIDATING", "QUEUED"]]}, "CANCELLED", "$state"]}}},
              {"$set": {"result_status": {"$cond": [{"$eq": ["$state", "CANCELLED"]}, "CANCELLED", "$result_status"]},
                        "completed_at": {"$cond": [{"$eq": ["$state", "CANCELLED"]}, ISO_NOW, "$completed_at"]}}}],
-            return_document=ReturnDocument.AFTER, projection={"_id": 0})
-        job = job or self.jobs.find_one({"org_id": org_id, "id": jid}, {"_id": 0})
+            return_document=ReturnDocument.AFTER, projection=projection)
+        job = job or self.jobs.find_one({"org_id": org_id, "id": jid}, projection)
         if not job:
             raise HTTPException(404, "Not found")
         if job["state"] in TERMINAL:

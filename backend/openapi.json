@@ -4878,6 +4878,16 @@
               "title": "Jid",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "compact",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Compact",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

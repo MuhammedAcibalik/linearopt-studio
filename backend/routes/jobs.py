@@ -167,10 +167,15 @@ async def job_patterns(jid: str, p: Principal = Depends(require("job:read")),
 
 
 @router.post("/jobs/{jid}/cancel", responses={200: {"model": JobOut}, **ERROR_RESPONSES})
-async def cancel_job(jid: str, p: Principal = Depends(require("job:cancel"))):
+async def cancel_job(jid: str, p: Principal = Depends(require("job:cancel")), compact: bool = False):
     await Repo("jobs", p).get(jid, {"_id": 1})
+    # A racing completion can leave a large result. Return a bounded mutation
+    # receipt so the caller can refresh /status without interpreting 413 as failure.
+    projection = {"_id": 0, "id": 1, "org_id": 1, "name": 1, "created_by": 1, "mode": 1, "time_limit_s": 1,
+                  "state": 1, "created_at": 1, "updated_at": 1, "cancel_requested": 1,
+                  "completed_at": 1} if compact else None
     try:
-        job = await run_in_threadpool(JobStore(core.db.delegate).cancel, p.org_id, jid)
+        job = await run_in_threadpool(JobStore(core.db.delegate).cancel, p.org_id, jid, projection)
     except PyMongoError:
         raise HTTPException(503, "Cancellation outcome unavailable; retry the same request") from None
     await audit(p, "job.cancel", "job", jid)

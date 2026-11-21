@@ -1,0 +1,51 @@
+# TASK 007B — Yerel yayın öncesi doğrulama
+
+Taban `d3ef19e8ac67d280a589211934dabcce09ff611b`. Kapsam Windows 11, mevcut Docker Desktop, sentetik veri ve GitHub-hosted CI. Bulut başlatma ve faturalandırma bu koşunun dışında. [007A sözleşmesi](TASK_007A_MANAGED_EXECUTION.md)
+
+## Bağımsız kod denetimi
+
+| Alan | Yerel doğrulama ve değişiklik |
+| --- | --- |
+| İş sahipliği | MongoDB JobStore otoritesi, generation/UUID CAS, launch niyeti, iki deneme sınırı ve tek tüketim korundu. Sağlayıcı belirsizliği nedeniyle ikinci POST gönderilmediği kesilen yerel TCP bağlantısıyla test edildi. Sağlayıcı durumu beklenirken tenant rezervasyonu tutulur. |
+| Sağlayıcı kimliği | 007A yalnızca yürütme adını saklıyordu. Envanter/LRO artık bağlama için adaydır. Ayrı GET ile ad, değişmez UUIDv4 UID ve opak argüman doğrulanır. Bağlı UID değişirse ya da GET 404/503 dönerse niyet çözülmez. Aynı kimliğe ait yinelenen envanter satırı tek kayıt sayılır. Tamamlanmamış tarama, çelişkili kayıt ve provider kaybı release kanıtı taşımaz. |
+| Sonlanma ve iptal | 007A’nın gevşek kontrolü yanlış tip veya çelişkili sayaç kabul edebiliyordu. Terminal kararında geçerli zaman, tam bir task, sıfır çalışan ve retry, tam bir terminal sayaç birlikte gerekir. İptal yalnız güncel fence ve sağlayıcı etag ile gider. CAS’a uymayan geç cevap durumu veya kotayı değiştirmez. CLI belirsiz bekleme ve sağlayıcı erişim hatasını görünür kılar. [Execution](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions) · [Cancel](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions/cancel) |
+| Worker ve lease | CLI hard cgroup kontrolünden geçmeden DB erişimine başlamaz. Yerel gerçek süreç testleri tek denemeyi, kaynak reddini, active cancel ve DB hatasında temizliği kapsar. Yönetilen execution dururken normal lease taraması sahipliği devralamaz. Opak kanıt olmadığı sürece requeue yok. |
+| API ve restore | Açılış kontrolüne ek olarak readiness güncel restore marker’ı okur. Açılıştan sonra karantina eklenmesi 503 üretir. `live` ve `health` işlevleri ayrıdır. Bir Mongo primary’nin kapatıldığı üç üyeli yerel replica setinde önceki majority yazımı geri okundu ve yeni yazım yapıldı. Örtüşen iki API başlatılıp biri durduruldu. Sağlayıcı/worker revizyon geçişinde yeni dispatch’i durdur, bütün niyetleri terminal kanıtla kapat, sonra eski binary’ye geç. Eski ve yeni dispatcher’ın aynı anda provider çağırması kabul kapsamı dışında. |
+| Büyük sonuçlar | Kiracı kapsamlı Mongo slice, depolanmış desen sırası, stale cursor 409, tek aşırı desen 413 ve eksiksiz fiziksel CSV. Desen adetleri/sabit noktalı mm korunur. Tamamlanmayla yarışan iptal için tarayıcı `?compact=true` kullanır. Bu, başarılı durum okumasının büyük ayrıntı nedeniyle 413 vermesini önler. CSV isteğinde kiracı açıkça taşınır. |
+| Tarayıcı ve Clerk | Gerçek Chromium/JobDetail, loopback sentetik HTTP ile retry, kompakt iptal, stale cursor, ileri/geri ve ikinci sayfadan tam indirmeyi çalıştırır. FastAPI/Mongo testleri ayrı HTTP rotalarını ve gerçek tenant yetki kararını ölçer. Sentetik Clerk upstream, Authorization ve iki ayrı SameSite cookie satırını koruma, sahte forwarded IP reddi ve edge cache engelini doğrular. Gerçek Clerk oturumu ve Vercel/CDN zinciri açık. |
+
+Cloud Run v2 fixture ve loopback HTTP testi **simülasyon**. Üretim transport URL’leri değişmez. Test adapter yalnız izin verilen iki hostun hazırlanmış isteğini 127.0.0.1’e yönlendirir. Metadata header, bearer, POST override ve etag, LRO, sayfa token’ı, kesilen bağlantı, 404, 503 ve geç terminal kayıtları tel üzerinde sınanır. [Run](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs/run) · [Inventory](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions/list)
+
+## Ticari eşzamanlılık için sonraki tasarım
+
+`managed_provider_single_flight` tek provider Job başına en çok bir çözümlenmemiş niyet tutar. Bu, ilk probda olay eşleştirmeyi ve harcama sınırını basitleştirir. Belirsiz POST tek slotu tamamen kilitleyebilir. 007’deki 2/8/40 peak hedefleri için bu profil uygun değil.
+
+1. Aynı MongoDB/JobStore içinde provider havuzu için sınırlı slot defteri eklenir. Tek replica-set transaction mevcut tenant admission, global ve tenant üst limit, iş/generation ve benzersiz UUID rezervasyonunu atomik bağlar. Kontrol düzlemi POST’u transaction dışındadır. Belirsiz commit, aynı attempt kimliğinin majority okunmasıyla çözülür. Eski standalone yol için single-flight korunur.
+2. Her deneme kendi kalıcı `prepared → sending` CAS’ına ve LRO/UID makbuzuna sahip olur. Kontrol düzlemi sırasına göre iş başına bağımsız iptal uygulanır. Kota veya 429 baskısında yeni niyetler bekler. Başka tenant’ın kuyruğunu sürekli geri itmemek için mevcut adil aday sırası korunur. Bölge/project API, CPU, bellek ve VPC IP kotalarının en düşüğü üst sınır olur.
+3. Bilinen UID için doğrudan GET. Belirsizler için Job başına ortak sınırlı envanter taraması ve kalıcı ilerleme, yakın zaman penceresinde örtüşmeli tarama. İlk GET’den önce biten işler terminal kaydıyla eşleşebilir. Silinmiş/kayıp execution ve eksik pencere belirsizliği tutar. Yeni POST sağlam başlatmama kanıtı veya doğrulanmış terminal sonrası yeni generation ile mümkündür. İş rezervasyonu kanıta bağlı CAS ile bir kez bırakılır. Belirsiz slot, alarm ve operatör incelemesiyle görünür kalır.
+4. Uygulama için kabul eşiği eşzamanlı çok tenant fault matrix, commit/POST/ack sınırında SIGKILL, failover, çoklu birincil aday gözlemi, deadline, komşu canlılığı, duplicate/race/stale cancellation ve sayaç kaçaklarının bağımsız denetimi. Bu değişiklik 007B’de uygulanmadı.
+
+## Gelecekteki yetkilendirme sınırı
+
+**İlk onay yalnız izole provider probu için.** Önerilen bölge `us-central1`. Ayrı geçici GCP proje veya önceden ayrılmış eşdeğer kapsam, Cloud Run API, tek Artifact Registry deposu, SHA/digest sabitli sentetik imaj, tek Cloud Run Job, özel çalışma ve gözlemci kimlikleri. Üretilen veri yalnız arıza modunun sentetik logu. API Service, Cloud NAT, VPC bağlantısı, Atlas, Vercel, Clerk ve müşteri verisi ilk prob kapsamı dışında.
+
+- Operatör/sağlayıcı kimliği **hedef Job** üzerinde `run.jobs.run`, `run.jobs.runWithOverrides`, `run.executions.list`, `run.executions.get`, `run.executions.cancel`; ayrılmış proje/bölge için `run.operations.get`. Scope mutabakatı sağlanamazsa test bekler. Salt okunur gözlemciye `run.executions.get/list`, `run.operations.get`, `logging.logEntries.list`, kaynak ölçümü gerekirse `monitoring.timeSeries.list`. Probe runtime kimliğine uygulama, Secret Manager ve dispatch yetkisi verilmez. [Cloud Run IAM](https://docs.cloud.google.com/run/docs/reference/iam/roles)
+- Ayrı kurulum/temizlik kimliği için kullanıldığı kadar `serviceusage.services.enable`, `run.jobs.create/get/update/delete`, registry create/upload/download/delete ve etkilenen hizmet hesabında `iam.serviceAccounts.actAs`. Proje, faturalama bağlantısı, budget kurulumu, IAM bağlama, imaj yükleme ve kaynak silme her biri kullanıcı onayına tabi. Statik hizmet hesabı anahtarı yok.
+- En çok **8 execution**, her execution **1 task**, paralellik **1**, provider retry **0**, normalde aynı anda **1 execution**. Yalnız komşu canlılığı senaryosu için ayrıca **2** eşzamanlı execution izni. Her execution task deadline **120 sn**. Operatör sayacı ve çağrı kaydı, çağrı cevabı kaybolsa bile sekiz sınırını tüketir. Ambiguous POST tekrar gönderilmez. Toplam plan 8 × 120 sn, SIGTERM grace için 8 × 10 sn ek senaryo.
+- Yayımlanmış Tier 1 vCPU/GiB-sn birimleriyle 4 vCPU/8 GiB referans **0,08448 USD**. Her çalışmada tam 10 sn grace eklenirse **0,09152 USD**. 1 vCPU/256 MiB aday prob için aynı varsayım **0,01776 / 0,01924 USD**. 60 sn minimum ve instance startup/sonlanma süreleri faturayı etkiler. Vergi, registry, log, metrik, ağ/egress, proje ve varsa sonradan istenecek Atlas/Vercel/Clerk giderleri hariç. Toplam harcama garantisi yok. [Cloud Run fiyatı](https://cloud.google.com/run/pricing) · [Container yaşam döngüsü](https://docs.cloud.google.com/run/docs/container-contract)
+- Önerilen proje bazlı **1 USD** bildirim bütçesi ve %50/%90/%100 alarmları onaydan önce netleştirilmeli. Billing alert harcamayı durdurmaz. Task/eşzamanlılık sınırı, kısa deneme penceresi ve kapatma sorumlusu ayrıca yazılı olur. Testten sonra bütün execution’lar terminal, yeni launch kapalı, kayıtlar redakte ve kanıt doğrulanmış olmalıdır. Ardından geçici Job, image/depo, roller/kimlikler ve onaylı geçici proje kapsamı silinir, billing/asset envanteri kontrol edilir. Kimliği kayıp execution varken temizleme kanıtı açık kalır. [Billing budgets](https://docs.cloud.google.com/billing/docs/how-to/budgets)
+
+## Canlı kabul listesi
+
+- Cloud Run’daki gerçek request/LRO/UID/etag şekli, görünürlük, kayıp ack sonrası keşif, iptal ve zaman aşımı.
+- İş başına CPU/RAM/PID/swap, tmpfs, OOM, supervisor SIGKILL, kalan süreç ve komşu execution sağlığı. Task network ve metadata erişim sınırı. Sonuçlar dış gözlemciyle doğrulanmalı. Hard containment eşdeğerliği ayrıca kabul edilir.
+- Sonraki ayrı entegrasyon onayında private Atlas/TLS ve failover, gerçek Clerk oturumu ve SameSite, Vercel edge cache ve trusted ingress, büyük indirme ve gerçek rollout/rollback.
+- Korunan staging, backup/restore ve harici uyarılar mevcut release gate’lerine göre. Karma malzeme 1.800×200.000 performans farkı açık takip.
+
+## Yerel makbuz ve karar
+
+`pytest tests/test_managed_jobs.py tests/test_large_job_http.py tests/test_cloud_run_wire.py` izole MongoDB ile 28/28 geçti. `pnpm --dir frontend exec node e2e/release-preflight.mjs` mevcut Chromium ile üç senaryo ve 40 CSV satırı doğruladı. `python backend/scripts/smoke_managed_images.py --output <yeni-geçici-dosya>` ile yerel primary değişimi ve majority okuma/yazma 11,297 sn içinde gözlendi. Sağlayıcı simülasyonu **PASS**, canlı sağlayıcı **NOT VERIFIED**.
+
+5 sn sonlu stok 49.760 / 542.624.000 sent iki seviyede kanıtlı. 120 sn 600×100.000 profili 35.147 / 34.941 ve %0,5861 açık. Kanonik özetler 007A ile aynı. Duvar süreleri 0,892 ve 58,766 sn. [Yerel ölçüm ve profil makbuzu](profiles/task007b-release-preflight.json)
+
+**READY FOR AUTHORIZED STAGING** yalnız izole sentetik provider probu için. Uygulama için managed containment kabulü ve ticari eşzamanlılık açık kalır.

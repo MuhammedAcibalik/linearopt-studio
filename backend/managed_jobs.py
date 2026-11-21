@@ -1,4 +1,5 @@
 """Cloud Run launch/reconciliation over the existing JobStore fence."""
+from datetime import datetime
 import re
 from uuid import UUID, uuid4
 
@@ -57,7 +58,7 @@ class CloudRunJobs:
             raise ProviderUnavailable("Cloud Run operation unavailable") from None
 
     def launch(self, token, timeout_s):
-        if not valid_attempt(token) or not 1 <= timeout_s <= 3720:
+        if not valid_attempt(token) or type(timeout_s) is not int or not 1 <= timeout_s <= 3720:
             raise ValueError("Invalid managed attempt")
         return self._call("POST", self.parent + ":run", json={"overrides": {
             "taskCount": 1, "timeout": f"{timeout_s}s",
@@ -73,8 +74,8 @@ class CloudRunJobs:
     def get(self, name):
         return self._call("GET", self._execution(name))
 
-    def cancel(self, name):
-        self._call("POST", self._execution(name) + ":cancel", json={})
+    def cancel(self, name, etag):
+        self._call("POST", self._execution(name) + ":cancel", json={"etag": etag})
 
     def find(self, token, operation=None):
         prefix = self.parent.split("/jobs/", 1)[0] + "/operations/"
@@ -86,9 +87,9 @@ class CloudRunJobs:
             for field in ("response", "metadata"):
                 item = acknowledgement.get(field)
                 if execution_matches(item, self.parent, token):
-                    return [self.get(item["name"])]
+                    return [item]
         params = {"pageSize": 100, "showDeleted": "true"}
-        matches = []
+        matches = {}
         for _ in range(5):
             page = self._call("GET", self.parent + "/executions", params=params)
             executions = page.get("executions", [])
@@ -97,9 +98,9 @@ class CloudRunJobs:
             for item in executions:
                 if execution_matches(item, self.parent, token):
                     self._execution(item.get("name"))
-                    matches.append(item)
+                    matches[(item["name"], item["uid"])] = item
             if not page.get("nextPageToken"):
-                return matches
+                return list(matches.values())
             params["pageToken"] = page["nextPageToken"]
         # Do not turn an incomplete scan into proof of uniqueness or absence.
         raise ProviderUnavailable("Execution reconciliation window exceeded")
@@ -113,14 +114,29 @@ def execution_matches(item, parent, token):
     containers = item["template"].get("containers")
     return (
         isinstance(name, str) and name.startswith(prefix) and EXECUTION_NAME.fullmatch(name[len(prefix):])
+        and valid_attempt(item.get("uid"))
+        and item.get("job", parent) == parent
         and isinstance(containers, list) and any(isinstance(c, dict) and c.get("name") == "solver"
                 and c.get("args") == [token] for c in containers)
     )
 
 
 def terminal_execution(item):
-    return bool(item.get("completionTime") and not item.get("reconciling") and item.get("taskCount") == 1
-                and any(item.get(field) == 1 for field in ("succeededCount", "failedCount", "cancelledCount")))
+    completed = item.get("completionTime")
+    if not isinstance(completed, str) or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})", completed):
+        return False
+    try:
+        datetime.fromisoformat(completed)
+    except ValueError:
+        return False
+    counts = [item.get(field, 0) for field in ("succeededCount", "failedCount", "cancelledCount")]
+    retried = item.get("retriedCount", 0)
+    return (item.get("reconciling", False) is False and type(retried) is int and retried == 0
+            and type(item.get("taskCount")) is int
+            and item["taskCount"] == 1 and type(item.get("runningCount", 0)) is int
+            and item.get("runningCount", 0) == 0 and all(type(n) is int and n in (0, 1) for n in counts)
+            and sum(counts) == 1)
 
 
 class ManagedDispatch:
@@ -131,8 +147,8 @@ class ManagedDispatch:
 
     def prepare(self, org_id, job_id):
         candidate = self.jobs.find_one({"org_id": org_id, "id": job_id, "state": "QUEUED"},
-                                       {"id": 1, "org_id": 1, "execution_generation": 1})
-        if candidate:
+                                       {"id": 1, "org_id": 1, "execution_generation": 1, "time_limit_s": 1})
+        if candidate and type(candidate.get("time_limit_s")) is int and 1 <= candidate["time_limit_s"] <= 3600:
             claim = self.store.claim(candidate, MANAGED_OWNER, str(uuid4()), managed_job=self.provider.parent)
             return claim["execution_id"] if claim else None
         return None
@@ -143,9 +159,10 @@ class ManagedDispatch:
              "managed_attempt": 1, "cancel_requested": 1, "time_limit_s": 1})
         if job:
             try:
-                self.advance(job)
+                return self.advance(job)
             except ProviderUnavailable:
-                pass  # The durable intent remains visible for bounded polling and operator review.
+                return "unavailable"
+        return "idle"
 
     def advance(self, job):
         token, intent = job["execution_id"], job["managed_attempt"]
@@ -156,8 +173,8 @@ class ManagedDispatch:
         if intent["phase"] == "prepared":
             if job.get("cancel_requested"):
                 # A prepared-only attempt cannot have made a provider call.
-                self._resolved({**fence, "managed_attempt.phase": "prepared", "cancel_requested": True})
-                return
+                resolved = self._resolved({**fence, "managed_attempt.phase": "prepared", "cancel_requested": True})
+                return "resolved" if resolved else "pending"
             sent = self.jobs.update_one({**fence, "managed_attempt.phase": "prepared",
                                         "cancel_requested": {"$ne": True}},
                 [{"$set": {"managed_attempt.phase": "sending",
@@ -170,30 +187,40 @@ class ManagedDispatch:
                         r"projects/[a-z0-9-]+/locations/[a-z0-9-]+/operations/[A-Za-z0-9_-]{1,160}", operation):
                     self.jobs.update_one({**fence, "managed_attempt.phase": "sending"},
                                          {"$set": {"managed_attempt.operation": operation}})
-            return
+            return "pending"
         name = intent.get("execution")
-        if name:
-            match = self.provider.get(name)
-            if match.get("name") != name or not execution_matches(match, self.provider.parent, token):
-                raise ProviderUnavailable("Provider execution identity changed")
-        else:
+        uid = intent.get("execution_uid")
+        if not name:
             matches = self.provider.find(token, intent.get("operation"))
             if len(matches) != 1:
                 # Absence and conflicting provider executions are both indeterminate.
-                return
-            match = matches[0]
-            if not execution_matches(match, self.provider.parent, token):
+                return "pending"
+            observed = matches[0]
+            if not execution_matches(observed, self.provider.parent, token):
                 raise ProviderUnavailable("Provider execution identity mismatch")
-            name = match["name"]
+            name, uid = observed["name"], observed["uid"]
+        match = self.provider.get(name)
+        if (not execution_matches(match, self.provider.parent, token) or match["name"] != name
+                or (uid and uid != match["uid"])):
+            raise ProviderUnavailable("Provider execution identity changed")
+        if not intent.get("execution_uid"):
+            # An older prepared deployment may have bound only the name.
             bound = self.jobs.update_one({**fence, "managed_attempt.phase": "sending",
-                                          "managed_attempt.execution": {"$exists": False}},
-                                         {"$set": {"managed_attempt.execution": name}})
+                                          "managed_attempt.execution": intent.get("execution"),
+                                          "managed_attempt.execution_uid": {"$exists": False}},
+                                         {"$set": {"managed_attempt.execution": name,
+                                                   "managed_attempt.execution_uid": match["uid"]}})
             if not bound.modified_count:
-                return
+                return "pending"
+        bound_fence = {**fence, "managed_attempt.execution": name, "managed_attempt.execution_uid": match["uid"]}
         if terminal_execution(match):
-            self._resolved({**fence, "managed_attempt.execution": name}, match)
-        elif job.get("cancel_requested"):
-            self.provider.cancel(name)
+            return "resolved" if self._resolved(bound_fence, match) else "pending"
+        etag = match.get("etag")
+        if job.get("cancel_requested") and self.jobs.find_one({**bound_fence, "cancel_requested": True}, {"_id": 1}):
+            if not isinstance(etag, str) or not etag or len(etag) > 256:
+                raise ProviderUnavailable("Missing execution version for cancellation")
+            self.provider.cancel(name, etag)
+        return "pending"
 
     def _resolved(self, fence, execution=None):
         timings = {key: value for key, value in (execution or {}).items()
@@ -204,6 +231,7 @@ class ManagedDispatch:
         job = self.jobs.find_one_and_update(fence, [{"$set": {
             "managed_receipt": {"provider_job": "$managed_attempt.provider_job",
                                 "execution": "$managed_attempt.execution",
+                                "execution_uid": "$managed_attempt.execution_uid",
                                 "timings": literal(timings),
                                 "generation": "$execution_generation", "resolved_at": "$$NOW"},
             "managed_resolution": {"$cond": [{"$in": ["$state", list(ACTIVE)]},
@@ -223,6 +251,7 @@ class ManagedDispatch:
             projection={"org_id": 1, "id": 1, "state": 1})
         if job and job["state"] in TERMINAL:
             self.store.release(job["org_id"], job["id"])
+        return job is not None
 
 
 def consume_attempt(store, token):

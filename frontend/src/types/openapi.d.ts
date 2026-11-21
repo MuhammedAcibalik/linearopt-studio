@@ -2063,7 +2063,9 @@ export interface operations {
     };
     cancel_job_api_jobs__jid__cancel_post: {
         parameters: {
-            query?: never;
+            query?: {
+                compact?: boolean;
+            };
             header?: never;
             path: {
                 jid: string;
