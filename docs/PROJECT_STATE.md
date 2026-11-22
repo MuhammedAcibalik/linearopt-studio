@@ -24,4 +24,6 @@ TASK 009B, gerçek Clerk ekranındaki mobil taşmayı, katalog sayfalamayı ve p
 
 TASK 009C, gerçek Clerk giriş ve kayıt ekranına Türkçe ve İngilizce geçişi ekledi. Optimizasyon formu artık mevcut proje ve malzeme API’leriyle arama ve sayfalama yapıyor. Doğrulanamayan proje iş gönderimini, katalogdan kaldırılan malzeme stok değişimini durduruyor. [Yerelleştirme, büyük katalog kabulü ve kanıt indeksi](TASK_009C_LOCALIZATION_CATALOG.md)
 
+TASK 009E, 009D’de doğrulanan üç bulguyu ele aldı. Açılış cetveli SVG ile hizalı, figür açıklaması örnek segmentlerden türetiliyor ve panelde 600 px altında oluşturma zamanı iş adıyla birlikte gösteriliyor. [Ölçümler, kararlar ve kanıt indeksi](TASK_009E_TARGETED_UX_FIXES.md)
+
 Üretim açılışı blokeli. Yerel Docker çalıştırıcısında yetki devredilmiş cgroup v2 iş izolasyonu bulunmuyor. Korunan staging koşusu ve harici uyarı teslimatı ayrı doğrulama gerektiriyor. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)

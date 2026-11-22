@@ -11,7 +11,7 @@ const FILL: Record<SegmentKind, string> = {
   scrap: "var(--cut-scrap)",
 };
 
-const KIND_LABEL: Record<Lang, Record<SegmentKind, string>> = {
+export const KIND_LABEL: Record<Lang, Record<SegmentKind, string>> = {
   tr: {
     part: "Parça",
     kerf: "Kerf",
@@ -52,9 +52,10 @@ export const Legend = () => {
 export interface CuttingBarProps {
   pattern: Pick<CuttingPatternData, "id" | "stock_length" | "segments">;
   zoom?: number;
+  showRuler?: boolean;
 }
 
-export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1 }: CuttingBarProps) {
+export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1, showRuler }: CuttingBarProps) {
   const { lang, mm } = useI18n();
   const stockLength = pattern.stock_length;
   const barHeight = 36;
@@ -71,6 +72,15 @@ export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1 }: Cuttin
       tabIndex={zoom > 1 ? 0 : undefined}
     >
       <div className="pattern-track" style={{ width: `${zoom * 100}%` }}>
+      {showRuler && (
+        <div className="pattern-ruler tnum mb-1 h-4 text-[11px] text-muted-foreground" aria-hidden="true">
+          {[0, .25, .5, .75, 1].map((fraction) => (
+            <span key={fraction}>
+              {mm(stockLength * fraction).slice(0, -3)}
+            </span>
+          ))}
+        </div>
+      )}
       <svg
         className="pattern-svg"
         viewBox={`0 0 100 ${barHeight}`}

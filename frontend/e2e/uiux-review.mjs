@@ -8,6 +8,7 @@ import react from "@vitejs/plugin-react";
 import { createServer } from "vite";
 import { checkCatalog } from "./uiux-catalog.mjs";
 import { checkDirectories } from "./uiux-directories.mjs";
+import { checkTargeted } from "./uiux-targeted.mjs";
 import { uiuxFixture } from "./uiux-fixtures.mjs";
 import { auditLayout, scanAccessibility, widths } from "./uiux-layout.mjs";
 
@@ -43,6 +44,7 @@ const layouts = [];
 const errors = [];
 const metrics = [];
 const scans = [];
+const targeted = { ruler: [], figure: [], jobs: [] };
 let status = "FAIL";
 let browser;
 
@@ -490,6 +492,9 @@ try {
     }
     await page.setViewportSize({ width: 375, height: 950 });
     await page.evaluate(() => localStorage.removeItem("lo.org"));
+    await checkTargeted({ page, origin, evidence, phase, cdp, receipt: targeted });
+    cases.push("landing_ruler_svg_coordinate_alignment", "landing_figure_localized_cutting_description", "dashboard_mobile_job_timestamps");
+    await page.setViewportSize({ width: 375, height: 950 });
     await checkDirectories(page, origin, evidence, phase === "after", events);
     cases.push("directory_pagination_stock_update_project_creation_and_reuse");
     assert.equal(scans.length, 31);
@@ -532,7 +537,7 @@ try {
     Object.values(budget).some(({ bytes, max }) => !bytes || bytes > max);
   const preloadedTurkish = status === "PASS" && /clerk-tr-/.test(await readFile(path.join(root, "build", "index.html"), "utf8").catch(() => ""));
   if (budgetFailed || preloadedTurkish) status = "FAIL";
-  await writeFile(path.join(evidence, "receipt.json"), JSON.stringify({ phase, browserName, status, cases, accessibility, contrast, scans, layouts, metrics, bundles, entryJavascriptGzip, budget, errors }, null, 2));
+  await writeFile(path.join(evidence, "receipt.json"), JSON.stringify({ phase, browserName, status, cases, accessibility, contrast, scans, layouts, metrics, targeted, bundles, entryJavascriptGzip, budget, errors }, null, 2));
   console.log(JSON.stringify({ phase, browserName, status, cases: cases.length, layouts: layouts.length, scanned: scans.length,
     layoutFailures: layouts.filter((entry) => entry.issues?.length).length,
     accessibilityFailures: scans.filter((scan) => scan.violations.length).length, errors }));

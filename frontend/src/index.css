@@ -220,6 +220,10 @@ table th {
 .landing-title { max-width: 16ch; font-size: clamp(2.2rem, 5.1vw, 4.35rem); font-weight: 750; line-height: 1.03; letter-spacing: -.055em; overflow-wrap: anywhere; }
 .landing-demo { min-width: 0; padding: clamp(.65rem, 2vw, 1.65rem); border: 1px solid var(--color-border); border-radius: var(--radius); background-color: var(--color-background); background-image: radial-gradient(#a8b5cf 1px, transparent 1px); background-size: 1.1rem 1.1rem; }
 .landing-demo-card { min-width: 0; padding: clamp(.75rem, 2vw, 1.25rem); border: 1px solid var(--color-border); border-radius: var(--radius); background: white; box-shadow: 0 6px 20px #18243d18; }
+.pattern-ruler { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) 0; }
+.pattern-ruler > span { width: max-content; translate: -50%; }
+.pattern-ruler > :first-child { translate: none; }
+.pattern-ruler > :last-child { translate: -100%; }
 @media (min-width: 900px) { .landing-hero { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); } }
 .dashboard-grid { display: grid; align-items: start; gap: 1rem; }
 .usage-meter { display: block; width: 100%; height: .4rem; border: 0; border-radius: 99px; overflow: hidden; background: var(--brand-soft); color: var(--color-primary); }
@@ -303,7 +307,11 @@ table th {
   .entry-remove { justify-self: end; align-self: end; grid-column: 2; }
 }
 @media (min-width: 768px) { .job-glyph, .job-arrow { display: inline-grid; } }
-@media (max-width: 599px) { .jobs-table .job-metric { display: none; } }
+.job-time { display: none; }
+@media (width < 600px) {
+  .jobs-table .job-metric { display: none; }
+  .job-time { display: block; }
+}
 @media (min-width: 1200px) { .dashboard-grid { grid-template-columns: minmax(0, 2.4fr) minmax(18rem, 1fr); } }
 @media (min-width: 768px) { .auth-main { grid-template-columns: 1fr 1fr; } }
 @media (min-width: 640px) {

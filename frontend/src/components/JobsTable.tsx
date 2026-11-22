@@ -7,7 +7,7 @@ import type { Job, JobSummary } from "@/types/api";
 
 export type JobRow = Job | JobSummary;
 
-export const JobsTable = ({ items }: { items: JobRow[] | null | undefined }) => {
+export const JobsTable = ({ items, mobileTime }: { items: JobRow[] | null | undefined; mobileTime?: boolean }) => {
   const { t, lang, date, num, pct } = useI18n();
   if (items == null) return <QueryState />;
   if (!items.length) return <Empty>{t("empty")}</Empty>;
@@ -27,6 +27,7 @@ export const JobsTable = ({ items }: { items: JobRow[] | null | undefined }) => 
         <tbody>
           {items.map((j) => {
             const kpis = j.result?.kpis ?? ("kpis" in j ? j.kpis : undefined);
+            const created = date(j.created_at);
             return (
               <tr key={j.id}>
                 <td>
@@ -36,7 +37,9 @@ export const JobsTable = ({ items }: { items: JobRow[] | null | undefined }) => 
                     data-testid={`job-link-${j.id}`}
                   >
                     <span className="job-glyph"><FileText size={17} aria-hidden="true" /></span>
-                    <span>{j.name}</span>
+                    <span>{j.name}{mobileTime &&
+                      <time className="job-time text-xs font-normal text-muted-foreground" dateTime={j.created_at}>{created}</time>}
+                    </span>
                     <ArrowUpRight className="job-arrow" size={14} aria-hidden="true" />
                   </Link>
                 </td>
@@ -45,7 +48,7 @@ export const JobsTable = ({ items }: { items: JobRow[] | null | undefined }) => 
                 </td>
                 <td className="job-metric text-right">{num(kpis?.stock_count)}</td>
                 <td className="job-metric text-right">{pct(kpis?.utilization)}</td>
-                <td className="job-metric text-xs text-muted-foreground">{date(j.created_at)}</td>
+                <td className="job-metric text-xs text-muted-foreground">{created}</td>
               </tr>
             );
           })}

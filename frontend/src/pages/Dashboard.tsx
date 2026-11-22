@@ -65,7 +65,7 @@ export default function Dashboard() {
             : jobs.data?.length === 0 ? <Empty action={canRun && <Link to="/app/optimize" className="text-link">{tr ? "İlk optimizasyonu başlat" : "Start your first optimization"}</Link>}>
               {tr ? "Henüz optimizasyon işi yok." : "There are no optimization jobs yet."}
             </Empty>
-            : <JobsTable items={jobs.data} />}
+            : <JobsTable items={jobs.data} mobileTime />}
         </Panel>
         <div className="grid min-w-0 gap-4">
           <Panel title={t("solver_hub_status")} testId="solver-status-panel">

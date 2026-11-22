@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import { Show, useAuth } from "@clerk/react";
 import { ArrowRight, Cpu, GitBranch, Ruler, ScanLine, ShieldCheck, type LucideIcon } from "lucide-react";
 import { LangToggle, Logo } from "@/components/AppShell";
-import { CuttingBar, Legend } from "@/components/CuttingPattern";
+import { CuttingBar, KIND_LABEL, Legend } from "@/components/CuttingPattern";
 import { useI18n, type I18nKey } from "@/lib/i18n";
 import type { CuttingPatternData } from "@/types/api";
 
@@ -40,9 +40,17 @@ const FEATS: readonly (readonly [LucideIcon, I18nKey, I18nKey])[] = [
 ];
 
 export default function Landing() {
-  const { t, lang } = useI18n();
+  const { t, lang, mm } = useI18n();
   const { isSignedIn } = useAuth();
   const tr = lang === "tr";
+  const parts = SAMPLE.segments.flatMap(({ kind, part, length }) => kind === "part" ? [`${part} ${mm(length)}`] : []).join(", ");
+  const measure = (kind: CuttingPatternData["segments"][number]["kind"]) =>
+    mm(SAMPLE.segments.find((segment) => segment.kind === kind)?.length);
+  const kerf = measure("kerf");
+  const headTrim = measure("head_trim");
+  const remnant = measure("remnant");
+  const { head_trim: headLabel, remnant: remnantLabel } = KIND_LABEL[lang];
+  const summary = `${tr ? "Parça sırası" : "Part order"}: ${parts}. Kerf ${kerf}. ${headLabel} ${headTrim}. ${remnantLabel} ${remnant}.`;
   return (
     <div className="min-h-screen bg-white">
       <header className="landing-header">
@@ -98,41 +106,41 @@ export default function Landing() {
               href="#features"
               className="button"
             >
-              {lang === "tr" ? "Özellikler" : "Features"}
+              {tr ? "Özellikler" : "Features"}
             </a>
           </div>
         </div>
-        <figure className="landing-demo">
-          <div className="landing-demo-card">
-          <figcaption className="mb-4 flex flex-wrap items-center gap-2.5">
+        <div className="landing-demo">
+          <figure className="landing-demo-card" aria-labelledby="sample-caption" aria-describedby="sample-description">
+          <figcaption id="sample-caption" className="mb-4 flex flex-wrap items-center gap-2.5">
             <span className="kpi-icon"><Ruler size={17} aria-hidden="true" /></span>
             <span>
               <span className="block text-sm font-bold">{tr ? "Örnek kesim deseni" : "Illustrative cutting pattern"}</span>
-              <span className="text-xs text-muted-foreground">{tr ? "Ham stok" : "Raw stock"} · 6000 mm</span>
+              <span className="text-xs text-muted-foreground">{tr ? "Ham stok" : "Raw stock"} · {mm(SAMPLE.stock_length)}</span>
             </span>
           </figcaption>
-          <div className="tnum mb-1 flex justify-between text-[11px] text-muted-foreground" aria-hidden="true">
-            <span>0</span><span>1500</span><span>3000</span><span>4500</span><span>6000 mm</span>
+          <p id="sample-description" hidden>{summary}</p>
+          <div aria-hidden="true">
+            <CuttingBar pattern={SAMPLE} showRuler />
           </div>
-          <CuttingBar pattern={SAMPLE} />
           <div className="mt-3">
             <Legend />
           </div>
-          <div className="mt-5 grid grid-cols-3 gap-2 border-t pt-4 text-xs text-muted-foreground">
+          <div aria-hidden="true" className="mt-5 grid grid-cols-3 gap-2 border-t pt-4 text-xs text-muted-foreground">
             <div>
-              Kerf<div className="tnum text-sm font-semibold text-foreground">4 mm</div>
+              Kerf<div className="tnum text-sm font-semibold text-foreground">{kerf}</div>
             </div>
             <div>
-              {lang === "tr" ? "Baş trim" : "Head trim"}
-              <div className="tnum text-sm font-semibold text-foreground">10 mm</div>
+              {headLabel}
+              <div className="tnum text-sm font-semibold text-foreground">{headTrim}</div>
             </div>
             <div>
-              {lang === "tr" ? "Artık" : "Remnant"}
-              <div className="tnum text-sm font-semibold text-[var(--success)]">1185 mm</div>
+              {remnantLabel}
+              <div className="tnum text-sm font-semibold text-[var(--success)]">{remnant}</div>
             </div>
           </div>
-          </div>
-        </figure>
+          </figure>
+        </div>
       </section>
       <section id="features" aria-label={tr ? "Özellikler" : "Features"} className="border-y bg-background">
         <div className="mx-auto grid max-w-[1240px] gap-px bg-border md:grid-cols-4">
@@ -147,10 +155,10 @@ export default function Landing() {
       </section>
       <section className="mx-auto max-w-[1240px] px-6 py-16" id="pricing">
         <h2 className="text-lg font-semibold text-foreground">
-          {lang === "tr" ? "Planlar" : "Plans"}
+          {tr ? "Planlar" : "Plans"}
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          {lang === "tr"
+          {tr
             ? "Fiyatlandırma ve ödeme (Iyzico) henüz aktif değil; haklar sunucu tarafında uygulanır."
             : "Pricing and payments (Iyzico) are not active yet; entitlements are enforced server-side."}
         </p>
@@ -164,15 +172,15 @@ export default function Landing() {
               <div className="text-sm font-semibold text-foreground">{n}</div>
               <ul className="mt-3 space-y-1.5 text-sm text-muted-foreground">
                 <li>
-                  {lang === "tr" ? "Üye" : "Members"}:{" "}
+                  {tr ? "Üye" : "Members"}:{" "}
                   <span className="tnum font-medium text-foreground">{m}</span>
                 </li>
                 <li>
-                  {lang === "tr" ? "Eşzamanlı iş" : "Concurrent jobs"}:{" "}
+                  {tr ? "Eşzamanlı iş" : "Concurrent jobs"}:{" "}
                   <span className="tnum font-medium text-foreground">{c}</span>
                 </li>
                 <li>
-                  {lang === "tr" ? "İş süresi" : "Job time"}:{" "}
+                  {tr ? "İş süresi" : "Job time"}:{" "}
                   <span className="tnum font-medium text-foreground">{tl}</span>
                 </li>
               </ul>
