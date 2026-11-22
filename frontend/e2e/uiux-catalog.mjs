@@ -262,6 +262,7 @@ export async function checkCatalog({ page, origin, evidence, capture, events, me
     await page.getByTestId("workspace-switcher").click();
     await page.getByTestId("workspace-option-fixture-secondary").click();
     await expect(page).toHaveURL(/\/app$/);
+    await expect(page.getByTestId("recent-jobs-panel")).toBeVisible();
     await page.goto(`${origin}/app/optimize?project=${archived.id}`);
     await expect(page.locator("#project-unavailable")).toContainText(unavailable);
     await jobRun.click();

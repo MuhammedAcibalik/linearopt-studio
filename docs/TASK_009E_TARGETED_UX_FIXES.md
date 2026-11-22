@@ -56,6 +56,7 @@ Yerel Chromium `bench` koşusu aynı sentetik verilerle, her sürüm için ardı
 
 - Ön yüz kontrolleri `pnpm --dir frontend run typecheck`, `run lint`, `exec vitest run`, `run generate:openapi --check` ve örnek genel API origin’iyle `run build`. Python şema üreticisi de mevcut yerel imajla, salt okunur bağlama üzerinde karşılaştırıldı.
 - `node frontend/e2e/uiux-review.mjs after <kanıt-klasörü> chromium` ve `firefox`. Yerleşik 14 rota, 84 yerleşim ve 35 axe-core taramasına üç odaklı senaryo eklendi. Var olan `check` aşaması aynı testleri GitHub Actions üzerinde çalıştırıyor.
+- Firefox, katalog kontrolünde çalışma alanı değiştikten hemen sonra testin başlattığı tam sayfa gezinmesinde panel modülü isteğini `NS_BINDING_ABORTED` ile iptal etti. Senaryo yeni çalışma alanının paneli görünene dek bekliyor. İptal ve izolasyon kontrolleri ile sayfa hatası denetimi korunuyor. Başarısız koşu makbuzları kanıt klasörünün `debug/` dizininde.
 - `node frontend/e2e/release-preflight.mjs` ikinci desen sayfasından tam CSV dahil üç sentetik iş akışını, `node frontend/e2e/clerk-locale-review.mjs <kanıt-klasörü>` gerçek Development Clerk ekranında sekiz oturumsuz dil ve klavye kontrolünü kapsıyor.
 - `linearopt-task009e-evidence` içindeki `before/{chromium,firefox}/` ve `after/{chromium,firefox}/` klasörlerinde eş koşullu PNG ve `targeted-receipt.json` var. Her iki Firefox klasöründe `native-figure-receipt.json` tarayıcı ağacını içeriyor. `full-chromium/after/` ve `full-firefox/after/` tam regresyon çıktılarıdır. `clerk/` gerçek oturumsuz Clerk kanıtıdır.
 
