@@ -45,6 +45,8 @@ export async function checkDirectories(page, origin, evidence, capture, events) 
     await expect(table.getByText(lastLabel, { exact: true })).toBeVisible();
     await expect(next).toBeDisabled();
     await expect(next).toBeFocused();
+    await expect(next).toHaveCSS("opacity", "0.55");
+    if (type === "projects") await expect(table.getByRole("button", { name: "Archive" })).toHaveCSS("white-space", "nowrap");
     assert.match(await pager.ariaSnapshot(), new RegExp(`status: ${limit + 1}–${limit + 1} / ${limit + 1}`));
     if (capture) await page.screenshot({ path: path.join(evidence, `${type}-page-two-375.png`) });
     const search = page.getByTestId(query);

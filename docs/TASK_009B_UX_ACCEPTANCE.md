@@ -13,7 +13,8 @@ Mevcut özel test hesabı bulunamadı. Kullanıcı oturum öncesi entegrasyon ka
 | Gözlem | Düzeltme ve kanıt |
 | --- | --- |
 | Firefox’ta gerçek Clerk giriş ve kayıt kartı 320 px ekranda 93 px yatay taşma oluşturdu. | Kart ızgarasının sütunu kapsayıcı genişliğiyle sınırlandı. İki motorda üç genişlikte ölçülen taşma 0 px. Sentetik giriş kartı da sağlayıcının 400 px tercih genişliğini taklit ediyor. |
-| 51 malzemenin 50’si ve 101 projenin 100’ü gösteriliyordu. Sonraki kayıtlar tarayarak bulunamıyordu. | Mevcut API sayfalaması bağlandı. Filtre değişince ilk sayfa açılıyor. Satır aralığı ve toplam erişilebilir durum olarak bildiriliyor. Klavye odağı sayfalama düğmesinde kalıyor. |
+| 51 malzemenin 50’si ve 101 projenin 100’ü gösteriliyordu. Sonraki kayıtlar tarayarak bulunamıyordu. | Mevcut API sayfalaması bağlandı. Filtre değişince ilk sayfa açılıyor. Satır aralığı ve toplam erişilebilir durum olarak bildiriliyor. Klavye odağı sayfalama düğmesinde kalıyor. Son sayfada sonraki düğmesi devre dışı görünüyor. |
+| 375 px proje tablosunda uzun proje kodu arşivleme düğmesini sözcük ortasından bölüyordu. | İşlem düğmesinin etiketi tek satırda kalıyor. Satır adı gerektiği yerde sarmaya devam ediyor. |
 | Etkin arama filtresi yeni kaydı gizliyordu. | Başarılı kayıttan sonra yeni proje ayrıntısı açılıyor. İptalde form düğmesine odak geri dönüyor. |
 | İlk 100 kaydın dışındaki proje bağlantısı seçicide boş görünüyordu, ancak iş isteğine gizli proje kimliği gidiyordu. | Bağlantıdaki proje ayrı okunuyor ve adı görünür oluyor. Yüklenemeyen seçim odaklanan alan hatasıyla iş gönderimini durduruyor. |
 

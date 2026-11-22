@@ -92,7 +92,7 @@
     outline-offset: 3px;
   }
   :where(button, select):enabled { cursor: pointer; }
-  :where(button, select):disabled { cursor: not-allowed; }
+  :where(button, select):is(:disabled, [aria-disabled="true"]) { cursor: not-allowed; }
   :where(th) { text-align: start; }
 }
 
@@ -115,10 +115,10 @@ table th {
     border-radius: var(--radius-md); background: white; color: var(--color-foreground);
     font-size: .875rem; font-weight: 650; line-height: 1.2; text-align: center;
   }
-  .button:hover:where(:not(:disabled)) { background: var(--color-muted); }
+  .button:hover:where(:not(:disabled, [aria-disabled="true"])) { background: var(--color-muted); }
   .button-primary { border-color: var(--color-primary); background: var(--color-primary); color: white; }
-  .button-primary:hover:where(:not(:disabled)) { background: var(--brand-hover); }
-  .button:disabled { opacity: .55; }
+  .button-primary:hover:where(:not(:disabled, [aria-disabled="true"])) { background: var(--brand-hover); }
+  .button:is(:disabled, [aria-disabled="true"]) { opacity: .55; }
   .button-icon { min-width: var(--control-height); padding-inline: .5rem; }
   .text-link { color: var(--color-primary); font-weight: 650; }
   .text-link:hover { text-decoration: underline; text-underline-offset: .2em; }

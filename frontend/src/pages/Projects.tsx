@@ -166,7 +166,7 @@ export default function Projects() {
                     {can("project:write") && (
                       <button
                         onClick={() => void toggle(p)}
-                        type="button" className="button"
+                        type="button" className="button whitespace-nowrap"
                         data-testid={`project-toggle-${p.id}`}
                       >
                         {p.status === "active" ? t("archive") : t("restore")}
