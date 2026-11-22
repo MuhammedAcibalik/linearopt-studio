@@ -115,7 +115,9 @@ let browser;
 try {
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-  browser = await chromium.launch({ headless: true, chromiumSandbox: true });
+  // GitHub's Ubuntu runner cannot start the Chromium sandbox for the loopback fixture.
+  const hostedLinux = process.platform === "linux" && process.env.GITHUB_ACTIONS === "true";
+  browser = await chromium.launch({ headless: true, chromiumSandbox: !hostedLinux });
   const page = await browser.newPage({ acceptDownloads: true });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.name));
