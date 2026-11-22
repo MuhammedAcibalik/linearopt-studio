@@ -1,0 +1,330 @@
+/* Browser-only layer for the four brand pilot routes. All changes are screen-only. */
+@font-face {
+  font-family: "IBM Plex Sans Var";
+  src: url("/__brand/fonts/plex-latin1.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: swap;
+  unicode-range: U+0020-007E,U+00A0-00FF,U+0131,U+0152-0153,U+02C6,U+02DA,U+02DC,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+2122,U+2212,U+FB01-FB02;
+}
+@font-face {
+  font-family: "IBM Plex Sans Var";
+  src: url("/__brand/fonts/plex-latin2.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: swap;
+  unicode-range: U+0100-0101,U+0104-0130,U+0132-0151,U+0154-017F,U+018F,U+0192,U+01A0-01A1,U+01AF-01B0,U+01FA-01FF,U+0218-021B,U+0237,U+0259,U+1E80-1E85,U+1E9E,U+20A1,U+20A4,U+20A6,U+20A8-20AA,U+20AD-20AE,U+20B1-20B2,U+20B4-20B5,U+20B8-20BA,U+20BD,U+20BF;
+}
+
+@media screen {
+  :root[data-lo-brand] {
+    --lo-font: "Segoe UI", system-ui, sans-serif;
+    --lo-display: var(--lo-font);
+    --lo-space: .25rem;
+    --lo-control: 6px;
+    --lo-track-gap: clamp(.75rem, 2vw, 1.5rem);
+    --lo-elevation: 0 14px 36px #25382c26;
+    --lo-time: 120ms;
+    --lo-line: hsl(var(--border));
+    --lo-ink: hsl(var(--foreground));
+    --lo-surface: hsl(var(--card));
+    --lo-raised: hsl(var(--popover));
+    --lo-canvas: hsl(var(--background));
+    --lo-info: #244d78;
+    --lo-info-bg: #e6eff8;
+    --lo-cancel: #4e555c;
+    --lo-cancel-bg: #e9edf0;
+    --lo-disabled: #4e5754;
+    --lo-disabled-bg: #e6eae7;
+    --lo-gridline: color-mix(in srgb, var(--lo-mark) 17%, transparent);
+    --card-foreground: var(--foreground);
+    --popover-foreground: var(--foreground);
+    --secondary: var(--muted);
+    --secondary-foreground: var(--foreground);
+    --accent: var(--muted);
+    --accent-foreground: var(--foreground);
+    --destructive: 351 60% 37%;
+    --primary-foreground: 0 0% 100%;
+    --brand-soft: var(--rail-active);
+    --rail-line: var(--lo-line);
+    --rail-muted: var(--rail-text);
+    --rail-accent: var(--lo-mark);
+    --panel-shadow: none;
+    --success: #14573e;
+    --success-soft: #e7f3e9;
+    --warning: #71430b;
+    --warning-soft: #fbefda;
+    --danger: #962b3d;
+    --danger-soft: #f9e8ea;
+    --cut-part: #36586a;
+    --cut-part-alt: #507691;
+    --cut-kerf: #232527;
+    --cut-head: #725078;
+    --cut-tail: #99696e;
+    --cut-scrap: #8a5220;
+    --cut-remnant: #317156;
+  }
+
+  :root[data-lo-brand="datum"] {
+    --background: 43.6364 33.3333% 93.5294%;
+    --foreground: 166.6667 23.0769% 15.2941%;
+    --card: 40 50% 97.6471%;
+    --popover: 48 100% 99.0196%;
+    --muted: 120 20% 94.1176%;
+    --muted-foreground: 146.6667 11.25% 31.3725%;
+    --primary: 13.8 52.0833% 37.6471%;
+    --border: 110 12.5% 81.1765%;
+    --input: 140 5.9761% 50.7843%;
+    --ring: 194.0741 55.102% 28.8235%;
+    --rail: #e7eee7;
+    --rail-text: #314943;
+    --rail-active: #d6e4da;
+    --brand-hover: #753421;
+    --lo-mark: #24564b;
+    --lo-plate: #dde8df;
+    --lo-font: "IBM Plex Sans Var", "Segoe UI", system-ui, sans-serif;
+    --lo-display: var(--lo-font);
+    --lo-control: 6px;
+    --radius: 10px;
+  }
+
+  :root[data-lo-brand="folio"] {
+    --background: 32.7273 40.7407% 94.7059%;
+    --foreground: 285.8824 16.1905% 20.5882%;
+    --card: 30 100% 98.4314%;
+    --popover: 40 100% 98.8235%;
+    --muted: 26.25 42.1053% 92.549%;
+    --muted-foreground: 300 7.6087% 36.0784%;
+    --primary: 325.0909 33.7423% 31.9608%;
+    --border: 320 16.8539% 82.549%;
+    --input: 311.25 6.2992% 50.1961%;
+    --ring: 248.9655 36.7089% 46.4706%;
+    --rail: #eee5ec;
+    --rail-text: #513d51;
+    --rail-active: #e5d7e3;
+    --brand-hover: #542741;
+    --lo-mark: #673d5f;
+    --lo-plate: #f1e6e7;
+    --lo-display: Georgia, serif;
+    --lo-control: 4px;
+    --radius: 3px;
+  }
+
+  :root[data-lo-brand="gauge"] {
+    --background: 204 17.2414% 94.3137%;
+    --foreground: 208.2353 30.3571% 21.9608%;
+    --card: 200 42.8571% 98.6275%;
+    --popover: 180 100% 99.8039%;
+    --muted: 207.2727 44% 95.098%;
+    --muted-foreground: 207 21.0526% 37.2549%;
+    --primary: 216 56.8862% 32.7451%;
+    --border: 207.2727 24.4444% 82.3529%;
+    --input: 208.4211 15.3226% 51.3725%;
+    --ring: 206 71.4286% 32.9412%;
+    --rail: #dee7ee;
+    --rail-text: #344f65;
+    --rail-active: #ccdde9;
+    --brand-hover: #193966;
+    --lo-mark: #365975;
+    --lo-plate: #dee9f0;
+    --lo-display: Bahnschrift, "Segoe UI", system-ui, sans-serif;
+    --lo-control: 8px;
+    --radius: 12px;
+  }
+
+  :root[data-lo-brand] body { font-family: var(--lo-font); }
+  :root[data-lo-brand] .app-main { max-width: 94rem; }
+  :root[data-lo-brand] :is(.page-title, .landing-title, .kpi-value) { font-family: var(--lo-display); }
+  :root[data-lo-brand] .page-title { font-weight: 600; letter-spacing: -.033em; }
+  :root[data-lo-brand] .page-header { padding-block-end: 1.05rem; border-bottom: 1px solid var(--lo-line); }
+  :root[data-lo-brand] .page-kicker { color: var(--lo-mark); letter-spacing: .085em; font-weight: 650; }
+  :root[data-lo-brand] .panel-title { font-weight: 650; }
+  :root[data-lo-brand] :is(.panel, .kpi, .app-topbar, .landing-demo-card, .dialog-frame, .button) { background-color: var(--lo-surface); }
+  :root[data-lo-brand] :is(.button, .field-input, .workspace-trigger, .rail-link) { border-radius: var(--lo-control); }
+  :root[data-lo-brand] :is(.field-input, .workspace-trigger, .button:not(.button-primary)) { border-color: hsl(var(--input)); }
+  :root[data-lo-brand] .field-input { background-color: var(--lo-raised); }
+  :root[data-lo-brand] .field-input[aria-invalid="true"] { border-color: var(--danger); }
+  :root[data-lo-brand] :is(input, textarea).field-input:read-only { background-color: var(--color-muted); }
+  :root[data-lo-brand] :is(input, select, textarea, button, .button):is(:disabled, [aria-disabled="true"]) {
+    color: var(--lo-disabled);
+    background: var(--lo-disabled-bg);
+    border-color: var(--lo-line);
+    opacity: 1;
+  }
+  :root[data-lo-brand] .button { transition: background-color var(--lo-time) ease; }
+  :root[data-lo-brand] .button-primary { background: var(--color-primary); color: hsl(var(--primary-foreground)); }
+  :root[data-lo-brand] .button-primary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--brand-hover); }
+  :root[data-lo-brand] .button:not(.button-primary):hover:not(:disabled, [aria-disabled="true"]) { background: var(--color-muted); }
+  :root[data-lo-brand] .text-link { color: var(--lo-mark); }
+  :root[data-lo-brand] :focus-visible { outline-color: var(--color-ring); }
+  :root[data-lo-brand] .dialog-frame:not(.mobile-menu) { background: var(--lo-raised); box-shadow: var(--lo-elevation); }
+  :root[data-lo-brand] .dialog-close:hover { background: var(--color-muted); }
+  :root[data-lo-brand] .status-pill { border-radius: var(--lo-control); }
+  :root[data-lo-brand] .notice-info { color: var(--lo-info); background: var(--lo-info-bg); }
+  :root[data-lo-brand] [data-status="CANCELLED"] { color: var(--lo-cancel); background: var(--lo-cancel-bg); }
+  :root[data-lo-brand] .data-table th { color: var(--lo-mark); }
+  :root[data-lo-brand] :is(.kpi-icon:not(.kpi-icon-live), .job-glyph, .workspace-trigger > svg:first-child) { color: var(--lo-mark); }
+  :root[data-lo-brand] .usage-meter::-webkit-progress-value { background: var(--lo-mark); }
+  :root[data-lo-brand] .usage-meter::-moz-progress-bar { background: var(--lo-mark); }
+
+  :root[data-lo-brand] :is(.app-rail, .mobile-menu) { background: var(--rail); color: var(--lo-ink); }
+  :root[data-lo-brand] .rail-brand { border-bottom: 1px solid var(--rail-line); }
+  :root[data-lo-brand] .rail-link:hover,
+  :root[data-lo-brand] .rail-link[aria-current="page"] { color: var(--lo-ink); }
+  :root[data-lo-brand] .rail-link[aria-current="page"]::before { border-radius: 0; }
+  :root[data-lo-brand] .brand { font-weight: 650; letter-spacing: -.025em; }
+  :root[data-lo-brand] .brand-sub { color: var(--lo-mark); font-weight: 500; }
+  :root[data-lo-brand] .brand .brand-mark {
+    position: relative;
+    display: grid;
+    inline-size: 2rem;
+    block-size: 2rem;
+    border-radius: var(--lo-control);
+    background: var(--lo-mark);
+    color: #fff;
+  }
+  :root[data-lo-brand] .brand-mark svg { display: none; }
+  :root[data-lo-brand] .brand-mark::before {
+    content: "";
+    inline-size: 1.2rem;
+    block-size: .42rem;
+    border-block: 1px solid currentColor;
+  }
+  :root[data-lo-brand] .brand-mark::after {
+    content: "";
+    position: absolute;
+    inset-block: 32%;
+    inset-inline-start: 38%;
+    inline-size: 1px;
+    background: currentColor;
+    box-shadow: .43rem 0 currentColor;
+  }
+  :root[data-lo-brand] .language-toggle button[aria-pressed="true"] { background: var(--lo-raised); box-shadow: none; }
+  :root[data-lo-brand] .fixture-account {
+    min-width: 2rem;
+    min-height: 2rem;
+    border: 1px solid var(--lo-line);
+    border-radius: 50%;
+    color: var(--lo-mark);
+    background: var(--brand-soft);
+    font-size: .73rem;
+    font-weight: 600;
+  }
+
+  :root[data-lo-brand] div:has(> .landing-header) { background: var(--lo-canvas); }
+  :root[data-lo-brand] .landing-header { border-bottom: 1px solid var(--lo-line); }
+  :root[data-lo-brand] .landing-hero { padding-block: clamp(2rem, 6vw, 6.1rem); }
+  :root[data-lo-brand] .landing-title {
+    max-width: 16ch;
+    font-size: clamp(2.4rem, 4.6vw, 4.25rem);
+    font-weight: 600;
+    line-height: .99;
+    letter-spacing: -.052em;
+  }
+  :root[data-lo-brand] .landing-demo {
+    --lo-grid: 22px;
+    padding: clamp(.65rem, 2.25vw, 2.05rem);
+    border-color: var(--lo-line);
+    background:
+      linear-gradient(to right, var(--lo-gridline) 1px, transparent 1px) 0 0 / var(--lo-grid) var(--lo-grid),
+      linear-gradient(to bottom, var(--lo-gridline) 1px, transparent 1px) 0 0 / var(--lo-grid) var(--lo-grid),
+      var(--lo-plate);
+  }
+  :root[data-lo-brand] .landing-demo-card { border-radius: var(--radius); box-shadow: none; }
+  :root[data-lo-brand] .landing-demo-card figcaption { position: relative; padding-block-end: .75rem; border-bottom: 1px solid var(--lo-line); }
+  :root[data-lo-brand] .pattern-ruler { border-bottom: 1px solid var(--lo-line); }
+  :root[data-lo-brand] .pattern-ruler span { position: relative; }
+  :root[data-lo-brand] .pattern-ruler span::after {
+    content: "";
+    position: absolute;
+    inset-inline-start: 50%;
+    inset-block-end: 0;
+    height: 3px;
+    border-inline-start: 1px solid var(--lo-mark);
+  }
+  :root[data-lo-brand] .pattern-ruler span:first-child::after { inset-inline-start: 0; }
+  :root[data-lo-brand] .pattern-ruler span:last-child::after { inset-inline-start: auto; inset-inline-end: 0; }
+  :root[data-lo-brand] #features > div > div { background: var(--lo-surface); }
+
+  :root[data-lo-brand] .app-main > :has(> [data-testid="kpi-projects"]), :root[data-lo-brand] .result-kpis {
+    gap: 1px;
+    padding: 1px;
+    background: var(--lo-line);
+    border-radius: var(--radius);
+  }
+  :root[data-lo-brand] .app-main > :has(> [data-testid="kpi-projects"]) .kpi,
+  :root[data-lo-brand] .result-kpis .kpi { border: 0; border-radius: 0; }
+  :root[data-lo-brand] .kpi-value { font-weight: 600; }
+  :root[data-lo-brand] .builder-nav { gap: var(--lo-space); padding-block-end: .6rem; border-bottom: 1px solid var(--lo-line); }
+  :root[data-lo-brand] .builder-nav a { border-radius: var(--lo-control); background: var(--lo-surface); }
+  :root[data-lo-brand] .builder-nav a:hover { border-color: var(--lo-mark); }
+  :root[data-lo-brand] .builder-nav a > span { color: var(--lo-mark); }
+  :root[data-lo-brand] .builder-grid .panel-header,
+  :root[data-lo-brand] [data-testid="patterns-panel"] > .panel-header { background: var(--color-muted); border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; }
+  :root[data-lo-brand] .builder-review > :first-child { border-top: 2px solid var(--lo-mark); }
+  :root[data-lo-brand] .result-note { border-inline-start: 3px solid currentColor; }
+  :root[data-lo-brand] .pattern-card { background: var(--lo-raised); border-radius: var(--lo-control); }
+  :root[data-lo-brand] .pattern-card > div:first-child > div:first-child > span:first-child { color: var(--lo-mark); }
+  :root[data-lo-brand] .pattern-scroll { background: var(--color-muted); }
+
+  :root[data-lo-brand="datum"] .landing-demo { border-radius: 14px 14px 14px 3px; }
+  :root[data-lo-brand="datum"] .landing-demo-card { border-top: 3px solid var(--lo-mark); }
+  :root[data-lo-brand="datum"] .dashboard-grid { gap: var(--lo-track-gap); }
+  :root[data-lo-brand="datum"] .app-main > :has(> [data-testid="kpi-projects"]),
+  :root[data-lo-brand="datum"] .result-kpis { overflow: hidden; }
+  :root[data-lo-brand="datum"] .app-main > :has(> [data-testid="kpi-projects"]) .kpi {
+    padding: clamp(.75rem, 1.4vw, 1.2rem);
+  }
+  :root[data-lo-brand="datum"] .kpi > .kpi-icon { margin-bottom: .5rem; }
+  :root[data-lo-brand="datum"] .builder-nav a { background: transparent; border-color: transparent; border-bottom-color: var(--lo-line); }
+  :root[data-lo-brand="datum"] .builder-nav a:hover { background: var(--lo-surface); border-color: var(--lo-mark); }
+  :root[data-lo-brand="datum"] .pattern-card { border-inline-start: 2px solid var(--lo-mark); }
+
+  :root[data-lo-brand="folio"] .landing-title { font-size: clamp(2.35rem, 4.55vw, 4.2rem); letter-spacing: -.046em; }
+  :root[data-lo-brand="folio"] .landing-demo {
+    background: repeating-linear-gradient(0deg, transparent 0 19px, var(--lo-gridline) 19px 20px), var(--lo-plate);
+    border-inline-start: 4px solid var(--lo-mark);
+  }
+  :root[data-lo-brand="folio"] :is(.page-title, .landing-title) { font-weight: 500; }
+  :root[data-lo-brand="folio"] .kpi-value { font-family: var(--lo-font); }
+  :root[data-lo-brand="folio"] .builder-nav a { border-bottom: 2px solid var(--lo-mark); }
+  :root[data-lo-brand="folio"] .pattern-card { border-width: 1px 0 0; border-radius: 0; }
+  :root[data-lo-brand="folio"] .landing-demo-card { border-width: 1px 0; }
+
+  :root[data-lo-brand="gauge"] .landing-demo { --lo-grid: 16px; outline: 1px solid var(--lo-line); outline-offset: 4px; }
+  :root[data-lo-brand="gauge"] .landing-demo-card { border-radius: 6px; }
+  :root[data-lo-brand="gauge"] .app-main > :has(> [data-testid="kpi-projects"]), :root[data-lo-brand="gauge"] .result-kpis {
+    gap: .6rem;
+    padding: 0;
+    background: transparent;
+  }
+  :root[data-lo-brand="gauge"] .app-main > :has(> [data-testid="kpi-projects"]) .kpi,
+  :root[data-lo-brand="gauge"] .result-kpis .kpi { border: 1px solid var(--lo-line); border-top: 2px solid var(--lo-mark); }
+  :root[data-lo-brand="gauge"] .builder-nav { border-bottom-width: 2px; }
+
+  @media (min-width: 900px) {
+    :root[data-lo-brand="datum"] .landing-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); }
+    :root[data-lo-brand="folio"] .landing-hero { grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr); }
+  }
+  @media (width < 600px) {
+    :root[data-lo-brand] .builder-nav { gap: .25rem .4rem; }
+    :root[data-lo-brand] .landing-demo-card figcaption { padding-block-end: .55rem; }
+    :root[data-lo-brand] [data-testid="attempts-panel"] .data-table :is(th, td) {
+      padding-inline: .35rem;
+      overflow-wrap: anywhere;
+    }
+  }
+  @media (min-width: 768px) {
+    :root[data-lo-brand="datum"] .app-main > :has(> [data-testid="kpi-projects"]) .kpi {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-content: start;
+    }
+    :root[data-lo-brand="datum"] .kpi > .kpi-icon {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      margin: 0;
+    }
+    :root[data-lo-brand="datum"] .kpi > .kpi-value { grid-column: 1; }
+  }
+}

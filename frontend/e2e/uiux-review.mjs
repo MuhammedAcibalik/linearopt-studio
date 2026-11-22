@@ -11,19 +11,22 @@ import { checkDirectories } from "./uiux-directories.mjs";
 import { checkTargeted } from "./uiux-targeted.mjs";
 import { uiuxFixture } from "./uiux-fixtures.mjs";
 import { auditLayout, scanAccessibility, widths } from "./uiux-layout.mjs";
+import { brandPreview, themes } from "../design-preview/preview.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
-const [phase, evidencePath, browserName = "chromium"] = process.argv.slice(2);
+const [phase, evidencePath, browserName = "chromium", brand] = process.argv.slice(2);
 assert(["before", "after", "check", "audit", "bench"].includes(phase), "Use before, after, check, audit, or bench");
 assert(evidencePath, "Pass an evidence directory outside the checkout");
 assert(["chromium", "firefox"].includes(browserName), "Use chromium or firefox");
+assert(!brand || themes.includes(brand), "Use a supported preview theme");
 assert(phase !== "bench" || browserName === "chromium", "Heap measurements require Chromium");
 const evidence = path.resolve(evidencePath, phase);
 await mkdir(evidence, { recursive: true });
 const events = [];
 const server = await createServer({
-  root, configFile: false, envDir: false, envPrefix: [], plugins: [uiuxFixture(events), react(), tailwind()],
-  cacheDir: path.join(root, "node_modules", `.vite-uiux-${browserName}`),
+  root, configFile: false, envDir: false, envPrefix: [],
+  plugins: [uiuxFixture(events), brand && brandPreview(brand, false), react(), tailwind()],
+  cacheDir: path.join(root, "node_modules", `.vite-uiux-${browserName}${brand ? "-" + brand : ""}`),
   resolve: { alias: [
     { find: "@clerk/react", replacement: "\0uiux-clerk" },
     { find: "@", replacement: path.join(root, "src") },
@@ -537,7 +540,7 @@ try {
     Object.values(budget).some(({ bytes, max }) => !bytes || bytes > max);
   const preloadedTurkish = status === "PASS" && /clerk-tr-/.test(await readFile(path.join(root, "build", "index.html"), "utf8").catch(() => ""));
   if (budgetFailed || preloadedTurkish) status = "FAIL";
-  await writeFile(path.join(evidence, "receipt.json"), JSON.stringify({ phase, browserName, status, cases, accessibility, contrast, scans, layouts, metrics, targeted, bundles, entryJavascriptGzip, budget, errors }, null, 2));
+  await writeFile(path.join(evidence, "receipt.json"), JSON.stringify({ phase, browserName, brand, status, cases, accessibility, contrast, scans, layouts, metrics, targeted, bundles, entryJavascriptGzip, budget, errors }, null, 2));
   console.log(JSON.stringify({ phase, browserName, status, cases: cases.length, layouts: layouts.length, scanned: scans.length,
     layoutFailures: layouts.filter((entry) => entry.issues?.length).length,
     accessibilityFailures: scans.filter((scan) => scan.violations.length).length, errors }));

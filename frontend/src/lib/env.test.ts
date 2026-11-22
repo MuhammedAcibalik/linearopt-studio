@@ -100,4 +100,5 @@ test("Vercel SPA rules keep API and assets out of the revalidated HTML shell", (
   expect(vercel.git.deploymentEnabled["feat/task-009b-ux-acceptance"]).toBe(false);
   expect(vercel.git.deploymentEnabled["feat/task-009c-localization-catalog-ux"]).toBe(false);
   expect(vercel.git.deploymentEnabled["feat/task-009e-targeted-ux-fixes"]).toBe(false);
+  expect(vercel.git.deploymentEnabled["codex/linearopt-brand-pilot"]).toBe(false);
 });
