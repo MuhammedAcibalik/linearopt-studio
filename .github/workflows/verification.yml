@@ -383,7 +383,7 @@ jobs:
             docker rm --force --volumes "$MONGODB_CONTAINER"
           fi
 
-  frontend:
+  frontend-on-demand:
     if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/frontend-verification.yml
 

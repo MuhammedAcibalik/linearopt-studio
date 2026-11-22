@@ -40,7 +40,7 @@ jobs:
           fi
           if [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == pull_request ]] &&
             [[ "$base" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$base^{commit}" 2>/dev/null &&
-            git diff --quiet "$base" "$EXPECTED_COMMIT" -- frontend backend/openapi.json .github/workflows/frontend-verification.yml; then
+            git diff --quiet "$base" "$EXPECTED_COMMIT" -- frontend backend/openapi.json .github/workflows/frontend-verification.yml .github/workflows/verification.yml; then
             run=false
             echo '::notice::No frontend inputs changed'
           fi
