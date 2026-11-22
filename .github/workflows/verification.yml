@@ -2,9 +2,9 @@ name: Authorization, integrity, workers and mathematical correctness
 
 on:
   push:
-    branches: [dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation, feat/task-009a-visual-quality, feat/task-009b-ux-acceptance]
+    branches: [dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation, feat/task-009a-visual-quality, feat/task-009b-ux-acceptance, feat/task-009c-localization-catalog-ux]
   pull_request:
-    branches: [main, dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation, feat/task-009a-visual-quality, feat/task-009b-ux-acceptance]
+    branches: [main, dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation, feat/task-009a-visual-quality, feat/task-009b-ux-acceptance, feat/task-009c-localization-catalog-ux]
   workflow_dispatch:
     inputs:
       staging:

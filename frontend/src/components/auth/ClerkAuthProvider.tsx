@@ -1,12 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { ClerkProvider } from "@clerk/react";
+import { toast } from "sonner";
 import { BACKEND_URL } from "@/lib/api";
 import { clerkConfigSchema } from "@/lib/schemas";
 import { useI18n } from "@/lib/i18n";
 import { Logo } from "@/components/AppShell";
 import { QueryState } from "@/components/Common";
 import type { ClerkConfigResponse } from "@/types/api";
+import type { trTR } from "@clerk/localizations/tr-TR";
 
 const appearance = {
   variables: {
@@ -22,6 +24,8 @@ const appearance = {
 export default function ClerkAuthProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const { lang } = useI18n();
+  const [initialLang] = useState(lang);
+  const [turkish, setTurkish] = useState<typeof trTR | null>();
   const [config, setConfig] = useState<ClerkConfigResponse | null>(null);
   const [unavailable, setUnavailable] = useState(false);
 
@@ -59,7 +63,21 @@ export default function ClerkAuthProvider({ children }: { children: ReactNode })
     };
   }, []);
 
-  if (!config) {
+  useEffect(() => {
+    if (lang !== "tr" || turkish !== undefined) return;
+    let current = true;
+    void import("./clerk-tr").then(({ turkishClerk }) => {
+      if (current) setTurkish(turkishClerk);
+    }, () => {
+      if (current) {
+        setTurkish(null);
+        toast.error("Kimlik ekranının Türkçe çevirisi yüklenemedi.");
+      }
+    });
+    return () => { current = false; };
+  }, [lang, turkish]);
+
+  if (!config || (initialLang === "tr" && turkish === undefined)) {
     return (
       <main className="mx-auto max-w-xl space-y-5 px-4 py-8">
         <Logo />
@@ -74,6 +92,7 @@ export default function ClerkAuthProvider({ children }: { children: ReactNode })
       publishableKey={config.publishable_key}
       proxyUrl={config.proxy_url || undefined}
       appearance={appearance}
+      localization={lang === "tr" ? turkish ?? undefined : undefined}
       routerPush={(to) => navigate(to)}
       routerReplace={(to) => navigate(to, { replace: true })}
       signInUrl="/sign-in"

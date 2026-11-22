@@ -1,12 +1,13 @@
 import { useI18n } from "@/lib/i18n";
 
-export function DirectoryPagination({ label, page, size, total, loading, onPageChange }: {
+export function DirectoryPagination({ label, page, size, total, loading, onPageChange, pageNumber }: {
   label: string;
   page: number;
   size: number;
   total: number;
   loading: boolean;
   onPageChange: (page: number) => void;
+  pageNumber?: boolean;
 }) {
   const { lang, num } = useI18n();
   const last = Math.max(1, Math.ceil(total / size));
@@ -23,7 +24,8 @@ export function DirectoryPagination({ label, page, size, total, loading, onPageC
         {tr ? "Önceki" : "Previous"}
       </button>
       <span role="status" className="tnum text-sm text-muted-foreground">
-        {loading ? (tr ? "Yükleniyor…" : "Loading…") : `${range} / ${num(total)}`}
+        {loading ? (tr ? "Yükleniyor…" : "Loading…") : pageNumber
+          ? `${tr ? "Sayfa" : "Page"} ${num(page)} / ${num(last)}` : `${range} / ${num(total)}`}
       </span>
       <button type="button" className="button" aria-disabled={next}
         onClick={() => { if (!next) onPageChange(page + 1); }}>

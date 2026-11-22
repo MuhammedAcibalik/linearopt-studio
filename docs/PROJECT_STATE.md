@@ -22,4 +22,6 @@ TASK 009A, 14 rota ve altı genişlik için zorunlu CI kontrolü, axe-core taram
 
 TASK 009B, gerçek Clerk ekranındaki mobil taşmayı, katalog sayfalamayı ve proje oluşturma ve yeniden kullanım akışını düzeltti. Yerel Development kabulü oturum öncesi adımları kapsıyor. Oturumlu kullanıcı akışları sentetik API ile test edildi. [UX kabulü ve kanıt indeksi](TASK_009B_UX_ACCEPTANCE.md)
 
+TASK 009C, gerçek Clerk giriş ve kayıt ekranına Türkçe ve İngilizce geçişi ekledi. Optimizasyon formu artık mevcut proje ve malzeme API’leriyle arama ve sayfalama yapıyor. Doğrulanamayan proje iş gönderimini, katalogdan kaldırılan malzeme stok değişimini durduruyor. [Yerelleştirme, büyük katalog kabulü ve kanıt indeksi](TASK_009C_LOCALIZATION_CATALOG.md)
+
 Üretim açılışı blokeli. Yerel Docker çalıştırıcısında yetki devredilmiş cgroup v2 iş izolasyonu bulunmuyor. Korunan staging koşusu ve harici uyarı teslimatı ayrı doğrulama gerektiriyor. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)

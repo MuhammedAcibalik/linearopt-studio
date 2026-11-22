@@ -57,7 +57,6 @@ export default function Projects() {
       setOpen(false);
       setForm({ name: "", description: "", category: "" });
       void queryClient.invalidateQueries({ queryKey: ["projects", tenant] });
-      void queryClient.invalidateQueries({ queryKey: ["optimize-projects", tenant] });
       if (getActiveOrg() === tenant) void navigate(`/app/projects/${project.id}`);
     } catch (e) {
       setFormError(errMsg(e));
@@ -85,7 +84,7 @@ export default function Projects() {
       });
       pendingToggles.current.delete(p.id);
       void queryClient.invalidateQueries({ queryKey: ["projects", tenant] });
-      void queryClient.invalidateQueries({ queryKey: ["optimize-projects", tenant] });
+      void queryClient.invalidateQueries({ queryKey: ["optimize-linked-project", tenant, p.id] });
     } catch (e) {
       toast.error(errMsg(e));
     }

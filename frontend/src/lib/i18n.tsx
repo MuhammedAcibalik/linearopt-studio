@@ -1,11 +1,10 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import type { ObjectiveKey } from "@/types/api";
+import type { Material, ObjectiveKey } from "@/types/api";
 
 export type Lang = "tr" | "en";
 
 const D = {
   tr: {
-    tagline: "Her Kesimde Hassasiyet. Her Kararda Zekâ.",
     nav_dashboard: "Panel",
     nav_optimize: "Hızlı Optimizasyon",
     nav_jobs: "Optimizasyon Geçmişi",
@@ -18,7 +17,6 @@ const D = {
     sign_in: "Giriş yap",
     sign_up: "Ücretsiz başla",
     open_app: "Uygulamayı aç",
-    hero_title: "Endüstriyel 1D kesim optimizasyonu, matematiksel kanıtla.",
     hero_sub:
       "Profil, boru, çubuk ve lineer malzemeler için çoklu çözücülü, bağımsız doğrulamalı kesim planları. Kanıtlanmamış sonucu asla 'optimal' diye göstermeyiz.",
     f1: "LinearOpt Exact Engine",
@@ -117,7 +115,6 @@ const D = {
     usage: "Kullanım",
     billing: "Ödeme",
     recent_jobs: "Son optimizasyonlar",
-    quick_start: "Hızlı başlangıç",
     running: "Çalışıyor…",
     solver_hub_status: "Solver Hub durumu",
     rationale: "Strateji gerekçesi",
@@ -128,13 +125,11 @@ const D = {
     fallback: "Yedek çözücü devreye girdi",
     kpis: "Göstergeler",
     open: "Aç",
-    back: "Geri",
     limitations: "Sınırlamalar",
     objective: "Hedef",
     value: "Değer",
   },
   en: {
-    tagline: "Precision in Every Cut. Intelligence in Every Decision.",
     nav_dashboard: "Dashboard",
     nav_optimize: "Quick Optimization",
     nav_jobs: "Optimization History",
@@ -147,7 +142,6 @@ const D = {
     sign_in: "Sign in",
     sign_up: "Start free",
     open_app: "Open app",
-    hero_title: "Industrial 1D cutting optimization, with mathematical proof.",
     hero_sub:
       "Multi-solver, independently verified cutting plans for profiles, tubes, bars and linear materials. We never label an unproven result 'optimal'.",
     f1: "LinearOpt Exact Engine",
@@ -246,7 +240,6 @@ const D = {
     usage: "Usage",
     billing: "Billing",
     recent_jobs: "Recent optimizations",
-    quick_start: "Quick start",
     running: "Running…",
     solver_hub_status: "Solver Hub status",
     rationale: "Strategy rationale",
@@ -257,7 +250,6 @@ const D = {
     fallback: "Fallback solver activated",
     kpis: "KPIs",
     open: "Open",
-    back: "Back",
     limitations: "Limitations",
     objective: "Objective",
     value: "Value",
@@ -295,6 +287,11 @@ export interface I18nContextValue {
   money: (cents: number | null | undefined, cur?: string) => string;
   date: (iso: string | null | undefined) => string;
   objLabel: (o: ObjectiveKey | string) => string;
+}
+
+export function stockAvailability(lengths: Material["stock_lengths"], num: I18nContextValue["num"], unlimited: string) {
+  return lengths.map(({ length_mm, quantity }) =>
+    `${num(length_mm, Number(length_mm) % 1 ? 2 : 0)} mm × ${quantity == null ? unlimited : num(quantity)}`).join(", ");
 }
 
 const Ctx = createContext<I18nContextValue | null>(null);

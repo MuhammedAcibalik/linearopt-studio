@@ -6,6 +6,7 @@ import { chromium, expect, firefox } from "@playwright/test";
 import tailwind from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { createServer } from "vite";
+import { checkCatalog } from "./uiux-catalog.mjs";
 import { checkDirectories } from "./uiux-directories.mjs";
 import { uiuxFixture } from "./uiux-fixtures.mjs";
 import { auditLayout, scanAccessibility, widths } from "./uiux-layout.mjs";
@@ -491,6 +492,10 @@ try {
     await page.evaluate(() => localStorage.removeItem("lo.org"));
     await checkDirectories(page, origin, evidence, phase === "after", events);
     cases.push("directory_pagination_stock_update_project_creation_and_reuse");
+    assert.equal(scans.length, 31);
+    await checkCatalog({ page, origin, evidence, capture: phase === "after", events, metrics, scans, cdp });
+    assert.equal(scans.length, 35);
+    cases.push("bounded_catalog_search_cancellation_selection_and_workspace_isolation");
     assert.deepEqual(errors, []);
     status = "PASS";
   } else {
@@ -503,6 +508,7 @@ try {
   await server.close();
   const bundles = {};
   let entryJavascriptGzip = 0;
+  let clerkTurkishGzip = 0;
   const assets = path.join(root, "build", "assets");
   for (const file of await readdir(assets).catch(() => [])) {
     const ext = path.extname(file);
@@ -513,19 +519,22 @@ try {
     total.bytes += bytes.length;
     const compressed = gzipSync(bytes).length;
     total.gzip += compressed;
+    if (/^clerk-tr-.+\.js$/.test(file)) clerkTurkishGzip += compressed;
     if (/^index-.+\.js$/.test(file)) entryJavascriptGzip = compressed;
   }
   const budget = (phase === "after" || phase === "check") ? {
     entryJavascript: { bytes: entryJavascriptGzip, max: 88600 },
-    allJavascript: { bytes: bundles[".js"]?.gzip ?? 0, max: 248000 },
+    allJavascript: { bytes: (bundles[".js"]?.gzip ?? 0) - clerkTurkishGzip, max: 248000 },
+    clerkTurkish: { bytes: clerkTurkishGzip, max: 17500 },
     allCss: { bytes: bundles[".css"]?.gzip ?? 0, max: 9200 },
   } : null;
   const budgetFailed = status === "PASS" && budget &&
     Object.values(budget).some(({ bytes, max }) => !bytes || bytes > max);
-  if (budgetFailed) status = "FAIL";
+  const preloadedTurkish = status === "PASS" && /clerk-tr-/.test(await readFile(path.join(root, "build", "index.html"), "utf8").catch(() => ""));
+  if (budgetFailed || preloadedTurkish) status = "FAIL";
   await writeFile(path.join(evidence, "receipt.json"), JSON.stringify({ phase, browserName, status, cases, accessibility, contrast, scans, layouts, metrics, bundles, entryJavascriptGzip, budget, errors }, null, 2));
   console.log(JSON.stringify({ phase, browserName, status, cases: cases.length, layouts: layouts.length, scanned: scans.length,
     layoutFailures: layouts.filter((entry) => entry.issues?.length).length,
     accessibilityFailures: scans.filter((scan) => scan.violations.length).length, errors }));
-  if (budgetFailed) throw new Error("Production build is missing or exceeded a gzip budget. See receipt.json.");
+  if (budgetFailed || preloadedTurkish) throw new Error("Production build exceeded a gzip budget or preloaded the Turkish locale. See receipt.json.");
 }

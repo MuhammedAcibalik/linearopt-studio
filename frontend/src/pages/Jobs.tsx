@@ -3,6 +3,7 @@ import { RefreshCw, Scissors, Search } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
+import { DirectoryPagination } from "@/components/DirectoryPagination";
 import { JobsTable } from "@/components/JobsTable";
 import { statusLabel } from "@/components/StatusBadge";
 import { api, errMsg } from "@/lib/api";
@@ -14,7 +15,7 @@ const PAGE_SIZE = 25;
 const STAGES: JobState[] = ["CREATED", "VALIDATING", "QUEUED", "RUNNING", "VERIFYING", "COMPLETED", "FAILED", "CANCELLED", "EXPIRED"];
 
 export default function Jobs() {
-  const { t, lang, num } = useI18n();
+  const { t, lang } = useI18n();
   const { org, can } = useWorkspace();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -56,17 +57,8 @@ export default function Jobs() {
               </Field>
             </div>
             {items?.length ? <JobsTable items={items} /> : <Empty>{current.total ? (tr ? "Bu sayfada eşleşen iş yok." : "No jobs match on this page.") : (tr ? "Henüz optimizasyon işi yok." : "There are no optimization jobs yet.")}</Empty>}
-            {current.total > PAGE_SIZE && (
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <button type="button" className="button" disabled={page <= 1 || jobs.isPlaceholderData} onClick={() => setPage(page - 1)}>
-                  {tr ? "Önceki" : "Previous"}
-                </button>
-                <span role="status" className="tnum text-sm text-muted-foreground">{tr ? "Sayfa" : "Page"} {num(page)} / {num(Math.ceil(current.total / PAGE_SIZE))}</span>
-                <button type="button" className="button" disabled={page * PAGE_SIZE >= current.total || jobs.isPlaceholderData} onClick={() => setPage(page + 1)}>
-                  {tr ? "Sonraki" : "Next"}
-                </button>
-              </div>
-            )}
+            <DirectoryPagination label={t("nav_jobs")} page={page} size={PAGE_SIZE} total={current.total}
+              loading={jobs.isPlaceholderData} onPageChange={setPage} pageNumber />
           </>
         )}
       </Panel>

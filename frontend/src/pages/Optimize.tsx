@@ -1,17 +1,19 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ClipboardPaste, ListChecks, Play, Plus, Search, Trash2, X } from "lucide-react";
 import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
+import { CATALOG_PAGE_SIZE, CatalogPicker } from "@/components/CatalogPicker";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { api, errMsg } from "@/lib/api";
+import { api, errMsg, getActiveOrg } from "@/lib/api";
 import { parsePastedParts, parseQuantity, partIssueText, validateParts, type PartRow } from "@/lib/part-input";
-import { OBJECTIVE_LABELS, useI18n } from "@/lib/i18n";
+import { OBJECTIVE_LABELS, stockAvailability, useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
 import type {
   FailureInjectionKind,
   Job,
   JobSubmission,
+  Material,
   MaterialListResponse,
   ObjectiveKey,
   OptimizationMode,
@@ -418,6 +420,7 @@ export default function Optimize() {
   const { can, org } = useWorkspace();
   const financial = can("cost:read");
   const nav = useNavigate();
+  const queryClient = useQueryClient();
   const [sp] = useSearchParams();
   const [stocks, setStocks] = useState<StockRow[]>(DEFAULT_STOCKS);
   const [parts, setParts] = useState<PartRow[]>(DEFAULT_PARTS);
@@ -437,6 +440,7 @@ export default function Optimize() {
   const [maxPieces, setMaxPieces] = useState("");
   const [name, setName] = useState("");
   const [projectId, setProjectId] = useState(sp.get("project") || "");
+  const [loadedMaterial, setLoadedMaterial] = useState<{ id: string; code: string }>();
   const [inject, setInject] = useState<Partial<Record<SolverKey, FailureInjectionKind>>>({});
   const [paste, setPaste] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -445,45 +449,50 @@ export default function Optimize() {
   const pasteButton = useRef<HTMLButtonElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const pendingRun = useRef<{ signature: string; key: string } | null>(null);
-  const orgId = org?.org.id;
+  const orgId = org?.org.id ?? "";
   const allowed = can("job:run");
+  const canReadProject = can("project:read");
   const timeMax = Math.min(3600, org?.entitlements.max_time_limit_s ?? 3600);
   const tr = lang === "tr";
 
   useEffect(() => {
     if (!issue) return;
-    const input = issue.field && document.querySelector<HTMLElement>(`[data-testid="${issue.field}"]`);
-    (input || errorRef.current)?.focus();
+    const input = issue.field ? document.querySelector<HTMLElement>(`[data-testid="${issue.field}"]`) : null;
+    (input?.matches(":disabled") ? errorRef.current : input || errorRef.current)?.focus();
   }, [issue]);
 
-  const projectQuery = useQuery({
-    queryKey: ["optimize-projects", orgId],
-    queryFn: async ({ signal }) => (await api.get<ProjectListResponse>("/projects", { signal, params: { size: 100 } })).data.items,
-    enabled: Boolean(orgId && can("project:read")),
-  });
-  const projects = projectQuery.data ?? [];
-  const listedProject = projects.find((project) => project.id === projectId);
   const linkedProject = useQuery({
     queryKey: ["optimize-linked-project", orgId, projectId],
-    queryFn: async ({ signal }) => (await api.get<Project>(`/projects/${encodeURIComponent(projectId)}`, { signal })).data,
-    enabled: Boolean(orgId && can("project:read") && projectId && !listedProject && !projectQuery.isFetching),
+    queryFn: async ({ signal }) => (await api.get<Project>(`/projects/${encodeURIComponent(projectId)}`, {
+      signal, headers: { "X-Org-Id": orgId },
+    })).data,
+    enabled: Boolean(orgId && canReadProject && projectId),
+    staleTime: Infinity,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
-  const selectedProject = listedProject ?? linkedProject.data;
-  const projectPending = Boolean(projectId && !selectedProject && (projectQuery.isFetching || linkedProject.isFetching));
-  const projectNotice = projectPending
-    ? (tr ? "Proje yükleniyor…" : "Loading project…")
-    : (tr ? "Seçili projeye ulaşılamıyor." : "The selected project is unavailable.");
-  const materialQuery = useQuery({
-    queryKey: ["optimize-materials", orgId, financial],
-    queryFn: async ({ signal }) => (await api.get<MaterialListResponse>("/materials", { signal, params: { size: 200 } })).data.items,
-    enabled: Boolean(orgId && can("material:read")),
-  });
+  const selectedProject = canReadProject && linkedProject.data?.id === projectId ? linkedProject.data : undefined;
+  const projectPending = linkedProject.isLoading;
+  const archivedProject = tr ? "Arşivlenen projeye yeni iş eklenemez." : "Archived projects cannot receive new jobs.";
+  const unavailableProject = tr ? "Seçili projeye ulaşılamıyor." : "The selected project is unavailable.";
+  const loadingProject = tr ? "Proje yükleniyor…" : "Loading project…";
+  const projectError = projectId && !projectPending && (selectedProject?.status !== "active" || linkedProject.isError)
+    ? selectedProject?.status === "archived" ? archivedProject : unavailableProject : "";
+  const chooseProject = tr ? "Proje seç" : "Choose project";
+  const catalogMaterial = t("load_material");
+  const catalogLoader = <T,>(path: string, status?: string) => async (q: string, page: number, signal: AbortSignal) =>
+    (await api.get<T>(path, { signal, headers: { "X-Org-Id": orgId }, params: { q, page, status, size: CATALOG_PAGE_SIZE } })).data;
+  const selectProject = (project?: Project) => {
+    if (project) queryClient.setQueryData(["optimize-linked-project", orgId, project.id], project);
+    setProjectId(project?.id ?? "");
+    if (issue?.field === "project-select") setIssue(null);
+    return true;
+  };
   const solverQuery = useQuery({
     queryKey: ["optimize-solvers", orgId],
     queryFn: async ({ signal }) => (await api.get<SolversResponse>("/solvers", { signal })).data,
     enabled: Boolean(orgId && can("job:read")),
   });
-  const materials = materialQuery.data ?? [];
   const meta = solverQuery.data;
   const partSummary = useMemo(() => {
     let total = 0;
@@ -500,28 +509,30 @@ export default function Optimize() {
     return { total, types: codes.size, valid };
   }, [parts]);
 
-  const loadMaterial = (id: string) => {
-    const m = materials.find((x) => x.id === id);
-    if (!m) return;
-    if (!m.stock_lengths.length) {
-      setIssue({ message: tr ? "Bu malzemede stok boyu yok." : "This material has no stock lengths.", field: "load-material-select" });
-      return;
-    }
+  const loadMaterial = (m: Material) => {
+    if (getActiveOrg() !== orgId) return false;
     if ((stocks !== DEFAULT_STOCKS || parts !== DEFAULT_PARTS) && !window.confirm(tr
       ? "Mevcut stok satırları değiştirilecek ve tüm parçalara katalog malzemesi atanacak. Devam edilsin mi?"
-      : "Replace the current stock rows and assign this material to every part?")) return;
+      : "Replace the current stock rows and assign this material to every part?")) return false;
+    const materialCode = [...m.code];
+    const needsShortCode = m.stock_lengths.some((s) => materialCode.length + String(s.length_mm).length + 1 > 64);
     setStocks(
-      m.stock_lengths.map((s) => ({
-        code: `${m.code}-${s.length_mm}`,
-        material: m.code,
-        length_mm: String(s.length_mm),
-        quantity: s.quantity == null ? "" : String(s.quantity),
-        ...(financial ? { unit_cost: String(s.unit_cost ?? "0") } : {}),
-      })),
+      m.stock_lengths.map((s, index) => {
+        const suffix = needsShortCode ? `-${index + 1}-${s.length_mm}` : `-${s.length_mm}`;
+        return {
+          code: `${materialCode.slice(0, 64 - suffix.length).join("")}${suffix}`,
+          material: m.code,
+          length_mm: String(s.length_mm),
+          quantity: s.quantity == null ? "" : String(s.quantity),
+          ...(financial ? { unit_cost: String(s.unit_cost ?? "0") } : {}),
+        };
+      }),
     );
     setParts(parts.map((p) => ({ ...p, material: m.code })));
+    setLoadedMaterial({ id: m.id, code: m.code });
     setPartFilter("");
     setIssue(null);
+    return true;
   };
 
   const fieldState = (id: string) => ({
@@ -533,7 +544,8 @@ export default function Optimize() {
     const targetOrg = org?.org.id;
     if (busy || !targetOrg || !allowed) return;
     const fail = (message: string, field?: string) => setIssue({ message, field });
-    if (projectId && selectedProject?.id !== projectId) return fail(projectNotice, "project-select");
+    if (projectError) return fail(projectError, "project-select");
+    if (projectPending) return fail(loadingProject, "project-select");
     const time = integer(timeLimit);
     const pieceMax = maxPieces.trim() ? integer(maxPieces) : null;
     if (!stocks.length || stocks.length > 200) {
@@ -592,6 +604,13 @@ export default function Optimize() {
     setIssue(null);
     setBusy(true);
     try {
+      if (projectId) {
+        const checked = await linkedProject.refetch({ cancelRefetch: false });
+        if (getActiveOrg() !== targetOrg) return;
+        if (checked.isError || checked.data?.id !== projectId || checked.data.status !== "active") {
+          return fail(checked.data?.status === "archived" ? archivedProject : unavailableProject, "project-select");
+        }
+      }
       const body: JobSubmission = {
         name,
         project_id: projectId || null,
@@ -713,26 +732,29 @@ export default function Optimize() {
             description={tr ? "Boş adet sınırsız stoku ifade eder." : "Leave quantity blank for unlimited stock."}
             testId="stocks-panel"
             actions={
-              materials.length > 0 && (
-                <select
-                  className={`${inp} max-w-full sm:w-auto`}
-                  value=""
-                  aria-label={t("load_material")}
-                  onChange={(e) => loadMaterial(e.target.value)}
-                  data-testid="load-material-select"
-                  {...fieldState("load-material-select")}
-                >
-                  <option value="">{t("load_material")}</option>
-                  {materials.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.code}
-                    </option>
-                  ))}
-                </select>
+              can("material:read") && (
+                <CatalogPicker<Material>
+                  id="load-material-select" title={catalogMaterial}
+                  description={tr ? "Malzeme kodu veya açıklamasıyla arayın." : "Search by material code or description."}
+                  triggerLabel={loadedMaterial ? `${catalogMaterial} · ${loadedMaterial.code}` : catalogMaterial}
+                  selectedId={loadedMaterial?.id} queryKey={["optimize-materials", orgId, financial]}
+                  disabled={busy} available={(m) => m.status === "active" && m.stock_lengths.length > 0}
+                  load={catalogLoader<MaterialListResponse>("/materials")}
+                  verifyBeforeChoosing={(listed, current) => listed.code === current.code} choose={loadMaterial}
+                  row={(m) => (
+                    <>
+                      <span className="block font-semibold">{m.code}</span>
+                      {m.description && <span className="block text-sm">{m.description}</span>}
+                      <span className="block text-xs text-muted-foreground">
+                        {m.status !== "active" ? (tr ? "Pasif malzeme" : "Inactive material") : !m.stock_lengths.length ?
+                          (tr ? "Stok boyu yok" : "No stock lengths") : stockAvailability(m.stock_lengths, num, t("unlimited"))}
+                      </span>
+                    </>
+                  )}
+                />
               )
             }
           >
-            {materialQuery.isError && <QueryState error={errMsg(materialQuery.error)} retry={() => void materialQuery.refetch()} />}
             <RowsTable
               cols={stockCols}
               rows={stocks}
@@ -842,29 +864,37 @@ export default function Optimize() {
                   data-testid="job-name-input"
                 />
               </Field>
-              <Field label={t("project")}>
-                <select
-                  className={inp}
-                  value={projectId}
-                  onChange={(e) => {
-                    setProjectId(e.target.value);
-                    if (issue?.field === "project-select") setIssue(null);
-                  }}
-                  data-testid="project-select"
-                  {...fieldState("project-select")}
-                >
-                  <option value="">{t("none")}</option>
-                  {projectId && !listedProject && <option value={projectId}>{selectedProject?.name ?? projectNotice}</option>}
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+              <div className="min-w-0">
+                <span className="field-label">{t("project")}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <CatalogPicker<Project>
+                    id="project-select" title={chooseProject}
+                    description={tr ? "Proje adına göre arayın." : "Search by project name."}
+                    triggerLabel={selectedProject ? `${selectedProject.name} · ${selectedProject.id.slice(-12)}` : (projectPending
+                      ? loadingProject : chooseProject)}
+                    selectedId={projectId} queryKey={["optimize-projects", orgId]} available={(p) => p.status === "active"}
+                    disabled={!canReadProject || busy} invalid={Boolean(projectError) || issue?.field === "project-select"}
+                    describedBy={issue?.field === "project-select" ? "optimization-error" : projectError ? "project-unavailable" : undefined}
+                    load={catalogLoader<ProjectListResponse>("/projects", "active")}
+                    choose={selectProject}
+                    row={(p) => (
+                      <>
+                        <span className="block font-semibold">{p.name}</span>
+                        <span className="block text-xs text-muted-foreground">{p.description} · {p.id.slice(-12)}</span>
+                      </>
+                    )}
+                  />
+                  {projectId && <button className="button" type="button" disabled={busy} data-testid="clear-project"
+                    onClick={() => { selectProject(); document.querySelector<HTMLElement>('[data-testid="project-select"]')?.focus(); }}>
+                    {tr ? "Projeyi kaldır" : "Clear project"}
+                  </button>}
+                </div>
+                {projectError && <div id="project-unavailable" className="mt-2">
+                  <QueryState error={projectError} retry={linkedProject.isError && canReadProject
+                    ? () => { if (issue?.field === "project-select") setIssue(null); void linkedProject.refetch(); } : undefined} />
+                </div>}
+              </div>
             </div>
-            {projectQuery.isError && <div className="mt-3"><QueryState error={errMsg(projectQuery.error)} retry={() => void projectQuery.refetch()} /></div>}
-            {!listedProject && linkedProject.isError && <div className="mt-3"><QueryState error={projectNotice} retry={() => void linkedProject.refetch()} /></div>}
             <fieldset className="mt-4">
               <legend className="field-label">{t("solvers")}</legend>
               {solverQuery.isError && <QueryState error={errMsg(solverQuery.error)} retry={() => void solverQuery.refetch()} />}

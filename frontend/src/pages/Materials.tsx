@@ -5,7 +5,7 @@ import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/C
 import { DirectoryPagination } from "@/components/DirectoryPagination";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, errMsg } from "@/lib/api";
-import { useI18n } from "@/lib/i18n";
+import { stockAvailability, useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
 import type {
   Material,
@@ -209,9 +209,7 @@ export default function Materials() {
                   <td className="table-secondary text-muted-foreground">{m.description}</td>
                   <td className="table-secondary text-muted-foreground">{m.family}</td>
                   <td className="tnum px-3 py-2">
-                    {m.stock_lengths
-                      .map((s) => `${num(s.length_mm, Number(s.length_mm) % 1 ? 2 : 0)} mm × ${s.quantity == null ? t("unlimited") : num(s.quantity)}`)
-                      .join(", ")}
+                    {stockAvailability(m.stock_lengths, num, t("unlimited"))}
                   </td>
                   <td className="table-secondary"><span className={`status-pill ${m.status === "active" ? "notice-success" : "bg-muted text-muted-foreground"}`}>
                     {m.status === "active" ? (tr ? "Aktif" : "Active") : (tr ? "Pasif" : "Inactive")}

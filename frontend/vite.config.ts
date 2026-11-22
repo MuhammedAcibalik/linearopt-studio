@@ -37,6 +37,9 @@ export default defineConfig(({ command, mode, isPreview }) => {
       rolldownOptions: {
         output: {
           manualChunks(id) {
+            if (id.includes("node_modules/@clerk/localizations/") || id.endsWith("/src/components/auth/clerk-tr.ts")) {
+              return "clerk-tr";
+            }
             if (id.includes("node_modules/@clerk")) {
               return "vendor-clerk";
             }

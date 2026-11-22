@@ -11,7 +11,8 @@
       "feat/task-007b-release-preflight": false,
       "feat/task-009-uiux-transformation": false,
       "feat/task-009a-visual-quality": false,
-      "feat/task-009b-ux-acceptance": false
+      "feat/task-009b-ux-acceptance": false,
+      "feat/task-009c-localization-catalog-ux": false
     }
   },
   "rewrites": [
