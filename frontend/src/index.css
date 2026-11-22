@@ -212,7 +212,7 @@ table th {
 .auth-main { display: grid; align-items: start; gap: 2rem; max-width: 71rem; margin-inline: auto; padding: clamp(1.25rem, 7vw, 6rem) clamp(.75rem, 4vw, 2.25rem); }
 .auth-info { padding: clamp(1.25rem, 4vw, 2.75rem); border-radius: var(--radius); background: var(--rail); color: white; }
 .auth-info .page-subtitle { color: var(--rail-text); }
-.auth-widget { display: grid; min-width: 0; justify-items: center; }
+.auth-widget { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; justify-items: center; }
 .auth-widget > *, .auth-widget :is(.cl-rootBox, .cl-cardBox, .cl-card) { max-width: 100%; min-width: 0; }
 .landing-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; max-width: 77.5rem; margin-inline: auto; padding: .875rem clamp(.875rem, 3vw, 2rem); }
 .landing-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }

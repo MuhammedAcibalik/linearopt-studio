@@ -1,9 +1,10 @@
 import { useDeferredValue, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Folder, Plus, Search } from "lucide-react";
 import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
+import { DirectoryPagination } from "@/components/DirectoryPagination";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, errMsg, getActiveOrg } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -11,13 +12,17 @@ import { useWorkspace } from "@/lib/workspace";
 import type { Project, ProjectListResponse } from "@/types/api";
 
 type ProjectStatusFilter = "active" | "archived" | "all";
+const PAGE_SIZE = 100;
 
 export default function Projects() {
   const { t, lang, date } = useI18n();
   const { can, org } = useWorkspace();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [q, setQ] = useState("");
   const search = useDeferredValue(q);
   const [status, setStatus] = useState<ProjectStatusFilter>("active");
+  const [page, setPage] = useState(1);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ name: "", description: "", category: "" });
   const [busy, setBusy] = useState(false);
@@ -26,9 +31,12 @@ export default function Projects() {
   const pendingToggles = useRef(new Map<string, { signature: string; key: string }>());
   const trigger = useRef<HTMLButtonElement>(null);
   const tr = lang === "tr";
+  const orgId = org?.org.id;
   const projects = useQuery({
-    queryKey: ["projects", org?.org.id, search, status],
-    queryFn: async ({ signal }) => (await api.get<ProjectListResponse>("/projects", { signal, params: { q: search, status, size: 100 } })).data,
+    queryKey: ["projects", orgId, search, status, page],
+    queryFn: async ({ signal }) => (await api.get<ProjectListResponse>("/projects", { signal, params: { q: search, status, page, size: PAGE_SIZE } })).data,
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === orgId && query?.queryKey[2] === search && query?.queryKey[3] === status ? previous : undefined,
   });
   const items = projects.data?.items;
 
@@ -42,13 +50,15 @@ export default function Projects() {
       pendingCreate.current = { signature, key: crypto.randomUUID() };
     }
     try {
-      await api.post<Project>("/projects", form, {
+      const { data: project } = await api.post<Project>("/projects", form, {
         headers: { "Idempotency-Key": pendingCreate.current.key, "X-Org-Id": tenant },
       });
       pendingCreate.current = null;
       setOpen(false);
       setForm({ name: "", description: "", category: "" });
-      void projects.refetch();
+      void queryClient.invalidateQueries({ queryKey: ["projects", tenant] });
+      void queryClient.invalidateQueries({ queryKey: ["optimize-projects", tenant] });
+      if (getActiveOrg() === tenant) void navigate(`/app/projects/${project.id}`);
     } catch (e) {
       setFormError(errMsg(e));
     } finally {
@@ -74,7 +84,8 @@ export default function Projects() {
         headers: { "Idempotency-Key": entry.key, "X-Org-Id": tenant },
       });
       pendingToggles.current.delete(p.id);
-      void projects.refetch();
+      void queryClient.invalidateQueries({ queryKey: ["projects", tenant] });
+      void queryClient.invalidateQueries({ queryKey: ["optimize-projects", tenant] });
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -105,7 +116,7 @@ export default function Projects() {
             type="search" className={inp}
             placeholder={t("search")}
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => { setQ(e.target.value); setPage(1); }}
             data-testid="project-search"
           />
           </span></Field>
@@ -113,7 +124,7 @@ export default function Projects() {
           <select
             className={inp}
             value={status}
-            onChange={(e) => setStatus(e.target.value as ProjectStatusFilter)}
+            onChange={(e) => { setStatus(e.target.value as ProjectStatusFilter); setPage(1); }}
             data-testid="project-status-filter"
           >
             <option value="active">{tr ? "Aktif" : "Active"}</option>
@@ -124,8 +135,10 @@ export default function Projects() {
         </div>
         {projects.isError ? <QueryState error={errMsg(projects.error)} retry={() => void projects.refetch()} />
           : !items ? <QueryState />
-          : !items.length ? <Empty>{tr ? "Bu filtrelerle eşleşen proje yok." : "No projects match these filters."}</Empty>
-          : <div className="table-wrap" tabIndex={0} role="region" aria-label={t("nav_projects")}>
+          : !items.length ? <Empty>{page > 1 && projects.data?.total
+            ? (tr ? "Bu sayfada proje yok." : "There are no projects on this page.")
+            : (tr ? "Bu filtrelerle eşleşen proje yok." : "No projects match these filters.")}</Empty>
+          : <div className="table-wrap" tabIndex={0} role="region" aria-label={t("nav_projects")} aria-busy={projects.isPlaceholderData}>
           <table className="data-table narrow-table" data-testid="projects-table">
             <thead>
               <tr className="bg-muted text-left text-xs text-muted-foreground">
@@ -165,6 +178,14 @@ export default function Projects() {
             </tbody>
           </table>
         </div>}
+        {!projects.isError && projects.data && <DirectoryPagination
+          label={tr ? "Proje sayfaları" : "Project pages"}
+          page={projects.data.page ?? page} size={PAGE_SIZE} total={projects.data.total}
+          loading={projects.isPlaceholderData || q !== search} onPageChange={setPage}
+        />}
+        {projects.isError && page > 1 && <button type="button" className="button mt-3" onClick={() => setPage(1)}>
+          {tr ? "İlk sayfaya dön" : "Return to first page"}
+        </button>}
       </Panel>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); trigger.current?.focus(); }}>

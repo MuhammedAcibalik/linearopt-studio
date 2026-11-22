@@ -2,9 +2,9 @@ name: Authorization, integrity, workers and mathematical correctness
 
 on:
   push:
-    branches: [dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation, feat/task-009a-visual-quality]
+    branches: [dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation, feat/task-009a-visual-quality, feat/task-009b-ux-acceptance]
   pull_request:
-    branches: [main, dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation, feat/task-009a-visual-quality]
+    branches: [main, dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation, feat/task-009a-visual-quality, feat/task-009b-ux-acceptance]
   workflow_dispatch:
     inputs:
       staging:
@@ -384,82 +384,8 @@ jobs:
           fi
 
   frontend:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      CI: 'true'
-      VITE_BACKEND_URL: https://backend.example.com
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          ref: ${{ env.EXPECTED_COMMIT }}
-          persist-credentials: false
-      - name: Verify source revision
-        run: test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: '24.22.1'
-      - name: Install pinned pnpm
-        run: |
-          npm install --prefix "$RUNNER_TEMP/linearopt-pnpm" --no-package-lock pnpm@11.18.0
-          echo "$RUNNER_TEMP/linearopt-pnpm/node_modules/.bin" >> "$GITHUB_PATH"
-      - name: Install locked frontend dependencies
-        working-directory: frontend
-        run: pnpm install --frozen-lockfile
-      - name: Typecheck and lint frontend
-        working-directory: frontend
-        run: |
-          pnpm run typecheck
-          pnpm run lint
-      - name: Verify generated TypeScript API contracts
-        working-directory: frontend
-        run: pnpm run generate:openapi --check
-      - name: Build production frontend
-        working-directory: frontend
-        run: |
-          pnpm run build
-          if grep -ERqi 'emergent\.sh|posthog|sk_test_|sk_live_|mongodb(\+srv)?://' build; then
-            echo '::error::Unexpected external script or secret marker found in build artifacts'
-            exit 1
-          fi
-      - name: Test API contracts, editor and proof presentation
-        working-directory: frontend
-        run: pnpm exec vitest run --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/frontend-tests.json"
-      - name: Install Chromium for UI review
-        if: contains(fromJSON('["feat/task-009-uiux-transformation","feat/task-009a-visual-quality"]'), github.head_ref || github.ref_name)
-        working-directory: frontend
-        run: pnpm exec playwright install --with-deps chromium
-      - name: Verify responsive matrix, accessibility and UI workflows
-        if: contains(fromJSON('["feat/task-009-uiux-transformation","feat/task-009a-visual-quality"]'), github.head_ref || github.ref_name)
-        working-directory: frontend
-        run: node e2e/uiux-review.mjs check "$RUNNER_TEMP/uiux"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always() && contains(fromJSON('["feat/task-009-uiux-transformation","feat/task-009a-visual-quality"]'), github.head_ref || github.ref_name)
-        with:
-          name: responsive-ui-receipt
-          path: ${{ runner.temp }}/uiux/check/receipt.json
-          if-no-files-found: error
-          retention-days: 7
-      - name: Publish actual frontend test counts
-        run: |
-          python3 - <<'PYTHON'
-          import json
-          import os
-          from pathlib import Path
-          report = json.loads((Path(os.environ["RUNNER_TEMP"]) / "frontend-tests.json").read_text())
-          if report["numTotalTests"] < 8 or not report["success"]:
-              raise SystemExit("Frontend regressions did not pass")
-          print(f"::notice title=Frontend vitest suite::passed={report['numPassedTests']} failed={report['numFailedTests']} skipped={report['numPendingTests']}")
-          PYTHON
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: frontend-proof-results
-          path: ${{ runner.temp }}/frontend-tests.json
-          if-no-files-found: error
-          retention-days: 7
-      - name: Verify built source is unchanged
-        run: git diff --exit-code HEAD && test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/frontend-verification.yml
 
   staging-release:
     # No production deployment. Never receives live credentials or runs on PRs.

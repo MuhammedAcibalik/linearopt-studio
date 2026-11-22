@@ -2,22 +2,26 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
-import { chromium, expect } from "@playwright/test";
+import { chromium, expect, firefox } from "@playwright/test";
 import tailwind from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { createServer } from "vite";
+import { checkDirectories } from "./uiux-directories.mjs";
 import { uiuxFixture } from "./uiux-fixtures.mjs";
 import { auditLayout, scanAccessibility, widths } from "./uiux-layout.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
-const [phase, evidencePath] = process.argv.slice(2);
+const [phase, evidencePath, browserName = "chromium"] = process.argv.slice(2);
 assert(["before", "after", "check", "audit", "bench"].includes(phase), "Use before, after, check, audit, or bench");
 assert(evidencePath, "Pass an evidence directory outside the checkout");
+assert(["chromium", "firefox"].includes(browserName), "Use chromium or firefox");
+assert(phase !== "bench" || browserName === "chromium", "Heap measurements require Chromium");
 const evidence = path.resolve(evidencePath, phase);
 await mkdir(evidence, { recursive: true });
 const events = [];
 const server = await createServer({
   root, configFile: false, envDir: false, envPrefix: [], plugins: [uiuxFixture(events), react(), tailwind()],
+  cacheDir: path.join(root, "node_modules", `.vite-uiux-${browserName}`),
   resolve: { alias: [
     { find: "@clerk/react", replacement: "\0uiux-clerk" },
     { find: "@", replacement: path.join(root, "src") },
@@ -52,7 +56,9 @@ async function measure(page, label, fn) {
 try {
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-  browser = await chromium.launch({ headless: true, chromiumSandbox: process.platform === "win32" });
+  browser = browserName === "chromium"
+    ? await chromium.launch({ headless: true, chromiumSandbox: process.platform === "win32" })
+    : await firefox.launch({ headless: true });
   const page = await browser.newPage({ acceptDownloads: true, reducedMotion: "reduce" });
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(() => {
@@ -83,8 +89,8 @@ try {
     const loaded = { projects: "projects-table", project: "project-history", materials: "materials-table", team: "members-table", settings: "plan-panel", admin: "admin-solver-outcomes" }[route];
     if (loaded) await expect(page.getByTestId(loaded)).toBeVisible();
   };
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Performance.enable");
+  const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : null;
+  await cdp?.send("Performance.enable");
   await page.setViewportSize({ width: 1440, height: 950 });
   for (let i = 0; i < (phase === "bench" ? 7 : 3); i++) {
     const started = performance.now();
@@ -119,8 +125,10 @@ try {
     const editCommitMs = await page.evaluate(() => window.__editCommitMs);
     assert(Number.isFinite(editCommitMs), "Editing one row must commit React state");
     metrics.push({ label: "row input event to React commit", ms: editCommitMs });
-    const { metrics: memory } = await cdp.send("Performance.getMetrics");
-    metrics.push({ label: "600-row heap snapshot", ...Object.fromEntries(memory.filter((m) => ["JSHeapUsedSize", "JSHeapTotalSize", "Nodes"].includes(m.name)).map((m) => [m.name, m.value])) });
+    if (cdp) {
+      const { metrics: memory } = await cdp.send("Performance.getMetrics");
+      metrics.push({ label: "600-row heap snapshot", ...Object.fromEntries(memory.filter((m) => ["JSHeapUsedSize", "JSHeapTotalSize", "Nodes"].includes(m.name)).map((m) => [m.name, m.value])) });
+    }
     if (phase === "bench") {
       await cdp.send("HeapProfiler.collectGarbage");
       const { metrics: retained } = await cdp.send("Performance.getMetrics");
@@ -282,10 +290,16 @@ try {
     await expect.poll(() => bar.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
     const zoomOverflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.equal(zoomOverflow, 0, "Zoom must scroll inside the cutting diagram at 320 CSS pixels");
+    await page.evaluate(() => { window.print = () => { window.__printInvoked = true; }; });
+    await page.getByTestId("print-btn").click();
+    assert(await page.evaluate(() => window.__printInvoked));
     await page.emulateMedia({ media: "print" });
     await expect(page.getByTestId("patterns-panel")).toBeVisible();
     await expect(page.getByTestId("export-csv-btn")).toBeHidden();
     await expect.poll(() => bar.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    if (phase === "after" && browserName === "chromium") {
+      await page.pdf({ path: path.join(evidence, "cutting-pattern-page.pdf"), format: "A4", printBackground: true });
+    }
     await page.emulateMedia({ media: "screen" });
     cases.push("exact_geometry_accessible_measurements_zoom_print");
 
@@ -473,6 +487,10 @@ try {
       scans.push(sample);
       assert.deepEqual(sample.violations, [], route);
     }
+    await page.setViewportSize({ width: 375, height: 950 });
+    await page.evaluate(() => localStorage.removeItem("lo.org"));
+    await checkDirectories(page, origin, evidence, phase === "after", events);
+    cases.push("directory_pagination_stock_update_project_creation_and_reuse");
     assert.deepEqual(errors, []);
     status = "PASS";
   } else {
@@ -505,8 +523,8 @@ try {
   const budgetFailed = status === "PASS" && budget &&
     Object.values(budget).some(({ bytes, max }) => !bytes || bytes > max);
   if (budgetFailed) status = "FAIL";
-  await writeFile(path.join(evidence, "receipt.json"), JSON.stringify({ phase, status, cases, accessibility, contrast, scans, layouts, metrics, bundles, entryJavascriptGzip, budget, errors }, null, 2));
-  console.log(JSON.stringify({ phase, status, cases: cases.length, layouts: layouts.length, scanned: scans.length,
+  await writeFile(path.join(evidence, "receipt.json"), JSON.stringify({ phase, browserName, status, cases, accessibility, contrast, scans, layouts, metrics, bundles, entryJavascriptGzip, budget, errors }, null, 2));
+  console.log(JSON.stringify({ phase, browserName, status, cases: cases.length, layouts: layouts.length, scanned: scans.length,
     layoutFailures: layouts.filter((entry) => entry.issues?.length).length,
     accessibilityFailures: scans.filter((scan) => scan.violations.length).length, errors }));
   if (budgetFailed) throw new Error("Production build is missing or exceeded a gzip budget. See receipt.json.");

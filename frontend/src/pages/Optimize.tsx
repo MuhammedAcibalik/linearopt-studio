@@ -15,6 +15,7 @@ import type {
   MaterialListResponse,
   ObjectiveKey,
   OptimizationMode,
+  Project,
   ProjectListResponse,
   SolverKey,
   SolversResponse,
@@ -460,6 +461,18 @@ export default function Optimize() {
     queryFn: async ({ signal }) => (await api.get<ProjectListResponse>("/projects", { signal, params: { size: 100 } })).data.items,
     enabled: Boolean(orgId && can("project:read")),
   });
+  const projects = projectQuery.data ?? [];
+  const listedProject = projects.find((project) => project.id === projectId);
+  const linkedProject = useQuery({
+    queryKey: ["optimize-linked-project", orgId, projectId],
+    queryFn: async ({ signal }) => (await api.get<Project>(`/projects/${encodeURIComponent(projectId)}`, { signal })).data,
+    enabled: Boolean(orgId && can("project:read") && projectId && !listedProject && !projectQuery.isFetching),
+  });
+  const selectedProject = listedProject ?? linkedProject.data;
+  const projectPending = Boolean(projectId && !selectedProject && (projectQuery.isFetching || linkedProject.isFetching));
+  const projectNotice = projectPending
+    ? (tr ? "Proje yükleniyor…" : "Loading project…")
+    : (tr ? "Seçili projeye ulaşılamıyor." : "The selected project is unavailable.");
   const materialQuery = useQuery({
     queryKey: ["optimize-materials", orgId, financial],
     queryFn: async ({ signal }) => (await api.get<MaterialListResponse>("/materials", { signal, params: { size: 200 } })).data.items,
@@ -470,7 +483,6 @@ export default function Optimize() {
     queryFn: async ({ signal }) => (await api.get<SolversResponse>("/solvers", { signal })).data,
     enabled: Boolean(orgId && can("job:read")),
   });
-  const projects = projectQuery.data ?? [];
   const materials = materialQuery.data ?? [];
   const meta = solverQuery.data;
   const partSummary = useMemo(() => {
@@ -521,6 +533,7 @@ export default function Optimize() {
     const targetOrg = org?.org.id;
     if (busy || !targetOrg || !allowed) return;
     const fail = (message: string, field?: string) => setIssue({ message, field });
+    if (projectId && selectedProject?.id !== projectId) return fail(projectNotice, "project-select");
     const time = integer(timeLimit);
     const pieceMax = maxPieces.trim() ? integer(maxPieces) : null;
     if (!stocks.length || stocks.length > 200) {
@@ -833,10 +846,15 @@ export default function Optimize() {
                 <select
                   className={inp}
                   value={projectId}
-                  onChange={(e) => setProjectId(e.target.value)}
+                  onChange={(e) => {
+                    setProjectId(e.target.value);
+                    if (issue?.field === "project-select") setIssue(null);
+                  }}
                   data-testid="project-select"
+                  {...fieldState("project-select")}
                 >
                   <option value="">{t("none")}</option>
+                  {projectId && !listedProject && <option value={projectId}>{selectedProject?.name ?? projectNotice}</option>}
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -846,6 +864,7 @@ export default function Optimize() {
               </Field>
             </div>
             {projectQuery.isError && <div className="mt-3"><QueryState error={errMsg(projectQuery.error)} retry={() => void projectQuery.refetch()} /></div>}
+            {!listedProject && linkedProject.isError && <div className="mt-3"><QueryState error={projectNotice} retry={() => void linkedProject.refetch()} /></div>}
             <fieldset className="mt-4">
               <legend className="field-label">{t("solvers")}</legend>
               {solverQuery.isError && <QueryState error={errMsg(solverQuery.error)} retry={() => void solverQuery.refetch()} />}

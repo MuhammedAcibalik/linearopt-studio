@@ -2,6 +2,7 @@ import { useDeferredValue, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
+import { DirectoryPagination } from "@/components/DirectoryPagination";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, errMsg } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -40,6 +41,7 @@ const BLANK: EditableMaterial = {
   status: "active",
   stock_lengths: [{ length_mm: "6000", quantity: "", unit_cost: "0" }],
 };
+const PAGE_SIZE = 50;
 
 export default function Materials() {
   const { t, lang, num } = useI18n();
@@ -47,15 +49,19 @@ export default function Materials() {
   const financial = can("cost:read");
   const [q, setQ] = useState("");
   const search = useDeferredValue(q);
+  const [page, setPage] = useState(1);
   const [edit, setEdit] = useState<EditableMaterial | null>(null);
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const pendingSave = useRef<{ signature: string; key: string } | null>(null);
   const tr = lang === "tr";
+  const orgId = org?.org.id;
   const materials = useQuery({
-    queryKey: ["materials", org?.org.id, financial, search],
-    queryFn: async ({ signal }) => (await api.get<MaterialListResponse>("/materials", { signal, params: { q: search } })).data,
+    queryKey: ["materials", orgId, financial, search, page],
+    queryFn: async ({ signal }) => (await api.get<MaterialListResponse>("/materials", { signal, params: { q: search, page, size: PAGE_SIZE } })).data,
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === orgId && query?.queryKey[2] === financial && query?.queryKey[3] === search ? previous : undefined,
   });
   const familyQuery = useQuery({
     queryKey: ["material-families"],
@@ -167,14 +173,16 @@ export default function Materials() {
           type="search" maxLength={100}
           placeholder={t("search")}
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => { setQ(e.target.value); setPage(1); }}
           data-testid="material-search"
         />
         </span></Field></div>
         {materials.isError ? <QueryState error={errMsg(materials.error)} retry={() => void materials.refetch()} />
           : !items ? <QueryState />
-          : !items.length ? <Empty>{tr ? "Aramaya uyan malzeme yok." : "No materials match your search."}</Empty>
-          : <div className="table-wrap" tabIndex={0} role="region" aria-label={t("nav_materials")}>
+          : !items.length ? <Empty>{page > 1 && materials.data?.total
+            ? (tr ? "Bu sayfada malzeme yok." : "There are no materials on this page.")
+            : (tr ? "Aramaya uyan malzeme yok." : "No materials match your search.")}</Empty>
+          : <div className="table-wrap" tabIndex={0} role="region" aria-label={t("nav_materials")} aria-busy={materials.isPlaceholderData}>
           <table className="data-table narrow-table" data-testid="materials-table">
             <thead>
               <tr className="bg-muted text-left text-xs text-muted-foreground">
@@ -213,6 +221,14 @@ export default function Materials() {
             </tbody>
           </table>
         </div>}
+        {!materials.isError && materials.data && <DirectoryPagination
+          label={tr ? "Malzeme sayfaları" : "Material pages"}
+          page={page} size={PAGE_SIZE} total={materials.data.total}
+          loading={materials.isPlaceholderData || q !== search} onPageChange={setPage}
+        />}
+        {materials.isError && page > 1 && <button type="button" className="button mt-3" onClick={() => setPage(1)}>
+          {tr ? "İlk sayfaya dön" : "Return to first page"}
+        </button>}
       </Panel>
       <Dialog open={!!edit} onOpenChange={(open) => { if (!open) setEdit(null); }}>
         <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); trigger.current?.focus(); }}>

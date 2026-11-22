@@ -20,4 +20,6 @@ TASK 009, doğrulanmış 007B tabanı üzerinde uygulama kabuğunu, optimizasyon
 
 TASK 009A, 14 rota ve altı genişlik için zorunlu CI kontrolü, axe-core taraması ve gzip bütçeleri ekledi. [Görsel inceleme ve doğrulama yöntemi](TASK_009A_VISUAL_QUALITY.md)
 
+TASK 009B, gerçek Clerk ekranındaki mobil taşmayı, katalog sayfalamayı ve proje oluşturma ve yeniden kullanım akışını düzeltti. Yerel Development kabulü oturum öncesi adımları kapsıyor. Oturumlu kullanıcı akışları sentetik API ile test edildi. [UX kabulü ve kanıt indeksi](TASK_009B_UX_ACCEPTANCE.md)
+
 Üretim açılışı blokeli. Yerel Docker çalıştırıcısında yetki devredilmiş cgroup v2 iş izolasyonu bulunmuyor. Korunan staging koşusu ve harici uyarı teslimatı ayrı doğrulama gerektiriyor. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)
