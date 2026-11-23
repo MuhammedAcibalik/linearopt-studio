@@ -17,7 +17,7 @@ from pymongo import ASCENDING, DESCENDING, IndexModel  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 
 from clerk_auth import clerk_router  # noqa: E402
-from core import client, db
+from core import close_database, db, sync_db
 from job_store import JobStore  # noqa: E402
 from openapi_models import ERROR_RESPONSES, HealthOut, LiveOut, ReadyOut  # noqa: E402
 from routes import account, admin, jobs, materials, projects, team  # noqa: E402
@@ -47,7 +47,7 @@ async def ensure_indexes():
 
 async def ensure_worker_storage():
     # Fail startup before serving incompatible legacy job/admission authority.
-    await asyncio.to_thread(JobStore(db.delegate).reconcile)
+    await asyncio.to_thread(JobStore(sync_db).reconcile)
 
 
 async def ensure_restore_ready():
@@ -58,8 +58,8 @@ async def ensure_restore_ready():
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    await startup()
     try:
+        await startup()
         yield
     finally:
         await shutdown()
@@ -234,9 +234,9 @@ async def startup():
     await ensure_indexes()
     await ensure_worker_storage()
     from project_store import ProjectStore
-    await asyncio.to_thread(ProjectStore(db.delegate).recover)
+    await asyncio.to_thread(ProjectStore(sync_db).recover)
     from organization_store import OrganizationStore
-    await asyncio.to_thread(OrganizationStore(db.delegate).recover)
+    await asyncio.to_thread(OrganizationStore(sync_db).recover)
     app.state.storage_ready = True
     from clerk_auth import probe_instance
     app.state.identity_ready = await asyncio.to_thread(probe_instance)
@@ -246,17 +246,19 @@ async def startup():
         raise RuntimeError("Production APIs require a separately isolated worker service")
     app.state.worker_task = asyncio.create_task(worker_loop()) if enabled else None
     app.state.history_task = asyncio.create_task(recovery_loop(db))
-    app.state.project_task = asyncio.create_task(project_recovery_loop(db))
+    app.state.project_task = asyncio.create_task(project_recovery_loop(sync_db))
     from organization_store import recovery_loop as organization_recovery_loop
-    app.state.organization_task = asyncio.create_task(organization_recovery_loop(db))
+    app.state.organization_task = asyncio.create_task(organization_recovery_loop(sync_db))
 
 
 async def shutdown():
-    for t in (getattr(app.state, "worker_task", None), getattr(app.state, "history_task", None),
-              getattr(app.state, "project_task", None), getattr(app.state, "organization_task", None)):
-        if t is None:
-            continue
-        t.cancel()
-        with suppress(asyncio.CancelledError):
-            await t
-    client.close()
+    tasks = [task for name in ("worker_task", "history_task", "project_task", "organization_task")
+             if (task := getattr(app.state, name, None)) is not None]
+    for task in tasks:
+        task.cancel()
+    try:
+        for task in tasks:
+            with suppress(asyncio.CancelledError):
+                await task
+    finally:
+        await close_database()

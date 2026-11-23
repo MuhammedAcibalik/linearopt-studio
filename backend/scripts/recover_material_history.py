@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 async def main():
     from dotenv import load_dotenv
     load_dotenv(Path(__file__).resolve().parents[1] / ".env")
-    from core import client, db
+    from core import close_database, db
     from material_history import recover
     from pymongo.errors import PyMongoError
     try:
@@ -27,7 +27,7 @@ async def main():
         print("Recovery unavailable; durable outbox retained. Check database access and required indexes.")
         return 1
     finally:
-        client.close()
+        await close_database()
 
 
 if __name__ == "__main__":

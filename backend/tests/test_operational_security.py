@@ -136,13 +136,13 @@ def test_failed_queue_retention_keeps_admission_and_emits_signal(api,monkeypatch
 
 @pytest.mark.parametrize('committed',[False,True])
 def test_interrupted_personal_workspace_and_audit_provisioning_repairs_once(api,monkeypatch,committed):
-    from motor.motor_asyncio import AsyncIOMotorCollection
+    from pymongo.asynchronous.collection import AsyncCollection
     from pymongo.errors import AutoReconnect
     personal=str(uuid4())
     api.db.users.update_one({'user_id':'owner'},{'$set':{'personal_org_id':personal,'provisioning_audit_pending':True,
         'created_at':'2026-11-08T00:00:00Z'}})
     history=list(api.db.memberships.find({}))
-    original=AsyncIOMotorCollection.update_one
+    original=AsyncCollection.update_one
     hits=[]
     async def failed(c,query,update,*args,**kwargs):
         if c.name=='audit_events' and '$setOnInsert' in update and not hits:
@@ -151,7 +151,7 @@ def test_interrupted_personal_workspace_and_audit_provisioning_repairs_once(api,
             raise AutoReconnect('synthetic provisioning audit acknowledgement loss')
         return await original(c,query,update,*args,**kwargs)
     with monkeypatch.context() as patch:
-        patch.setattr(AsyncIOMotorCollection,'update_one',failed)
+        patch.setattr(AsyncCollection,'update_one',failed)
         assert api.client.get('/api/me',headers=api.headers()).status_code==503
     assert hits
     assert api.client.get('/api/me',headers=api.headers()).status_code==200

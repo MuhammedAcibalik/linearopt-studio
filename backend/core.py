@@ -7,7 +7,7 @@ from typing import Optional
 
 import requests
 from fastapi import Depends, HTTPException, Request
-from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import AsyncMongoClient, MongoClient
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
@@ -16,14 +16,23 @@ import access
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from pymongo.write_concern import WriteConcern
 
-client = AsyncIOMotorClient(os.environ["MONGO_URL"], serverSelectionTimeoutMS=3000,
-                              connectTimeoutMS=3000, socketTimeoutMS=5000)
+_mongo_options = dict(serverSelectionTimeoutMS=3000, connectTimeoutMS=3000, socketTimeoutMS=5000)
+client = AsyncMongoClient(os.environ["MONGO_URL"], **_mongo_options)
+sync_client = MongoClient(os.environ["MONGO_URL"], connect=False, **_mongo_options)
 db = client[os.environ["DB_NAME"]]
+sync_db = sync_client[os.environ["DB_NAME"]]
 log = logging.getLogger("linearopt")
 ENV = "live" if os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_") else "preview"
 DURABLE = WriteConcern(w='majority',j=True,wtimeout=3000)
 
 from policy import ROLES, RANK, PERMS, PLANS
+
+
+async def close_database():
+    try:
+        await client.close()
+    finally:
+        sync_client.close()
 
 
 def now_iso() -> str:
@@ -67,7 +76,7 @@ def _clerk_user(uid: str):
 async def create_org(name: str, kind: str, user: dict, idempotency_key=None) -> dict:
     if kind == 'organization':
         from organization_store import OrganizationStore
-        return await run_in_threadpool(OrganizationStore(db.delegate).execute, user['user_id'], name, idempotency_key)
+        return await run_in_threadpool(OrganizationStore(sync_db).execute, user['user_id'], name, idempotency_key)
     org = {"id": new_id(), "name": name, "kind": kind, "plan": "personal" if kind == "personal" else "professional",
            "created_by": user["user_id"], "created_at": now_iso()}
     owner = {"id": new_id(), "org_id": org["id"], "user_id": user["user_id"],

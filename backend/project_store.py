@@ -234,7 +234,7 @@ class ProjectStore:
 async def recovery_loop(database):
     import asyncio
     import logging
-    store = ProjectStore(database.delegate)
+    store = ProjectStore(database)
     while True:
         try:
             await asyncio.to_thread(store.recover)

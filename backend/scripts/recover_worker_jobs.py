@@ -29,7 +29,7 @@ def counts(db):
 async def main(apply):
     from dotenv import load_dotenv
     load_dotenv(Path(__file__).resolve().parents[1] / ".env")
-    from core import client, db
+    from core import close_database, sync_db
     from job_store import JobStore
     from fastapi import HTTPException
     from pymongo.errors import PyMongoError
@@ -39,15 +39,15 @@ async def main(apply):
             from server import ensure_indexes, ensure_worker_storage
             await ensure_indexes()
             await ensure_worker_storage()
-            repaired = await asyncio.to_thread(JobStore(db.delegate).recover)
+            repaired = await asyncio.to_thread(JobStore(sync_db).recover)
             print(json.dumps({"recovery": repaired}, sort_keys=True))
-        print(json.dumps(await asyncio.to_thread(counts, db.delegate), sort_keys=True))
+        print(json.dumps(await asyncio.to_thread(counts, sync_db), sort_keys=True))
         return 0
     except (PyMongoError, HTTPException, RuntimeError):
         print("Worker storage unavailable or inconsistent; stop rollout and inspect secure database diagnostics.")
         return 1
     finally:
-        client.close()
+        await close_database()
 
 
 if __name__ == "__main__":

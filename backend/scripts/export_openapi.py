@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 import sys
@@ -27,7 +28,7 @@ def build_openapi_text() -> str:
             try:
                 spec = server.app.openapi()
             finally:
-                server.client.close()
+                asyncio.run(server.close_database())
     finally:
         sys.path.pop(0)
     return json.dumps(spec, indent=2, sort_keys=True) + "\n"

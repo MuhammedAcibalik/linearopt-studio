@@ -31,7 +31,7 @@ def main():
         import clerk_auth
         import server
         if journal:
-            pool = server.client.delegate.options.pool_options
+            pool = server.sync_db.client.options.pool_options
             journal.settings = {'pool_max':pool.max_pool_size, 'pool_min':pool.min_pool_size,
                 'pool_max_connecting':pool.max_connecting,'wait_queue_timeout_seconds':pool.wait_queue_timeout,
                 'connect_timeout_seconds':pool.connect_timeout,'socket_timeout_seconds':pool.socket_timeout,

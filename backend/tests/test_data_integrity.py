@@ -85,8 +85,8 @@ def test_concurrent_quantity_saves_have_one_atomic_winner(api, monkeypatch):
 
 @pytest.mark.parametrize("stage", ["archive-before", "archive-after", "outbox-prune"])
 def test_archive_failure_preserves_history_and_recovery_is_idempotent(api, monkeypatch, stage):
-    from motor.motor_asyncio import AsyncIOMotorCollection
-    original = AsyncIOMotorCollection.update_one
+    from pymongo.asynchronous.collection import AsyncCollection
+    original = AsyncCollection.update_one
     failed = False
     async def fail(collection, query, update, *args, **kwargs):
         nonlocal failed
@@ -97,7 +97,7 @@ def test_archive_failure_preserves_history_and_recovery_is_idempotent(api, monke
                 await original(collection, query, update, *args, **kwargs)
             raise AutoReconnect("synthetic test write failure")
         return await original(collection, query, update, *args, **kwargs)
-    monkeypatch.setattr(AsyncIOMotorCollection, "update_one", fail)
+    monkeypatch.setattr(AsyncCollection, "update_one", fail)
     body = material(api)
     body["stock_lengths"][0]["quantity"] = 4
     r = save(api, body, key="archive-failure")
@@ -211,21 +211,21 @@ def test_duplicate_acceptance_and_removal_replay_never_recreates_access(api):
 
 
 def test_failed_invitation_mirror_does_not_undo_revocation_or_acceptance(api, monkeypatch):
-    from motor.motor_asyncio import AsyncIOMotorCollection
-    original = AsyncIOMotorCollection.update_one
+    from pymongo.asynchronous.collection import AsyncCollection
+    original = AsyncCollection.update_one
     async def fail(collection, *args, **kwargs):
         if collection.name == "invitations":
             raise AutoReconnect("synthetic invitation mirror outage")
         return await original(collection, *args, **kwargs)
     inv, user = invitation(api)
-    monkeypatch.setattr(AsyncIOMotorCollection, "update_one", fail)
+    monkeypatch.setattr(AsyncCollection, "update_one", fail)
     assert api.client.delete("/api/team/invitations/" + inv["id"], headers=api.headers()).status_code == 200
     assert api.db.invitations.find_one({"id": inv["id"]})["status"] == "pending"
     with pytest.raises(HTTPException) as e:
         api.client.portal.call(access.accept, inv, user)
     assert e.value.status_code == 403
     assert api.client.get("/api/team", headers=api.headers()).json()["invitations"] == []
-    monkeypatch.setattr(AsyncIOMotorCollection, "update_one", original)
+    monkeypatch.setattr(AsyncCollection, "update_one", original)
     api.client.portal.call(access.mirror_invitation, inv)
     assert api.db.invitations.find_one({"id": inv["id"]})["status"] == "revoked"
 
@@ -272,17 +272,17 @@ def test_invalid_legacy_roster_fails_closed_without_modifying_history(api, corru
 
 
 def test_migration_write_failure_leaves_legacy_authority_recoverable(api, monkeypatch):
-    from motor.motor_asyncio import AsyncIOMotorCollection
-    original = AsyncIOMotorCollection.update_one
+    from pymongo.asynchronous.collection import AsyncCollection
+    original = AsyncCollection.update_one
     async def fail(collection, query, update, *args, **kwargs):
         if collection.name == "organizations" and "roster_migration" in update.get("$set", {}):
             raise AutoReconnect("synthetic migration failure")
         return await original(collection, query, update, *args, **kwargs)
-    monkeypatch.setattr(AsyncIOMotorCollection, "update_one", fail)
+    monkeypatch.setattr(AsyncCollection, "update_one", fail)
     with pytest.raises(AutoReconnect):
         api.client.portal.call(access.organization, "A")
     assert "authorization_revision" not in api.db.organizations.find_one({"id": "A"})
-    monkeypatch.setattr(AsyncIOMotorCollection, "update_one", original)
+    monkeypatch.setattr(AsyncCollection, "update_one", original)
     assert api.client.get("/api/team", headers=api.headers()).status_code == 200
     assert api.db.memberships.count_documents({"org_id": "A"}) == len(ROLES)
 
@@ -330,11 +330,11 @@ def test_concurrent_existing_member_removal_fences_pending_acceptance(api, attem
 
 
 def test_authorization_cas_rechecks_demoted_inviter_on_conflict(api, monkeypatch):
-    from motor.motor_asyncio import AsyncIOMotorCollection
+    from pymongo.asynchronous.collection import AsyncCollection
     inv, user = invitation(api)
     inv["invited_by"] = "admin"
     inv["role"] = "planning_manager"
-    original = AsyncIOMotorCollection.update_one
+    original = AsyncCollection.update_one
     raced = False
     async def race(collection, query, update, *args, **kwargs):
         nonlocal raced
@@ -343,7 +343,7 @@ def test_authorization_cas_rechecks_demoted_inviter_on_conflict(api, monkeypatch
             api.db.organizations.update_one({"id": "A"}, {"$set": {"members.$[actor].role": "viewer"},
                 "$inc": {"authorization_revision": 1}}, array_filters=[{"actor.user_id": "admin"}])
         return await original(collection, query, update, *args, **kwargs)
-    monkeypatch.setattr(AsyncIOMotorCollection, "update_one", race)
+    monkeypatch.setattr(AsyncCollection, "update_one", race)
     with pytest.raises(HTTPException) as exc:
         api.client.portal.call(access.accept, inv, user)
     assert exc.value.status_code == 403 and raced
@@ -353,8 +353,8 @@ def test_authorization_cas_rechecks_demoted_inviter_on_conflict(api, monkeypatch
 
 
 def test_roster_migration_loser_does_not_overwrite_newer_member_change(api, monkeypatch):
-    from motor.motor_asyncio import AsyncIOMotorCollection
-    original = AsyncIOMotorCollection.update_one
+    from pymongo.asynchronous.collection import AsyncCollection
+    original = AsyncCollection.update_one
     raced = False
     async def race(collection, query, update, *args, **kwargs):
         nonlocal raced
@@ -365,7 +365,7 @@ def test_roster_migration_loser_does_not_overwrite_newer_member_change(api, monk
             next(m for m in winner["members"] if m["user_id"] == "viewer")["role"] = "operator"
             api.db.organizations.update_one(query, {"$set": winner})
         return await original(collection, query, update, *args, **kwargs)
-    monkeypatch.setattr(AsyncIOMotorCollection, "update_one", race)
+    monkeypatch.setattr(AsyncCollection, "update_one", race)
     org = api.client.portal.call(access.organization, "A")
     assert raced and org["authorization_revision"] == 1
     assert access.member(org, user_id="viewer")["role"] == "operator"

@@ -24,7 +24,7 @@ async def run(token):
         print("Hard job isolation is unavailable; managed attempt blocked", file=sys.stderr)
         return 2
 
-    from core import client, db
+    from core import close_database, sync_db
     from server import ensure_restore_ready
     from worker import Worker
 
@@ -35,7 +35,7 @@ async def run(token):
 
     try:
         await ensure_restore_ready()
-        worker = await asyncio.to_thread(Worker, db.delegate)
+        worker = await asyncio.to_thread(Worker, sync_db)
         if not worker.isolation_verified:
             return 2
         return await worker.run_attempt(token, stop)
@@ -45,7 +45,7 @@ async def run(token):
         # Retry authority remains with the persisted intent and reconciler.
         return 1
     finally:
-        client.close()
+        await close_database()
 
 
 if __name__ == "__main__":

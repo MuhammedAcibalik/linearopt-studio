@@ -34,13 +34,15 @@ async def metrics(_: dict = Depends(require_platform_admin)):
 @router.get("/ops", responses={200: {"model": AdminOpsOut}, **ERROR_RESPONSES})
 async def ops(_: dict = Depends(require_platform_admin)):
     """Operational metrics only — no tenant business data is exposed."""
-    states = {d["_id"]: d["n"] async for d in db.jobs.aggregate([{"$group": {"_id": "$state", "n": {"$sum": 1}}}])}
-    statuses = {d["_id"] or "none": d["n"] async for d in
-                db.jobs.aggregate([{"$group": {"_id": "$result_status", "n": {"$sum": 1}}}])}
-    attempts = [d async for d in db.jobs.aggregate([
+    async with await db.jobs.aggregate([{"$group": {"_id": "$state", "n": {"$sum": 1}}}]) as cursor:
+        states = {d["_id"]: d["n"] async for d in cursor}
+    async with await db.jobs.aggregate([{"$group": {"_id": "$result_status", "n": {"$sum": 1}}}]) as cursor:
+        statuses = {d["_id"] or "none": d["n"] async for d in cursor}
+    async with await db.jobs.aggregate([
         {"$match": {"result.attempts": {"$exists": True}}}, {"$unwind": "$result.attempts"},
         {"$group": {"_id": {"solver": "$result.attempts.solver", "outcome": "$result.attempts.outcome"},
-                    "n": {"$sum": 1}, "avg_s": {"$avg": "$result.attempts.duration_s"}}}])]
+                    "n": {"$sum": 1}, "avg_s": {"$avg": "$result.attempts.duration_s"}}}]) as cursor:
+        attempts = await cursor.to_list()
     workers = [presentation.worker_metrics(row) async for row in db.worker_telemetry.find({}, {"_id": 0})]
     tenant_usage = [{"org_id": org["id"], "reserved_jobs": len(org.get("job_admissions", {}))}
                     async for org in db.organizations.find({}, {"id": 1, "job_admissions": 1})]

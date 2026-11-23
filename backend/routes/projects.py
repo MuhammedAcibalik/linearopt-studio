@@ -50,7 +50,7 @@ async def list_projects(p: Principal = Depends(require("project:read")), q: str 
 async def create_project(body: ProjectIn, p: Principal = Depends(require("project:write")),
                          idempotency_key: Optional[str] = Header(default=None, max_length=100)):
     ts = now_iso()
-    doc = await project_write(ProjectStore(core.db.delegate).execute, p.org_id, p.user_id, "projects.create",
+    doc = await project_write(ProjectStore(core.sync_db).execute, p.org_id, p.user_id, "projects.create",
         idempotency_key or None, body.model_dump(), {**body.model_dump(), "status": "active", "version": 1,
         "owner_id": p.user_id, "created_at": ts, "updated_at": ts})
     await audit(p, "project.create", "project", doc["id"])
@@ -70,7 +70,7 @@ async def patch_project(pid: str, body: ProjectPatch, p: Principal = Depends(req
     changes = body.model_dump(exclude_unset=True)
     if any(v is None for v in changes.values()) or body.version < 1:
         raise HTTPException(422, "Project fields and version must be valid")
-    doc = await project_write(ProjectStore(core.db.delegate).patch, p.org_id, p.user_id, pid,
+    doc = await project_write(ProjectStore(core.sync_db).patch, p.org_id, p.user_id, pid,
                               idempotency_key or None, changes)
     await audit(p, "project.update", "project", pid, detail={"fields": sorted(changes)})
     return presentation.project(doc, p)
@@ -82,7 +82,7 @@ async def duplicate_project(pid: str, p: Principal = Depends(require("project:wr
     repo = Repo("projects", p)
     src = await repo.get(pid)
     ts = now_iso()
-    doc = await project_write(ProjectStore(core.db.delegate).execute, p.org_id, p.user_id, "projects.duplicate:" + pid,
+    doc = await project_write(ProjectStore(core.sync_db).execute, p.org_id, p.user_id, "projects.duplicate:" + pid,
         idempotency_key or None, {}, {**{k: src.get(k, [] if k == "tags" else "") for k in ("description", "category", "tags", "notes")},
         "name": f"{src['name']} (kopya)", "status": "active", "version": 1,
         "owner_id": p.user_id, "created_at": ts, "updated_at": ts})

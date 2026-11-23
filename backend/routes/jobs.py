@@ -72,9 +72,9 @@ async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
                     "result": {"status": status, "diagnostics": [str(e)]}})
     try:
         # PyMongo is thread-safe; use the same database binding as the API, off its event loop.
-        await run_in_threadpool(Throttle(core.db.delegate).take, p.user_id, "job-requests", 120)
-        await run_in_threadpool(Throttle(core.db.delegate).take, p.user_id, "job-admissions", 20, 60, job["id"])
-        job = await run_in_threadpool(JobStore(core.db.delegate).submit, job, request_fingerprint(body, job.get("canonical")),
+        await run_in_threadpool(Throttle(core.sync_db).take, p.user_id, "job-requests", 120)
+        await run_in_threadpool(Throttle(core.sync_db).take, p.user_id, "job-admissions", 20, 60, job["id"])
+        job = await run_in_threadpool(JobStore(core.sync_db).submit, job, request_fingerprint(body, job.get("canonical")),
                                      p.user_id, "material_cost" in body.problem.objectives or
                                      any("unit_cost" in stock.model_fields_set for stock in body.problem.stocks))
     except PyMongoError:
@@ -107,12 +107,13 @@ async def get_job(jid: str, p: Principal = Depends(require("job:read"))):
 @router.get("/jobs/{jid}/status", responses={200: {"model": JobStatusOut}, **ERROR_RESPONSES})
 async def job_status(jid: str, p: Principal = Depends(require("job:read"))):
     repo = Repo("jobs", p)
-    docs = await repo.c.aggregate([
+    async with await repo.c.aggregate([
         {"$match": repo._q({"id": jid})},
         {"$set": {"pattern_count": {"$size": PATTERN_ARRAY}}},
         {"$unset": ["_id", "canonical", "input", "result.plan", "result.attempts.model",
                     "result.certification.level_records", "result.certification.rejected_evidence"]},
-    ]).to_list(1)
+    ]) as cursor:
+        docs = await cursor.to_list(1)
     if not docs:
         raise HTTPException(404, "Not found")
     job = docs[0]
@@ -128,12 +129,13 @@ def _bounded_json(data, limit, detail):
 
 
 async def _pattern_slice(repo, jid, offset, limit):
-    docs = await repo.c.aggregate([
+    async with await repo.c.aggregate([
         {"$match": repo._q({"id": jid})},
         {"$project": {"_id": 0, "total": {"$size": PATTERN_ARRAY},
                       "patterns": {"$slice": [PATTERN_ARRAY, offset, limit]},
                       "generation": {"$ifNull": ["$execution_generation", 0]}, "completed_at": 1}},
-    ]).to_list(1)
+    ]) as cursor:
+        docs = await cursor.to_list(1)
     if not docs:
         raise HTTPException(404, "Not found")
     return docs[0]
@@ -175,7 +177,7 @@ async def cancel_job(jid: str, p: Principal = Depends(require("job:cancel")), co
                   "state": 1, "created_at": 1, "updated_at": 1, "cancel_requested": 1,
                   "completed_at": 1} if compact else None
     try:
-        job = await run_in_threadpool(JobStore(core.db.delegate).cancel, p.org_id, jid, projection)
+        job = await run_in_threadpool(JobStore(core.sync_db).cancel, p.org_id, jid, projection)
     except PyMongoError:
         raise HTTPException(503, "Cancellation outcome unavailable; retry the same request") from None
     await audit(p, "job.cancel", "job", jid)

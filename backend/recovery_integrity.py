@@ -3,7 +3,7 @@ import asyncio
 
 from bson.int64 import Int64
 from fastapi import HTTPException
-from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import AsyncMongoClient
 
 from disaster_recovery import _database, RecoveryError, _counts
 from policy import ROLES, PLANS
@@ -133,9 +133,8 @@ def recover_restored(uri,name):
             if passes>10000:raise RecoveryError("project_recovery_limit")
         async def material_history():
             from material_history import recover
-            motor=AsyncIOMotorClient(uri,directConnection=True,serverSelectionTimeoutMS=3000)
-            try:return await recover(motor[name])
-            finally:motor.close()
+            async with AsyncMongoClient(uri, directConnection=True, serverSelectionTimeoutMS=3000) as async_client:
+                return await recover(async_client[name])
         archived=asyncio.run(material_history())
         # Old worker records remain as quarantined history. ResourcePool uses the
         # new restore generation, never numeric PIDs restored from another epoch.

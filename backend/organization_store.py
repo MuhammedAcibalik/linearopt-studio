@@ -211,7 +211,7 @@ class OrganizationStore:
 
 
 async def recovery_loop(database):
-    store = OrganizationStore(database.delegate)
+    store = OrganizationStore(database)
     while True:
         try:
             await asyncio.to_thread(store.recover)

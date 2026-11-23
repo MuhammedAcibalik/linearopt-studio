@@ -1,7 +1,6 @@
 # Application runtime. Keep native solver versions aligned with the verified engine.
 fastapi==0.163.1
 uvicorn==0.54.0
-motor==3.7.1
 pymongo==4.20.0
 pydantic==2.14.3
 PyJWT[crypto]==2.15.1

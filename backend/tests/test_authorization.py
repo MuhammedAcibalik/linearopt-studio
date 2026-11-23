@@ -24,7 +24,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
-from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import AsyncMongoClient
 from pymongo import MongoClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -119,18 +119,19 @@ class SessionHeaders(dict):
 
 
 @pytest.fixture
-def api(monkeypatch, mongo_store, request):
+def api(monkeypatch, mongo_store):
     sync, name = mongo_store
     db = sync[name]
     for collection in db.list_collection_names():
         db[collection].delete_many({})
-    async_client = AsyncIOMotorClient(TEST_URI)
-    request.addfinalizer(async_client.close)
+    async_client = AsyncMongoClient(TEST_URI)
+    for module in (core, server):
+        monkeypatch.setattr(module, "sync_db", db)
     for module in [core, server, account, admin, jobs, materials, projects, team]:
         if hasattr(module, "db"):
             monkeypatch.setattr(module, "db", async_client[name])
 
-    # The fixture context below keeps each Motor client on one event loop.
+    # Close the async client on the same event loop that handles requests.
     monkeypatch.setattr(clerk_auth, "_secret_key", lambda: "configured for local signature tests")
     monkeypatch.setattr(clerk_auth, "_publishable_key", lambda: "")
     monkeypatch.setattr(clerk_auth, "_expected_issuer", lambda: "https://local.identity.example")
@@ -179,7 +180,10 @@ def api(monkeypatch, mongo_store, request):
     app.router.routes.extend(server.app.router.routes)
     app.middleware("http")(server.security_mw)
     with TestClient(app) as client:
-        yield SimpleNamespace(client=client, db=db, headers=headers, add_user=add_user, profiles=profiles)
+        try:
+            yield SimpleNamespace(client=client, db=db, headers=headers, add_user=add_user, profiles=profiles)
+        finally:
+            client.portal.call(async_client.close)
 
 
 @pytest.fixture(scope="session")

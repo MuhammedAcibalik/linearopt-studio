@@ -401,10 +401,10 @@ class Worker:
 
 
 async def worker_loop():
-    from core import db
+    from core import sync_db
     while True:
         try:
-            worker = await asyncio.to_thread(Worker, db.delegate)
+            worker = await asyncio.to_thread(Worker, sync_db)
             if containment.required() and not worker.isolation_verified:
                 raise RuntimeError("Hard isolation kernel self-test failed; worker startup blocked")
             await worker.run()
@@ -419,20 +419,20 @@ async def main():
     if os.environ.get("LINEAROPT_MANAGED_ROLE") == "worker" and not containment.status()["available"]:
         raise RuntimeError("Hard job isolation is unavailable; worker startup blocked")
     from server import ensure_indexes, ensure_worker_storage, ensure_restore_ready
-    from core import client
-    await ensure_restore_ready()
-    await ensure_indexes()
-    await ensure_worker_storage()
-    if containment.required() and not containment.status()["available"]:
-        raise RuntimeError("Hard job isolation is unavailable; worker startup blocked")
-    loop = asyncio.get_running_loop()
-    task = asyncio.current_task()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(sig, task.cancel)
+    from core import close_database
     try:
+        await ensure_restore_ready()
+        await ensure_indexes()
+        await ensure_worker_storage()
+        if containment.required() and not containment.status()["available"]:
+            raise RuntimeError("Hard job isolation is unavailable; worker startup blocked")
+        loop = asyncio.get_running_loop()
+        task = asyncio.current_task()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            loop.add_signal_handler(sig, task.cancel)
         await worker_loop()
     finally:
-        client.close()
+        await close_database()
 
 
 if __name__ == "__main__":

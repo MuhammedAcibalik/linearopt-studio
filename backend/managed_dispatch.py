@@ -16,21 +16,21 @@ def main():
         parser.error("An explicitly authorized synthetic staging configuration is required")
     validate_managed_config("api")
 
-    from core import client, db
-    marker = db.delegate["_linearopt_recovery"].find_one({"_id": "restore"}, {"state": 1})
-    if marker and marker.get("state") != "ready":
-        parser.error("Restore recovery has not completed")
-    provider = CloudRunJobs(os.environ["LINEAROPT_MANAGED_PROVIDER_JOB"])
-    try:
-        dispatch = ManagedDispatch(db.delegate, provider)
-        if args.prepare and not dispatch.prepare(*args.prepare):
-            return 3
-        state = dispatch.reconcile()
-        print(f"managed_reconciliation={state}")
-        return 4 if state == "unavailable" else 0
-    finally:
-        provider.session.close()
-        client.close()
+    from core import sync_client, sync_db
+    with sync_client:
+        marker = sync_db["_linearopt_recovery"].find_one({"_id": "restore"}, {"state": 1})
+        if marker and marker.get("state") != "ready":
+            parser.error("Restore recovery has not completed")
+        provider = CloudRunJobs(os.environ["LINEAROPT_MANAGED_PROVIDER_JOB"])
+        try:
+            dispatch = ManagedDispatch(sync_db, provider)
+            if args.prepare and not dispatch.prepare(*args.prepare):
+                return 3
+            state = dispatch.reconcile()
+            print(f"managed_reconciliation={state}")
+            return 4 if state == "unavailable" else 0
+        finally:
+            provider.session.close()
 
 
 if __name__ == "__main__":
