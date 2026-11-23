@@ -23,6 +23,23 @@ ADR-004 implementation adds a MongoDB-backed single-flight launch intent and one
 
 TASK 007B requires a bound execution UID and unambiguous provider termination evidence. Commercial concurrency is a future MongoDB transactional admission design with per-attempt reconciliation and explicit regional quotas. [Preflight and release decision](TASK_007B_RELEASE_PREFLIGHT.md)
 
+## ADR-005 Database clients and runtime qualification
+
+HTTP istekleri PyMongo `AsyncMongoClient` kullanır. JobStore, Worker ve senkron kurtarma işlemleri açık bir `MongoClient` üzerinden aynı veritabanına ulaşır. Her iki bağlantıyı süreç kapanışında kapat. İş durumunda, sayfalı desende, tam CSV'de ve operasyon özetinde async aggregation cursor'larını açıkça bekle ve kapat. Şema, tenant kapsamı ve finansal görünürlük aynı sözleşmeyi kullanır.
+
+`e0fa7cc` ile eşlenmiş Docker koşuları 4 CPU ve 9 GiB, 5/30/120 saniye bütçeleri ve aynı kanonik girdi özetleriyle alındı. `600x100k` tabanında 30 saniyede 35.310 çubuk, 34.941 alt sınır ve %1,04 açık ölçüldü. İlk doğrulanmış plan 0,18 saniyede geldi. Solver bekleme 23,72 saniye, CG CPU 22,63 saniye, sertifikalandırma 0,10 saniye ve son doğrulama 0,02 saniye sürdü. Sonlu stok koruma vakası 49.760 çubuk ve 542.624.000 sent ile iki hedefi de kanıtladı.
+
+| Deney | Eşlenmiş plan iyileşmesi | Açıkta medyan göreli azalma | Karar |
+| --- | ---: | ---: | --- |
+| Sınırlı yeniden paketleme | 1/15 | -%0,25 | Deney kodu çıkarıldı |
+| Sonlu stoklu LP | 1/9 | %0,00 | Deney kodu çıkarıldı |
+| Birleşik deney | 6/24 | %0,00 | %25 açık azaltma ve en az yarısında plan iyileşmesi hedefleri karşılanmadı |
+| HiGHS 1.16.0, Python 3.14 üzerinde | 5/24 | %0,00 | Maliyet öncelikli koruma vakası geriledi. 1.15.1 korunuyor |
+
+Python 3.14.10 Linux OCI kontrolleri ve Windows 3.14.6 yerel solver denemesi geçti. Aynı CPU çekirdeklerinde dönüşümlü üçer koşuda `600x100k` / 30 s medyanı 35.310'dan 35.476 çubuğa çıktı. Alt sınır 34.941 olarak kaldı. Kalite gerilemesi nedeniyle Worker çalışma zamanı 3.11.17 olarak korunuyor. Yeni bir runtime denemesinde önce CG arama süresini ve zaman bütçesinde üretilen sütun sayısını karşılaştır.
+
+Kanıt dizini `linearopt-next-evidence`. `baseline-*`, `repack-only-*`, `finite-*`, `combined-*` ve `held-baseline-*` deney kayıtlarıdır. `highs115-*` ile `highs116-*` HiGHS karşılaştırması, `isolated-*` aynı çekirdeklerde Python karşılaştırmasıdır. Ek sentetik vakalar `profile_certified_gap.py --case held-stock-300 --case held-remnant-1200 --case held-cost-1800` ile seçilebilir. `chromium/check` ve `firefox/check` makbuzları test verisi kullanır. `clerk-development` gerçek Development giriş ekranını oturum öncesinde doğrular. Korumalı staging için ayrı yayın koşulları geçerlidir. [Staging kabulü](STAGING_RELEASE_GATES.md)
+
 ## Modules
 - `backend/optimization/` canonical, physical, patterns, verifier, exact_engine, adapter_cpsat, adapter_highs, hub
 - `backend/core.py` identity, tenancy (Principal, Repo), RBAC (8 roles), entitlements, audit

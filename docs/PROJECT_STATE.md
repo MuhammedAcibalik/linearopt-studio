@@ -28,4 +28,6 @@ TASK 009E, 009D’de doğrulanan üç bulguyu ele aldı. Açılış cetveli SVG 
 
 Marka pilotu, 009E üzerine kurulan ayrı dalda gerçek ekranları sentetik verilerle karşılaştırıyor. Sky, Ocean ve Coral önizlemenin varsayılan teması. Optimizasyon Geçmişi dahil 14 önizleme rotası aynı görünümü kullanıyor. İlk Referans Ekseni karşılaştırma için erişilebilir. Üretim teması geçişi ayrı karar. [Marka stratejisi ve geçiş şartları](LINEAROPT_BRAND_PILOT.md)
 
+`codex/linearopt-next-leap`, `e0fa7cc` tabanından Sky, Ocean ve Coral paletini uygulamanın ortak stiline taşıdı. Girdi incelemesinde proje, katalog, hedef önceliği ve kurallar erişilebilir. Hatalı yapıştırmada ilk sorunlu satır odaklanıyor. İş sonucunda desen ve kanıt bölümlerine doğrudan erişim, iş takibinde yerelleştirilmiş durum ve iptal geri bildirimi var. Frontend CI Node 26 LTS ile iki tarayıcı motorunu doğruluyor. [Mimari karar ve ölçüm özeti](SOFTWARE_ARCHITECTURE.md#adr-005-database-clients-and-runtime-qualification)
+
 Üretim açılışı blokeli. Yerel Docker çalıştırıcısında yetki devredilmiş cgroup v2 iş izolasyonu bulunmuyor. Korunan staging koşusu ve harici uyarı teslimatı ayrı doğrulama gerektiriyor. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)

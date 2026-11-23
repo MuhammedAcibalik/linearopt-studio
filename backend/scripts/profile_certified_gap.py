@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+from random import Random
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -20,10 +21,16 @@ FACTORY = {
     "mill-varied-1200x150k": (1200, 150_000, 3, ("stock_count", "reusable_remnant")),
     "mill-1800x200k": (1800, 200_000, 3, ("material_cost", "total_stock_length", "stock_count")),
 }
+HELD_OUT = {
+    "held-stock-300": ("mill-300x50k", 197),
+    "held-remnant-1200": ("mill-varied-1200x150k", 439),
+    "held-cost-1800": ("mill-1800x200k", 911),
+}
 CASES = (*BASELINE_CASES, "known-mixed", *FACTORY, "mill-finite-600x100k")
 
 
 def fixture_006c(case):
+    source, seed = HELD_OUT.get(case, (case, None))
     if case == "known-mixed":
         return canonicalize(ProblemIn(
             stocks=[
@@ -54,19 +61,25 @@ def fixture_006c(case):
             rules={"kerf_mm": 4, "head_trim_mm": 12, "tail_trim_mm": 8, "min_remnant_mm": 350},
             objectives=["stock_count", "material_cost"],
         ))
-    if case not in FACTORY:
+    if source not in FACTORY:
         return fixture(case)
-    rows, pieces, materials, objectives = FACTORY[case]
+    rows, pieces, materials, objectives = FACTORY[source]
+    rng = Random(seed) if seed is not None else None
+    quantities = [pieces // rows + int(i < pieces % rows) for i in range(rows)]
+    if rng is not None:
+        rng.shuffle(quantities)
     parts = []
     for i in range(rows):
         mix = (i // materials) % 73
         length = (3280 + 17 * mix if mix < 24 else
                   1430 + 29 * (mix - 24) if mix < 48 else
                   235 + 41 * (mix - 48))
-        if case == "mill-varied-1200x150k":
+        if rng is not None:
+            length += rng.randint(-17, 17)
+        if source == "mill-varied-1200x150k":
             length = f"{length}.{i // (materials * 73):02}"
         parts.append({"code": f"P{i+1:04}", "material": f"M{i % materials}", "length_mm": length,
-                      "quantity": pieces // rows + int(i < pieces % rows)})
+                      "quantity": quantities[i]})
     stocks = [
         {"code": f"S{m}-{length}", "material": f"M{m}", "length_mm": length,
          "quantity": availability, "unit_cost": price + 10 * m}
@@ -84,7 +97,7 @@ def fixture_006c(case):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", action="append", choices=CASES)
+    parser.add_argument("--case", action="append", choices=(*CASES, *HELD_OUT))
     parser.add_argument("--budget", type=int, choices=(5, 30, 120), required=True)
     parser.add_argument("--repeat", type=int, choices=(1, 2, 3), default=1)
     parser.add_argument("--cancel", action="store_true")
