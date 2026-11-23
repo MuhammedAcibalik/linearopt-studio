@@ -11,7 +11,7 @@ import { checkDirectories } from "./uiux-directories.mjs";
 import { checkTargeted } from "./uiux-targeted.mjs";
 import { uiuxFixture } from "./uiux-fixtures.mjs";
 import { auditLayout, scanAccessibility, widths } from "./uiux-layout.mjs";
-import { brandPreview, themes } from "../design-preview/preview.mjs";
+import { brandPreview, defaultTheme, themes } from "../design-preview/preview.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const [phase, evidencePath, browserName = "chromium", brand] = process.argv.slice(2);
@@ -90,6 +90,7 @@ try {
     await page.goto(`${origin}${paths[route]}`);
     const level = phase === "before" && ["signin", "signup"].includes(route) ? 2 : 1;
     await expect(page.getByRole("heading", { level })).toBeVisible({ timeout: 20000 });
+    if (brand === defaultTheme) await expect(page.locator("html")).toHaveAttribute("data-lo-brand", brand);
     if (route === "dashboard" || route === "jobs") await expect(page.getByTestId("jobs-table")).toBeVisible();
     if (route === "result") await expect(page.getByTestId("pattern-P01")).toBeVisible();
     const loaded = { projects: "projects-table", project: "project-history", materials: "materials-table", team: "members-table", settings: "plan-panel", admin: "admin-solver-outcomes" }[route];
@@ -222,6 +223,13 @@ try {
     await page.getByTestId("nav-jobs").click();
     await expect(page.getByText("Optimization jobs", { exact: true })).toBeVisible();
     await expect(page.getByTestId("nav-jobs")).toHaveAttribute("aria-current", "page");
+    if (brand === defaultTheme) {
+      await expect(page.locator("html")).toHaveAttribute("data-lo-brand", brand);
+      await expect(page.locator(".app-rail")).toHaveCSS("background-color", "rgb(222, 235, 243)");
+      await page.reload();
+      await expect(page.getByTestId("jobs-table")).toBeVisible();
+      await expect(page.locator(".app-rail")).toHaveCSS("background-color", "rgb(222, 235, 243)");
+    }
     await page.getByRole("searchbox", { name: "Search this page" }).fill("Assembly");
     await expect(page.getByTestId("jobs-table").locator("tbody tr")).toHaveCount(1);
     await page.getByRole("searchbox", { name: "Search this page" }).fill("no-match");

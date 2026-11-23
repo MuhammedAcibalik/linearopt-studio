@@ -2,7 +2,7 @@
 
 ## Güncel pilot · Sky, Ocean ve Coral
 
-Açılış, panel, optimizasyon ve kesim sonucu pilotunda varsayılan yön `sky`. Sky `#EBF3F7` zemin, Ocean `#114A6B` metin ve marka yapısı, Coral `#FF6B5A` birincil eylem. Yan menü ve katman yüzeyleri Sky ailesinin tonlarını kullanır. Coral üzerindeki koyu `#122532` yazı kontrastı 5,61:1, hover kontrastı 4,97:1. Kanıtlı sonuç, uyarı, hata ve kesim segmentleri kendi anlam renklerini taşır.
+Yerel önizlemenin 14 rotasında varsayılan yön `sky`. Sky `#EBF3F7` zemin, Ocean `#114A6B` metin ve marka yapısı, Coral `#FF6B5A` birincil eylem. Yan menü ve katman yüzeyleri Sky ailesinin tonlarını kullanır. Coral üzerindeki koyu `#122532` yazı kontrastı 5,61:1, hover kontrastı 4,97:1. Kanıtlı sonuç, uyarı, hata ve kesim segmentleri kendi anlam renklerini taşır.
 
 Kartlar 22 px, girişler 14 px, açılışın ölçüm plakası 28 px. Birincil eylemler, dil seçici ve çalışma alanı kontrolü oval. Bileşenlerin boyutu, klavye davranışı ve kesim geometrisi mevcut kontrollerin parçası. Renk ve şekil referansı kullanıcı tarafından verildi. Önizleme asıl LinearOpt ekranlarını ve sentetik verilerini kullanır.
 
@@ -13,6 +13,8 @@ node frontend/design-preview/study.mjs C:/Users/macib/Desktop/linearopt-sky-pilo
 ```
 
 Önizleme yolları `/?brand=sky`, `/app?brand=sky`, `/app/optimize?brand=sky` ve `/app/jobs/j1?brand=sky`. Her motor, 320, 375 ve 1440 px’de dört ekranın renklerini ve köşe ölçülerini tarayıcıdan doğrular, axe-core sonucu ile PNG kaydeder. Tam regresyon için `node frontend/e2e/uiux-review.mjs check <kanıt-klasörü> chromium sky` ve Firefox eşdeğeri kullanılır. Canlı uygulama için 14 rota geçişi ayrı aşamadır.
+
+Önceki dört rotalık kısıtlama `/app/jobs` ekranında Sky işaretini kaldırıp yan menüyü eski renge döndürüyordu. Sky artık sayfa boyunca etkin. Regresyon kontrolü panelden Optimizasyon Geçmişi’ne tıklamayı ve ardından sayfa yenilemeyi kapsıyor. Devre dışı katalog sayfalama düğmelerinin görsel ayrımı da korunuyor. Önceki temaların karşılaştırma rotaları aynı.
 
 ## Marka temeli
 

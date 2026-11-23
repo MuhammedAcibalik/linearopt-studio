@@ -26,6 +26,6 @@ TASK 009C, gerçek Clerk giriş ve kayıt ekranına Türkçe ve İngilizce geçi
 
 TASK 009E, 009D’de doğrulanan üç bulguyu ele aldı. Açılış cetveli SVG ile hizalı, figür açıklaması örnek segmentlerden türetiliyor ve panelde 600 px altında oluşturma zamanı iş adıyla birlikte gösteriliyor. [Ölçümler, kararlar ve kanıt indeksi](TASK_009E_TARGETED_UX_FIXES.md)
 
-Marka pilotu, 009E üzerine kurulan ayrı dalda dört gerçek ekranı sentetik verilerle karşılaştırıyor. Kullanıcının seçtiği Sky, Ocean ve Coral paleti ile oval eylemler güncel pilot görünümü. İlk Referans Ekseni karşılaştırma için erişilebilir. Üretim teması geçişi ayrı karar. [Marka stratejisi ve geçiş şartları](LINEAROPT_BRAND_PILOT.md)
+Marka pilotu, 009E üzerine kurulan ayrı dalda gerçek ekranları sentetik verilerle karşılaştırıyor. Sky, Ocean ve Coral önizlemenin varsayılan teması. Optimizasyon Geçmişi dahil 14 önizleme rotası aynı görünümü kullanıyor. İlk Referans Ekseni karşılaştırma için erişilebilir. Üretim teması geçişi ayrı karar. [Marka stratejisi ve geçiş şartları](LINEAROPT_BRAND_PILOT.md)
 
 Üretim açılışı blokeli. Yerel Docker çalıştırıcısında yetki devredilmiş cgroup v2 iş izolasyonu bulunmuyor. Korunan staging koşusu ve harici uyarı teslimatı ayrı doğrulama gerektiriyor. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)

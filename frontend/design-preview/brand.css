@@ -314,6 +314,9 @@
   }
   :root[data-lo-brand="sky"] .language-toggle button { border-radius: 999px; }
   :root[data-lo-brand="sky"] .button-icon { border-radius: 50%; }
+  :root[data-lo-brand="sky"] .button[aria-disabled="true"] { opacity: .55; }
+  :root[data-lo-brand="sky"] .auth-screen { background: var(--lo-canvas); }
+  :root[data-lo-brand="sky"] .auth-info { color: var(--lo-ink); }
   :root[data-lo-brand="sky"] .landing-demo { border-radius: 28px; }
   :root[data-lo-brand="sky"] .landing-demo-card { border-top: 2px solid var(--lo-mark); }
   :root[data-lo-brand="sky"] .builder-nav a { border-radius: 999px; }

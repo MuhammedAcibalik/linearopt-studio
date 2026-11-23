@@ -51,22 +51,26 @@ const choices = ${JSON.stringify([...themes, "baseline"])};
 const requested = ${choose} ? new URLSearchParams(location.search).get("brand") : null;
 if (choices.includes(requested)) sessionStorage.setItem("linearopt.brand", requested);
 const theme = (${choose} && sessionStorage.getItem("linearopt.brand")) || ${JSON.stringify(initial)};
-const sync = () => {
-  const route = location.pathname.replace(/\\/$/, "") || "/";
-  const eligible = ["/", "/app", "/app/optimize"].includes(route) || /^\\/app\\/jobs\\/[^/]+$/.test(route);
-  if (eligible && ${JSON.stringify(themes)}.includes(theme)) document.documentElement.dataset.loBrand = theme;
-  else delete document.documentElement.dataset.loBrand;
-};
-sync();
-if (theme !== "baseline") document.addEventListener("DOMContentLoaded", () => {
-  let route = location.pathname;
-  new MutationObserver(() => {
-    if (route === location.pathname) return;
-    route = location.pathname;
-    sync();
-  }).observe(document.getElementById("root"), { childList: true, subtree: true });
-  addEventListener("popstate", sync);
-});
+if (theme === ${JSON.stringify(defaultTheme)}) {
+  document.documentElement.dataset.loBrand = theme;
+} else if (${JSON.stringify(themes)}.includes(theme)) {
+  const sync = () => {
+    const route = location.pathname.replace(/\\/$/, "") || "/";
+    const eligible = ["/", "/app", "/app/optimize"].includes(route) || /^\\/app\\/jobs\\/[^/]+$/.test(route);
+    if (eligible) document.documentElement.dataset.loBrand = theme;
+    else delete document.documentElement.dataset.loBrand;
+  };
+  sync();
+  document.addEventListener("DOMContentLoaded", () => {
+    let route = location.pathname;
+    new MutationObserver(() => {
+      if (route === location.pathname) return;
+      route = location.pathname;
+      sync();
+    }).observe(document.getElementById("root"), { childList: true, subtree: true });
+    addEventListener("popstate", sync);
+  });
+}
         `,
       }];
     },
