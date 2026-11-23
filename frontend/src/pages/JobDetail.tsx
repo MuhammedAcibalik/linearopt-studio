@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { ClipboardCheck, Download, Printer, ZoomIn, ZoomOut } from "lucide-react";
 import { Empty, Kpi, PageHeader, Panel, QueryState } from "@/components/Common";
 import { CuttingBar, Legend, SegmentDetails } from "@/components/CuttingPattern";
-import { StatusBadge } from "@/components/StatusBadge";
+import { statusLabel, StatusBadge } from "@/components/StatusBadge";
 import { api, download, errMsg } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { displayBounds } from "@/lib/proof";
@@ -24,18 +24,18 @@ type PatternPage = components["schemas"]["JobPatternPageOut"];
 const btn2 = "button";
 
 const Live = ({ job }: { job: Job }) => {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   return (
-    <Panel className="mb-5" title={t("running")} testId="live-status-panel">
+    <Panel className="mb-5" title={t("state")} testId="live-status-panel">
       <ol className="space-y-1.5 text-sm">
         {(job.events || []).map((e, i) => (
           <li key={i} className="flex flex-wrap gap-2">
             <span className="tnum w-20 shrink-0 text-xs text-muted-foreground">{e.at?.slice(11, 19)}</span>
-            <span className="text-xs font-medium text-primary">{e.stage}</span>
+            <span className="text-xs font-medium text-primary">{statusLabel(lang, e.stage)}</span>
             <span className="text-foreground">{e.message}</span>
           </li>
         ))}
-        {!job.events?.length && <li className="text-muted-foreground">{job.state}</li>}
+        {!job.events?.length && <li className="text-muted-foreground">{statusLabel(lang, job.state)}</li>}
       </ol>
     </Panel>
   );
@@ -358,6 +358,7 @@ export default function JobDetail() {
   const queryClient = useQueryClient();
   const orgId = org?.org.id;
   const financial = can("cost:read");
+  const [cancelling, setCancelling] = useState(false);
   const statusKey = ["job-status", orgId, id, financial];
 
   const jobQuery = useQuery({
@@ -381,8 +382,12 @@ export default function JobDetail() {
   const r = job.result;
   const k = r?.kpis;
   const terminal = isTerminalJobState(job.state);
+  const proof = r?.objective_vector || r?.verification;
+  const printScope = tr ? "CSV tüm desenleri içerir. Yalnız açık desen sayfası yazdırılır."
+    : "CSV includes all patterns. Printing covers the current pattern page.";
 
   const cancel = async () => {
+    setCancelling(true);
     try {
       await api.post<Job>(`/jobs/${id}/cancel`, undefined, {
         headers: orgId ? { "X-Org-Id": orgId } : undefined, params: { compact: true },
@@ -391,6 +396,7 @@ export default function JobDetail() {
       toast.error(errMsg(e));
     } finally {
       await queryClient.invalidateQueries({ queryKey: statusKey });
+      setCancelling(false);
     }
   };
 
@@ -410,17 +416,19 @@ export default function JobDetail() {
           <span className="inline-flex flex-wrap items-center gap-2" role="status">
             <StatusBadge status={job.result_status || job.state} testId="job-status-badge" />
             <span className="text-xs">
-              {job.mode} · {r?.best_solver ? `${t("best_solver")}: ${r.best_solver}` : job.state}
+              {job.mode}{job.result_status && ` · ${statusLabel(lang, job.state)}`}
+              {r?.best_solver && ` · ${t("best_solver")}: ${r.best_solver}`}
             </span>
+            {job.cancel_requested && !terminal && (tr ? "İptal bekleniyor" : "Cancellation requested")}
             {job.problem_hash && <span className="tnum text-xs text-muted-foreground">
               hash {(job.problem_hash || "").slice(0, 12)}
             </span>}
           </span>
         }
         actions={
-          <div className="no-print flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {can("job:cancel") && !terminal && (
-              <button className={btn2} onClick={cancel} data-testid="cancel-job-btn">
+              <button className={btn2} onClick={cancel} disabled={cancelling || !!job.cancel_requested} data-testid="cancel-job-btn">
                 {t("cancel")}
               </button>
             )}
@@ -436,14 +444,16 @@ export default function JobDetail() {
                     )
                   }
                   data-testid="export-csv-btn"
+                  aria-describedby="output-scope"
                 >
                   <Download size={14} />
                   {t("export_csv")}
                 </button>
-                <button className={btn2} onClick={() => window.print()} data-testid="print-btn">
+                <button className={btn2} onClick={() => window.print()} data-testid="print-btn" aria-describedby="output-scope">
                   <Printer size={14} />
                   {t("print_pattern_page")}
                 </button>
+                <p id="output-scope" className="w-full text-xs text-muted-foreground">{printScope}</p>
               </>
             )}
           </div>
@@ -456,6 +466,12 @@ export default function JobDetail() {
             ? (tr ? "Tüm hedef seviyeleri için global optimum bağımsız olarak kanıtlandı." : "Global optimality was independently proven at every objective level.")
             : (tr ? "Kesim planı fiziksel olarak doğrulandı. Tüm hedef seviyeleri için global optimum henüz kanıtlanmadı." : "The cutting plan is verified feasible. Global optimality remains unproven across all objective levels.")}
         </p>
+      )}
+      {job.pattern_count > 0 && proof && (
+        <nav className="builder-nav no-print" aria-label={tr ? "Sonuç bölümleri" : "Result sections"}>
+          <a href="#cutting-patterns">{t("patterns")}</a>
+          <a href="#result-proof">{tr ? "Doğrulama ve kanıt" : "Verification and proof"}</a>
+        </nav>
       )}
       {!terminal && <Live job={job} />}
       {r?.diagnostics && r.diagnostics.length > 0 && (
@@ -496,20 +512,15 @@ export default function JobDetail() {
         </div>
       )}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-5">
+        <div id="cutting-patterns" tabIndex={-1} className="min-w-0 space-y-5">
           {orgId && job.pattern_count > 0 && (
-            <>
-              <p className="no-print mb-2 text-xs text-muted-foreground">{tr
-                ? "CSV tüm kesim listesini indirir. Yazdırma yalnızca bu desen sayfasını içerir."
-                : "CSV downloads the full cutting list. Printing covers the current pattern page."}</p>
-              <Patterns key={`${orgId}:${id}:${financial}:${job.completed_at ?? ""}`}
-                id={id} orgId={orgId} financial={financial} completedAt={job.completed_at} />
-            </>
+            <Patterns key={`${orgId}:${id}:${financial}:${job.completed_at ?? ""}`}
+              id={id} orgId={orgId} financial={financial} completedAt={job.completed_at} />
           )}
         </div>
-        <div className="no-print min-w-0 space-y-5">
-          {r?.objective_vector && <Proof r={r} financial={financial} />}
+        <div id="result-proof" tabIndex={-1} className="no-print min-w-0 space-y-5">
           {r?.verification && <Verification v={r.verification} />}
+          {r?.objective_vector && <Proof r={r} financial={financial} />}
           {r?.attempts && r.attempts.length > 0 && <Attempts r={r} />}
         </div>
       </div>

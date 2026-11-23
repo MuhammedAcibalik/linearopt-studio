@@ -316,6 +316,13 @@ try {
     cases.push("project_material_team_keyboard_and_invalid_inputs");
 
     await open("result");
+    const outcomeNav = page.getByRole("navigation", { name: "Result sections" });
+    await outcomeNav.getByRole("link", { name: "Verification and proof" }).press("Enter");
+    await expect(page.locator("#result-proof")).toBeFocused();
+    await expect(page.getByTestId("verification-result")).toBeVisible();
+    await outcomeNav.getByRole("link", { name: "Cutting patterns" }).press("Enter");
+    await expect(page.locator("#cutting-patterns")).toBeFocused();
+    await expect(page.getByTestId("export-csv-btn")).toHaveAccessibleDescription(/all patterns/);
     await expect(page.getByRole("region", { name: "Cutting patterns", exact: true })).toBeVisible();
     const pattern = page.getByTestId("pattern-P01");
     await expect(pattern.getByRole("img")).toHaveAccessibleName(/Pattern P01, stock length/);
@@ -381,6 +388,10 @@ try {
     cases.push("hundredth_mm_kerf_long_codes_trims_and_both_result_states");
 
     await open("optimize");
+    const review = page.locator("#input-review");
+    await expect(review).toContainText("First objective");
+    await review.locator("summary").press("Enter");
+    await expect(review.getByText("Head trim (mm)")).toBeVisible();
     for (const [rowCount, total] of [[300, 50000], [600, 100000]]) {
       await page.getByTestId("paste-parts-btn").click();
       await page.getByTestId("paste-textarea").fill(Array.from({ length: rowCount }, (_, row) =>
@@ -410,10 +421,13 @@ try {
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("paste-parts-btn")).toBeFocused();
     await page.getByTestId("paste-parts-btn").click();
-    await page.getByTestId("paste-textarea").fill("P\t125.32\t2.5");
+    await page.getByTestId("paste-textarea").fill("P1\t125.32\t2\nP2\t125.32\t2.5");
     await page.getByTestId("paste-apply").click();
     await expect(page.getByTestId("paste-textarea")).toBeFocused();
     await expect(page.getByTestId("paste-textarea")).toHaveAccessibleDescription(/whole quantity/);
+    await expect(page.getByTestId("paste-issues")).toContainText("1 valid · 1 invalid rows");
+    assert.equal(await page.getByTestId("paste-textarea").evaluate((input) =>
+      input.value.slice(input.selectionStart, input.selectionEnd)), "P2\t125.32\t2.5");
     await page.keyboard.press("Escape");
     const firstPart = page.getByTestId("part-0-quantity");
     await firstPart.fill("1.5");
@@ -475,6 +489,44 @@ try {
       assert.equal(parts.reduce((sum, part) => sum + part.quantity, 0), total);
     }
     cases.push("industrial_post_payload_and_idempotent_retry");
+
+    await open("optimize");
+    await page.getByTestId("lang-tr").click();
+    const turkishRows = Array.from({ length: 600 }, (_, index) =>
+      `KESIM-${index + 1}\t100\t${index === 599 ? 566 : 166}`).join("\n");
+    const pasteTurkishRows = async () => {
+      await page.getByTestId("paste-parts-btn").click();
+      await page.getByTestId("paste-textarea").fill(turkishRows);
+      await page.getByTestId("paste-apply").click();
+    };
+    await measure(page, "tr_prepare_600_rows", async () => {
+      await pasteTurkishRows();
+      await page.getByRole("searchbox", { name: "Parçaları filtrele" }).fill("KESIM-600");
+      await expect(page.getByTestId("part-599-quantity")).toHaveValue("566");
+      await expect(page.locator("#input-review")).toContainText("100.000");
+      await page.getByRole("button", { name: "Yapıştırmayı geri al" }).click();
+      await expect(page.getByTestId("part-row-range")).toContainText("/ 3");
+      await pasteTurkishRows();
+    });
+    await measure(page, "tr_open_submitted_job", async () => {
+      await page.getByTestId("run-optimization-btn").click();
+      await expect(page.getByTestId("live-status-panel")).toBeVisible();
+      const accepted = events.at(-1).body.problem.parts;
+      assert.equal(accepted.length, 600);
+      assert.equal(accepted.reduce((sum, part) => sum + part.quantity, 0), 100000);
+    });
+    await open("result");
+    await page.getByTestId("lang-tr").click();
+    await measure(page, "tr_open_proof_and_export", async () => {
+      await page.getByRole("link", { name: "Doğrulama ve kanıt" }).press("Enter");
+      await expect(page.locator("#result-proof")).toBeFocused();
+      const [download] = await Promise.all([
+        page.waitForEvent("download"), page.getByTestId("export-csv-btn").click(),
+      ]);
+      assert.match(download.suggestedFilename(), /\.csv$/);
+      await expect(page.getByTestId("print-btn")).toHaveAccessibleDescription(/Yalnız açık desen sayfası/);
+    });
+    cases.push("turkish_prepare_track_and_export");
 
     const name = "WAREHOUSE-NORTH-WORKSPACE-CUTTING-OPERATIONS".repeat(2);
     await page.route("**/api/orgs/current", async (route) => {

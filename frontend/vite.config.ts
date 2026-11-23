@@ -43,11 +43,11 @@ export default defineConfig(({ command, mode, isPreview }) => {
             if (id.includes("node_modules/@clerk")) {
               return "vendor-clerk";
             }
-            if (id.includes("node_modules/react-router")) {
-              return "vendor-router";
+            if (id.includes("node_modules/react-router") || id.includes("node_modules/@tanstack")) {
+              return "vendor-app";
             }
-            if (id.includes("node_modules/@tanstack")) {
-              return "vendor-query";
+            if (id.includes("node_modules/lucide-react/")) {
+              return "icons";
             }
             if (
               id.includes("node_modules/react/") ||

@@ -243,13 +243,19 @@ const PasteDialog = ({
   const [text, setText] = useState("");
   const [issues, setIssues] = useState<ReturnType<typeof parsePastedParts>["issues"]>([]);
   const input = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (issues.length) input.current?.focus();
-  }, [issues]);
+  const badLines = new Set(issues.flatMap(({ line }) => line === undefined ? [] : [line]));
+  const goodLines = badLines.size ? text.split("\n").filter((line) => line.trim()).length - badLines.size : 0;
   const apply = () => {
     const parsed = parsePastedParts(text);
     if (parsed.issues.length) {
       setIssues(parsed.issues);
+      input.current?.focus();
+      const line = parsed.issues[0]?.line;
+      if (line !== undefined) {
+        const lines = text.split("\n");
+        const start = lines.slice(0, line - 1).reduce((offset, value) => offset + value.length + 1, 0);
+        input.current?.setSelectionRange(start, start + (lines[line - 1]?.length ?? 0));
+      }
       return;
     }
     onApply(parsed.rows);
@@ -290,6 +296,9 @@ const PasteDialog = ({
         {issues.length > 0 && (
           <div id="paste-issues" role="alert" tabIndex={0}
             className="max-h-36 overflow-y-auto text-sm text-[var(--danger)]" data-testid="paste-issues">
+            {badLines.size > 0 && <p>{lang === "tr"
+              ? `${goodLines} geçerli · ${badLines.size} hatalı satır`
+              : `${goodLines} valid · ${badLines.size} invalid rows`}</p>}
             <ul className="list-inside list-disc">
               {issues.map((issue, index) => <li key={index}>{partIssueText(issue, lang)}</li>)}
             </ul>
@@ -416,7 +425,7 @@ const DEFAULT_PARTS: PartRow[] = [
 ];
 
 export default function Optimize() {
-  const { t, lang, num } = useI18n();
+  const { t, lang, num, objLabel } = useI18n();
   const { can, org } = useWorkspace();
   const financial = can("cost:read");
   const nav = useNavigate();
@@ -978,16 +987,24 @@ export default function Optimize() {
             </details>
           </Panel>
         </div>
-        <Panel title={tr ? "Girdi önizlemesi" : "Input review"} id="input-review" className="builder-review"
-          description={tr ? "Çalıştırmadan önce miktarları ve modu kontrol edin." : "Check quantities and the solver mode before running."}>
+        <Panel title={tr ? "Girdi önizlemesi" : "Input review"} id="input-review" className="builder-review">
           <dl className="builder-totals">
+            {selectedProject && <div><dt>{t("project")}</dt><dd>{selectedProject.name}</dd></div>}
+            {loadedMaterial && <div><dt>{t("material")}</dt><dd><a className="text-link" href="#stock-input">{loadedMaterial.code}</a></dd></div>}
             <div><dt>{tr ? "Stok satırı" : "Stock rows"}</dt><dd>{num(stocks.length)}</dd></div>
             <div><dt>{tr ? "Talep satırı" : "Demand rows"}</dt><dd>{num(parts.length)}</dd></div>
             <div><dt>{tr ? "Benzersiz parça kodu" : "Distinct part codes"}</dt><dd>{partSummary.valid ? num(partSummary.types) : "—"}</dd></div>
             <div><dt>{tr ? "Toplam fiziksel parça" : "Total pieces"}</dt><dd>{partSummary.valid ? num(partSummary.total) : "—"}</dd></div>
+            <div><dt>{tr ? "İlk hedef" : "First objective"}</dt><dd>{objLabel(objectives[0] ?? "stock_count")}</dd></div>
             <div><dt>{t("mode")}</dt><dd className="capitalize">{mode}</dd></div>
             <div><dt>{t("time_limit")}</dt><dd>{timeLimit || "—"}</dd></div>
           </dl>
+          <details className="mt-3 text-xs">
+            <summary className="text-link">{t("rules")}</summary>
+            <dl className="builder-totals">
+              {ruleKeys.map(([key, label]) => <div key={key}><dt>{t(label)}</dt><dd>{rules[key] || "0"}</dd></div>)}
+            </dl>
+          </details>
           {(!stocks.length || !parts.length || !partSummary.valid) && <p className="notice-warning mt-4 rounded-md p-2 text-sm">
             {tr ? "Stok, parça ve adet alanlarını kontrol edin." : "Check the stock, part and quantity fields."}
           </p>}
