@@ -14,7 +14,8 @@
       "feat/task-009b-ux-acceptance": false,
       "feat/task-009c-localization-catalog-ux": false,
       "feat/task-009e-targeted-ux-fixes": false,
-      "codex/linearopt-brand-pilot": false
+      "codex/linearopt-brand-pilot": false,
+      "codex/linearopt-next-leap": false
     }
   },
   "rewrites": [
