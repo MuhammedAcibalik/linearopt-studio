@@ -5,7 +5,8 @@ import react from "@vitejs/plugin-react";
 import { createServer } from "vite";
 import { uiuxFixture } from "../e2e/uiux-fixtures.mjs";
 
-export const themes = ["datum", "folio", "gauge"];
+export const defaultTheme = "sky";
+export const themes = [defaultTheme, "datum", "folio", "gauge"];
 export const screens = [
   { name: "landing", url: "/", ready: "cutting-bar-demo" },
   { name: "dashboard", url: "/app", ready: "jobs-table" },
@@ -21,7 +22,7 @@ const files = new Map([
 const prefix = "/__brand/";
 const root = path.resolve(import.meta.dirname, "..");
 
-export function brandPreview(initial = "datum", choose = true) {
+export function brandPreview(initial = defaultTheme, choose = true) {
   if (!themes.includes(initial)) throw new Error("Unknown brand preview");
   return {
     name: "linearopt-loopback-brand-preview",

@@ -3,13 +3,20 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium, expect, firefox } from "@playwright/test";
 import { scanAccessibility } from "../e2e/uiux-layout.mjs";
-import { createBrandServer, screens, themes } from "./preview.mjs";
+import { createBrandServer, defaultTheme, screens, themes } from "./preview.mjs";
 
 const [directory, engine = "chromium", ...requested] = process.argv.slice(2);
 assert(directory, "Pass an evidence folder outside the checkout");
 assert(["chromium", "firefox"].includes(engine), "Use chromium or firefox");
 const variants = requested.length ? requested : ["baseline", ...themes];
 assert(variants.every((variant) => variant === "baseline" || themes.includes(variant)));
+const auditedThemes = new Set([defaultTheme, "datum"]);
+const roundedPanels = {
+  landing: ".landing-demo-card",
+  dashboard: '[data-testid="recent-jobs-panel"]',
+  optimize: '[data-testid="stocks-panel"]',
+  result: '[data-testid="patterns-panel"]',
+};
 await mkdir(directory, { recursive: true });
 const server = await createBrandServer({ cache: engine });
 let browser;
@@ -32,13 +39,27 @@ try {
   for (const theme of variants) {
     for (const screen of screens) {
       for (const [width, height, lang] of [[1440, 1040, "tr"], [375, 1040, "tr"], [320, 950, "en"]]) {
-        if (width === 320 && theme !== "datum") continue;
+        if (width === 320 && !auditedThemes.has(theme)) continue;
         await page.setViewportSize({ width, height });
         await page.goto(`${origin}${screen.url}?brand=${theme}&lang=${lang}`);
         await expect(page.getByTestId(screen.ready)).toBeVisible();
         await expect(page.locator("html")).toHaveAttribute("lang", lang);
         if (theme !== "baseline") await expect(page.locator("html")).toHaveAttribute("data-lo-brand", theme);
         await page.evaluate(() => document.fonts.ready);
+        let appearance;
+        if (theme === "sky") {
+          appearance = await page.evaluate((panelSelector) => {
+            const body = getComputedStyle(document.body);
+            const action = getComputedStyle(document.querySelector("main .button-primary"));
+            const panel = getComputedStyle(document.querySelector(panelSelector));
+            return { canvas: body.backgroundColor, ocean: body.color, action: action.backgroundColor,
+              actionInk: action.color, buttonRadius: action.borderTopLeftRadius, panelRadius: panel.borderTopLeftRadius };
+          }, roundedPanels[screen.name]);
+          assert.deepEqual(appearance, {
+            canvas: "rgb(235, 243, 247)", ocean: "rgb(17, 74, 107)", action: "rgb(255, 107, 90)",
+            actionInk: "rgb(18, 37, 50)", buttonRadius: "999px", panelRadius: "22px",
+          });
+        }
         const measured = await page.evaluate(() => {
           const root = document.documentElement;
           const title = document.querySelector("h1");
@@ -59,7 +80,8 @@ try {
           const pairs = [
             ["body/canvas", "hsl(var(--foreground))", "hsl(var(--background))", 4.5],
             ["muted/surface", "hsl(var(--muted-foreground))", "hsl(var(--card))", 4.5],
-            ["primary label/action", "hsl(var(--primary-foreground))", "hsl(var(--primary))", 4.5],
+            ["primary label/action", "var(--lo-action-ink, hsl(var(--primary-foreground)))", "var(--lo-action, hsl(var(--primary)))", 4.5],
+            ["primary label/hover", "var(--lo-action-ink, hsl(var(--primary-foreground)))", "var(--brand-hover)", 4.5],
             ["focus/surface", "hsl(var(--ring))", "hsl(var(--card))", 3],
             ["focus/navigation", "hsl(var(--ring))", "var(--rail)", 3],
             ["input boundary/surface", "hsl(var(--input))", "hsl(var(--card))", 3],
@@ -98,14 +120,14 @@ try {
           detail = screenshot.replace(".png", "-pattern.png");
           await page.screenshot({ path: path.join(directory, detail) });
         }
-        records.push({ theme, screen: screen.name, lang, width, screenshot, detail, ...measured, accessibility });
+        records.push({ theme, screen: screen.name, lang, width, screenshot, detail, appearance, ...measured, accessibility });
         console.log(JSON.stringify({ engine, theme, screen: screen.name, width, overflow: measured.overflow, axe: accessibility.violations.length }));
       }
     }
   }
   assert.deepEqual(errors, []);
   const findings = records.filter(({ theme, overflow, contrast, accessibility }) =>
-    theme === "datum" && (overflow || contrast.some((entry) => entry.ratio < entry.minimum) || accessibility.violations.length)).map(({ screenshot, overflow, contrast, accessibility }) =>
+    auditedThemes.has(theme) && (overflow || contrast.some((entry) => entry.ratio < entry.minimum) || accessibility.violations.length)).map(({ screenshot, overflow, contrast, accessibility }) =>
       ({ screenshot, overflow, contrast: contrast.filter(({ ratio, minimum }) => ratio < minimum).map(({ pair, ratio }) => ({ pair, ratio })), axe: accessibility.violations }));
   assert.equal(findings.length, 0, JSON.stringify(findings));
 } finally {

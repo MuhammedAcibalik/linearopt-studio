@@ -82,8 +82,6 @@
     --brand-hover: #753421;
     --lo-mark: #24564b;
     --lo-plate: #dde8df;
-    --lo-font: "IBM Plex Sans Var", "Segoe UI", system-ui, sans-serif;
-    --lo-display: var(--lo-font);
     --lo-control: 6px;
     --radius: 10px;
   }
@@ -132,6 +130,33 @@
     --radius: 12px;
   }
 
+  :root[data-lo-brand="sky"] {
+    --background: 200 42.8571% 94.5098%;
+    --foreground: 202 72.5806% 24.3137%;
+    --card: 195 40% 98.0392%;
+    --popover: 210 100% 99.6078%;
+    --muted: 200 47.3684% 92.549%;
+    --muted-foreground: 201.9231 29.8851% 34.1176%;
+    --primary: var(--foreground);
+    --lo-action: #ff6b5a;
+    --lo-action-ink: #122532;
+    --border: 201.2903 39.2405% 84.5098%;
+    --input: 202.6667 17.9283% 50.7843%;
+    --ring: 201.2389 73.8562% 30%;
+    --rail: #deebf3;
+    --rail-text: #31596f;
+    --rail-active: #cfe2ed;
+    --brand-hover: #f26251;
+    --lo-mark: #114a6b;
+    --lo-plate: #d9eaf3;
+    --lo-control: 14px;
+    --radius: 22px;
+  }
+
+  :root:is([data-lo-brand="sky"], [data-lo-brand="datum"]) {
+    --lo-font: "IBM Plex Sans Var", "Segoe UI", system-ui, sans-serif;
+  }
+
   :root[data-lo-brand] body { font-family: var(--lo-font); }
   :root[data-lo-brand] .app-main { max-width: 94rem; }
   :root[data-lo-brand] :is(.page-title, .landing-title, .kpi-value) { font-family: var(--lo-display); }
@@ -152,7 +177,11 @@
     opacity: 1;
   }
   :root[data-lo-brand] .button { transition: background-color var(--lo-time) ease; }
-  :root[data-lo-brand] .button-primary { background: var(--color-primary); color: hsl(var(--primary-foreground)); }
+  :root[data-lo-brand] .button-primary {
+    background: var(--lo-action, var(--color-primary));
+    border-color: var(--lo-action, var(--color-primary));
+    color: var(--lo-action-ink, hsl(var(--primary-foreground)));
+  }
   :root[data-lo-brand] .button-primary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--brand-hover); }
   :root[data-lo-brand] .button:not(.button-primary):hover:not(:disabled, [aria-disabled="true"]) { background: var(--color-muted); }
   :root[data-lo-brand] .text-link { color: var(--lo-mark); }
@@ -269,16 +298,25 @@
 
   :root[data-lo-brand="datum"] .landing-demo { border-radius: 14px 14px 14px 3px; }
   :root[data-lo-brand="datum"] .landing-demo-card { border-top: 3px solid var(--lo-mark); }
-  :root[data-lo-brand="datum"] .dashboard-grid { gap: var(--lo-track-gap); }
-  :root[data-lo-brand="datum"] .app-main > :has(> [data-testid="kpi-projects"]),
-  :root[data-lo-brand="datum"] .result-kpis { overflow: hidden; }
-  :root[data-lo-brand="datum"] .app-main > :has(> [data-testid="kpi-projects"]) .kpi {
+  :root:is([data-lo-brand="sky"], [data-lo-brand="datum"]) .dashboard-grid { gap: var(--lo-track-gap); }
+  :root:is([data-lo-brand="sky"], [data-lo-brand="datum"]) .app-main > :has(> [data-testid="kpi-projects"]),
+  :root:is([data-lo-brand="sky"], [data-lo-brand="datum"]) .result-kpis { overflow: hidden; }
+  :root:is([data-lo-brand="sky"], [data-lo-brand="datum"]) .app-main > :has(> [data-testid="kpi-projects"]) .kpi {
     padding: clamp(.75rem, 1.4vw, 1.2rem);
   }
-  :root[data-lo-brand="datum"] .kpi > .kpi-icon { margin-bottom: .5rem; }
+  :root:is([data-lo-brand="sky"], [data-lo-brand="datum"]) .kpi > .kpi-icon { margin-bottom: .5rem; }
   :root[data-lo-brand="datum"] .builder-nav a { background: transparent; border-color: transparent; border-bottom-color: var(--lo-line); }
   :root[data-lo-brand="datum"] .builder-nav a:hover { background: var(--lo-surface); border-color: var(--lo-mark); }
-  :root[data-lo-brand="datum"] .pattern-card { border-inline-start: 2px solid var(--lo-mark); }
+  :root:is([data-lo-brand="sky"], [data-lo-brand="datum"]) .pattern-card { border-inline-start: 2px solid var(--lo-mark); }
+
+  :root[data-lo-brand="sky"] :is(.button-primary, .language-toggle, .workspace-trigger, .status-pill) {
+    border-radius: 999px;
+  }
+  :root[data-lo-brand="sky"] .language-toggle button { border-radius: 999px; }
+  :root[data-lo-brand="sky"] .button-icon { border-radius: 50%; }
+  :root[data-lo-brand="sky"] .landing-demo { border-radius: 28px; }
+  :root[data-lo-brand="sky"] .landing-demo-card { border-top: 2px solid var(--lo-mark); }
+  :root[data-lo-brand="sky"] .builder-nav a { border-radius: 999px; }
 
   :root[data-lo-brand="folio"] .landing-title { font-size: clamp(2.35rem, 4.55vw, 4.2rem); letter-spacing: -.046em; }
   :root[data-lo-brand="folio"] .landing-demo {
@@ -303,7 +341,7 @@
   :root[data-lo-brand="gauge"] .builder-nav { border-bottom-width: 2px; }
 
   @media (min-width: 900px) {
-    :root[data-lo-brand="datum"] .landing-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); }
+    :root:is([data-lo-brand="sky"], [data-lo-brand="datum"]) .landing-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); }
     :root[data-lo-brand="folio"] .landing-hero { grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr); }
   }
   @media (width < 600px) {
@@ -315,16 +353,16 @@
     }
   }
   @media (min-width: 768px) {
-    :root[data-lo-brand="datum"] .app-main > :has(> [data-testid="kpi-projects"]) .kpi {
+    :root:is([data-lo-brand="sky"], [data-lo-brand="datum"]) .app-main > :has(> [data-testid="kpi-projects"]) .kpi {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
       align-content: start;
     }
-    :root[data-lo-brand="datum"] .kpi > .kpi-icon {
+    :root:is([data-lo-brand="sky"], [data-lo-brand="datum"]) .kpi > .kpi-icon {
       grid-column: 2;
       grid-row: 1 / span 2;
       margin: 0;
     }
-    :root[data-lo-brand="datum"] .kpi > .kpi-value { grid-column: 1; }
+    :root:is([data-lo-brand="sky"], [data-lo-brand="datum"]) .kpi > .kpi-value { grid-column: 1; }
   }
 }

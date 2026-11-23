@@ -1,5 +1,19 @@
 # LinearOpt Studio marka pilotu
 
+## Güncel pilot · Sky, Ocean ve Coral
+
+Açılış, panel, optimizasyon ve kesim sonucu pilotunda varsayılan yön `sky`. Sky `#EBF3F7` zemin, Ocean `#114A6B` metin ve marka yapısı, Coral `#FF6B5A` birincil eylem. Yan menü ve katman yüzeyleri Sky ailesinin tonlarını kullanır. Coral üzerindeki koyu `#122532` yazı kontrastı 5,61:1, hover kontrastı 4,97:1. Kanıtlı sonuç, uyarı, hata ve kesim segmentleri kendi anlam renklerini taşır.
+
+Kartlar 22 px, girişler 14 px, açılışın ölçüm plakası 28 px. Birincil eylemler, dil seçici ve çalışma alanı kontrolü oval. Bileşenlerin boyutu, klavye davranışı ve kesim geometrisi mevcut kontrollerin parçası. Renk ve şekil referansı kullanıcı tarafından verildi. Önizleme asıl LinearOpt ekranlarını ve sentetik verilerini kullanır.
+
+```powershell
+node frontend/design-preview/serve.mjs 4317
+node frontend/design-preview/study.mjs C:/Users/macib/Desktop/linearopt-sky-pilot-evidence/chromium chromium sky
+node frontend/design-preview/study.mjs C:/Users/macib/Desktop/linearopt-sky-pilot-evidence/firefox firefox sky
+```
+
+Önizleme yolları `/?brand=sky`, `/app?brand=sky`, `/app/optimize?brand=sky` ve `/app/jobs/j1?brand=sky`. Her motor, 320, 375 ve 1440 px’de dört ekranın renklerini ve köşe ölçülerini tarayıcıdan doğrular, axe-core sonucu ile PNG kaydeder. Tam regresyon için `node frontend/e2e/uiux-review.mjs check <kanıt-klasörü> chromium sky` ve Firefox eşdeğeri kullanılır. Canlı uygulama için 14 rota geçişi ayrı aşamadır.
+
 ## Marka temeli
 
 **Amaç.** Üretim planlayıcısının stok, parça talebi ve kesim sınırları arasındaki ilişkiyi görmesini sağlamak. Atölyeye verilen kesim kararının nereden geldiği ve hangi kontrollerden geçtiği anlaşılabilmeli.
@@ -14,7 +28,7 @@
 
 **İmza.** Bir yatay stok çizgisi ve onu iki farklı noktada bölen dikey kesimler. İşarette aynı motif kelime markasına eşlik eder, açılışta ise gerçek cetvel ve kesim çubuğu kompozisyonun merkezindedir. Sonuçta çizgi, desenin başlangıcını ve takibini destekler. Bölünen ölçü motifi ikon ile uygulamayı bağlar. Sayısal işaretler yalnızca gerçek ölçüyü ifade eder.
 
-## Üç yön
+## İlk pilotun üç yönü
 
 60/30/10 oranı yüzey, kimlik ve vurgu ağırlığını tarif eder. Ekran başına piksel kotası uygulanmaz. Durum ve kesim renkleri üç yöne de ortak tutulur.
 
@@ -36,7 +50,7 @@
 
 Taban `e1500d12256c11577d0fa779b710445cb4739e3c`. Üç görsel katman gerçek React rotalarına yerel Vite ve mevcut sentetik API üzerinden uygulanır. Önizleme katmanı üretim paketi dışında tutulur. Dört pilot ekranın dışındaki rotalar için tema geçişi inceleme sonrası yapılır.
 
-## Seçim ve görsel değerlendirme
+## İlk pilotta seçim ve görsel değerlendirme
 
 **Önerilen yön Referans Ekseni.** Kireçtaşı zemin ve mineral yeşili gezinme, bakır eylemi belirgin kılıyor. Açılıştaki gerçek kesim örneği, aynı yeşilin çizim çerçevesi ve tablolardaki ölçü ayraçları üzerinden uygulamayla ilişki kuruyor. Dört ekran aynı malzeme dilini kullanıyor. Her biri kendi düzenini sürdürüyor.
 
@@ -84,11 +98,11 @@ Düz yüzeyler, 1 px ayraçlar ve küçük kontrol köşeleri ölçüm düzenini
 
 ```powershell
 node frontend/design-preview/serve.mjs 4317
-node frontend/design-preview/study.mjs C:/Users/macib/Desktop/linearopt-brand-pilot-evidence/comparison chromium
+node frontend/design-preview/study.mjs C:/Users/macib/Desktop/linearopt-brand-pilot-evidence/comparison chromium baseline datum folio gauge
 node frontend/design-preview/study.mjs C:/Users/macib/Desktop/linearopt-brand-pilot-evidence/firefox firefox datum
 ```
 
-Tarayıcı adresinde `brand=datum`, `brand=folio`, `brand=gauge` veya `brand=baseline` kullanılabilir. Rotalar `/`, `/app`, `/app/optimize`, `/app/jobs/j1`. Pilot sunucu 127.0.0.1’e bağlıdır. Sahte Clerk ve sentetik API yanıtları mevcut Playwright fixture’ından gelir. İş, maliyet ve kanıt rakamları örnektir. Üretim uygulamasındaki oturum, haklar ve API tutumu bu katmana bağlı değildir.
+Eski çalışmayı görmek için `brand=datum`, `brand=folio`, `brand=gauge` veya `brand=baseline` kullanılabilir. Rotalar `/`, `/app`, `/app/optimize`, `/app/jobs/j1`. Pilot sunucu 127.0.0.1’e bağlıdır. Sahte Clerk ve sentetik API yanıtları mevcut Playwright fixture’ından gelir. İş, maliyet ve kanıt rakamları örnektir. Üretim uygulamasındaki oturum, haklar ve API tutumu bu katmana bağlı değildir.
 
 IBM Plex Sans Variable alt kümeleri IBM’nin `2e90fe366fdc27c12682db13e5aa20ded3d90908` revizyonundan değişiklik yapılmadan alındı. Latin1 68.044 B ve Latin2 43.748 B. Türkçe iki alt kümeyi kullanabilir. Lisans `frontend/design-preview/fonts/OFL.txt`. [Font kaynağı](https://github.com/IBM/plex/tree/2e90fe366fdc27c12682db13e5aa20ded3d90908/packages/plex-sans-variable)
 
