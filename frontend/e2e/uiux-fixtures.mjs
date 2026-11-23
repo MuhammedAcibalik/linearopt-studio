@@ -51,6 +51,39 @@ const stressPatterns = ["remnant", "scrap"].map((kind, index) => {
   };
 });
 
+const completedJobs = new Map([
+  ["j1", {
+    patterns: patternItems,
+    problem_hash: "a3bc407aba11",
+    result: { status: "FEASIBLE_NOT_PROVEN", best_solver: "HiGHS", kpis, objective_vector: [
+      { key: "stock_count", value: 72, proven: true },
+      { key: "scrap_length", value: 230400, proven: false },
+    ], proof_basis: "Certified first lexicographic level",
+    bounds: { lower: 72, upper: 72, gap: 0, objective: "stock_count", normalization: "minimization_key" },
+    certification: { guarantee: "independent_prefix", levels_proven: 1, conditional_bounds: [
+      { objective: "scrap_length", lower: 172800, prefix: [72] },
+    ] },
+    verification: { valid: true, verifier: "Independent checker", checks: ["Stock length conservation", "Part demand reconciliation"] },
+    attempts: [{ solver: "highs", name: "HiGHS", outcome: "FEASIBLE", verified: true, duration_s: 12.7 }],
+    timings: { total_s: 12.7 } },
+  }],
+  ["j3", {
+    patterns: stressPatterns,
+    result: { status: "GLOBAL_OPTIMAL", objective_vector: [
+      { key: "stock_count", value: 2, proven: true }, { key: "scrap_length", value: 263, proven: true },
+    ], certification: { guarantee: "independent_global", levels_proven: 2 } },
+  }],
+  ["j6", {
+    patterns: patternItems,
+    result: {
+      status: "GLOBAL_OPTIMAL",
+      kpis,
+      objective_vector: [{ key: "stock_count", value: kpis.stock_count, proven: true }],
+      certification: { guarantee: "independent_global", levels_proven: 1 },
+    },
+  }],
+]);
+
 export function uiuxFixture(events) {
   return {
     name: "uiux-local-fixture",
@@ -87,6 +120,27 @@ export const SignUp = () => widget("Create account");
         if (req.headers.authorization !== "Bearer fixture-only") return json({}, 403);
         const org = orgs.find((o) => o.org_id === req.headers["x-org-id"]) ?? orgs[0];
         const viewer = org.role === "viewer";
+        const jobRoute = /^\/api\/jobs\/([^/]+)\/(status|patterns|cutting-list\.csv)$/.exec(url.pathname);
+        if (req.method === "GET" && jobRoute) {
+          const [, id, action] = jobRoute;
+          const job = jobs.find((entry) => entry.id === id);
+          if (!job) return json({ detail: "Unknown synthetic route" }, 404);
+          const completed = completedJobs.get(id);
+          if (action === "status") {
+            if (!completed) return json({ ...job, pattern_count: 0, events: [] });
+            const { patterns, ...details } = completed;
+            return json({ ...job, ...details, completed_at: date, pattern_count: patterns.length });
+          }
+          if (!completed) return json({ detail: "Unknown synthetic route" }, 404);
+          const { patterns } = completed;
+          if (action === "cutting-list.csv") {
+            res.setHeader("Content-Type", "text/csv");
+            return res.end("pattern,quantity\n" + patterns.map((p) => `${p.id},${p.repetitions}`).join("\n"));
+          }
+          const offset = url.searchParams.has("cursor") ? 32 : 0;
+          const next_cursor = offset + 32 < patterns.length ? "fixture.32" : null;
+          return json({ items: patterns.slice(offset, offset + 32), offset, total: patterns.length, next_cursor });
+        }
         switch (url.pathname) {
           case "/api/me": return json({
             user: { user_id: "u1", email: "operator@example.invalid", name: "Ada An", platform_role: "platform_admin", personal_org_id: primary },
@@ -114,36 +168,6 @@ export const SignUp = () => widget("Create account");
             const items = viewer ? [] : jobs;
             return json({ items, total: items.length });
           }
-          case "/api/jobs/j1/status": return json({
-            ...jobs[0], completed_at: date, pattern_count: patternItems.length, problem_hash: "a3bc407aba11",
-            result: { status: "FEASIBLE_NOT_PROVEN", best_solver: "HiGHS", kpis, objective_vector: [
-              { key: "stock_count", value: 72, proven: true },
-              { key: "scrap_length", value: 230400, proven: false },
-            ], proof_basis: "Certified first lexicographic level",
-            bounds: { lower: 72, upper: 72, gap: 0, objective: "stock_count", normalization: "minimization_key" },
-            certification: { guarantee: "independent_prefix", levels_proven: 1, conditional_bounds: [
-              { objective: "scrap_length", lower: 172800, prefix: [72] },
-            ] },
-            verification: { valid: true, verifier: "Independent checker", checks: ["Stock length conservation", "Part demand reconciliation"] },
-            attempts: [{ solver: "highs", name: "HiGHS", outcome: "FEASIBLE", verified: true, duration_s: 12.7 }],
-            timings: { total_s: 12.7 } },
-          });
-          case "/api/jobs/j2/status": return json({ ...jobs[1], pattern_count: 0, events: [] });
-          case "/api/jobs/j3/status": return json({
-            ...jobs[2], completed_at: date, pattern_count: stressPatterns.length,
-            result: { status: "GLOBAL_OPTIMAL", objective_vector: [
-              { key: "stock_count", value: 2, proven: true }, { key: "scrap_length", value: 263, proven: true },
-            ], certification: { guarantee: "independent_global", levels_proven: 2 } },
-          });
-          case "/api/jobs/j3/patterns": return json({ items: stressPatterns, offset: 0, total: stressPatterns.length, next_cursor: null });
-          case "/api/jobs/j1/patterns": {
-            const offset = url.searchParams.has("cursor") ? 32 : 0;
-            const nextCursor = offset ? null : "fixture.32";
-            return json({ items: patternItems.slice(offset, offset + 32), offset, total: patternItems.length, next_cursor: nextCursor });
-          }
-          case "/api/jobs/j1/cutting-list.csv":
-            res.setHeader("Content-Type", "text/csv");
-            return res.end("pattern,quantity\n" + patternItems.map((p) => `${p.id},${p.repetitions}`).join("\n"));
           case "/api/projects": return json({ items: [project], total: 1 });
           case "/api/projects/p1": return json(project);
           case "/api/materials": return json({ items: [material], total: 1 });

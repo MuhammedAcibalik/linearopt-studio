@@ -236,6 +236,34 @@ try {
     await expect(page.getByTestId("empty-state")).toBeVisible();
     cases.push("keyboard_skip_link_desktop_navigation_and_history_filter");
 
+    await open("jobs");
+    const listedJobs = await page.getByTestId("jobs-table").locator("tbody tr").evaluateAll((rows) => rows.map((row) => ({
+      href: row.querySelector("a[data-testid^='job-link-']").getAttribute("href"),
+      status: row.querySelector("[data-status]").dataset.status,
+    })));
+    assert(listedJobs.length > 0);
+    for (const { href, status: expectedStatus } of listedJobs) {
+      const statusPath = href.replace(/^\/app\//, "/api/") + "/status";
+      const pendingStatus = page.waitForResponse((response) => new URL(response.url()).pathname === statusPath);
+      await page.getByTestId("jobs-table").locator(`a[href="${href}"]`).click();
+      const response = await pendingStatus;
+      assert(response.ok(), `${href} status returned ${response.status()}`);
+      const { pattern_count } = await response.json();
+      assert.equal(pattern_count > 0, ["GLOBAL_OPTIMAL", "FEASIBLE_NOT_PROVEN"].includes(expectedStatus), href);
+      await expect(page.getByTestId("job-status-badge")).toHaveAttribute("data-status", expectedStatus);
+      if (pattern_count > 0) {
+        await expect(page.getByTestId("patterns-panel")).toBeVisible();
+        const pendingExport = page.waitForEvent("download");
+        await page.getByTestId("export-csv-btn").click();
+        const csv = await readFile(await (await pendingExport).path(), "utf8");
+        assert.equal(csv.trimEnd().split("\n").length, pattern_count + 1);
+      } else {
+        await expect(page.getByTestId("export-csv-btn")).toHaveCount(0);
+      }
+      await open("jobs");
+    }
+    cases.push("listed_preview_jobs_open_and_export_complete_results");
+
     let failJobs = true;
     let resumeJobs;
     const pendingJobs = new Promise((resolve) => { resumeJobs = resolve; });

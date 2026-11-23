@@ -16,6 +16,8 @@ node frontend/design-preview/study.mjs C:/Users/macib/Desktop/linearopt-sky-pilo
 
 Önceki dört rotalık kısıtlama `/app/jobs` ekranında Sky işaretini kaldırıp yan menüyü eski renge döndürüyordu. Sky artık sayfa boyunca etkin. Regresyon kontrolü panelden Optimizasyon Geçmişi’ne tıklamayı ve ardından sayfa yenilemeyi kapsıyor. Devre dışı katalog sayfalama düğmelerinin görsel ayrımı da korunuyor. Önceki temaların karşılaştırma rotaları aynı.
 
+Önizlemede listelenen tüm örnek işlerin durum ekranı açılır. Deseni olan örnek işlerde sayfalama ve tam CSV aynı desen setinden beslenir. Tarayıcı regresyonu her listelenen işe tıklayıp durumu ve varsa CSV’yi doğrular.
+
 ## Marka temeli
 
 **Amaç.** Üretim planlayıcısının stok, parça talebi ve kesim sınırları arasındaki ilişkiyi görmesini sağlamak. Atölyeye verilen kesim kararının nereden geldiği ve hangi kontrollerden geçtiği anlaşılabilmeli.
