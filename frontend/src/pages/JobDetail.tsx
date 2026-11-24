@@ -33,11 +33,11 @@ function turkishEvent(stage: string | null | undefined, message: string) {
 }
 
 const Live = ({ job }: { job: Job }) => {
-  const { t, lang, num } = useI18n();
+  const { lang, num } = useI18n();
   return (
     <Panel className="mb-5" title={lang === "tr" ? "Optimizasyon ilerlemesi" : "Optimization progress"} testId="live-status-panel"
       description={<span role="status">{statusLabel(lang, job.stage || job.state)}
-        {job.time_limit_s > 0 && ` · ${t("time_limit")} ${num(job.time_limit_s)}`}</span>}>
+        {job.time_limit_s > 0 && ` · ${lang === "tr" ? "Çözücü bütçesi (sn)" : "Solver budget (s)"} ${num(job.time_limit_s)}`}</span>}>
       <ol className="space-y-1.5 text-sm">
         {(job.events || []).map((e, i) => (
           <li key={i} className="flex flex-wrap gap-2">

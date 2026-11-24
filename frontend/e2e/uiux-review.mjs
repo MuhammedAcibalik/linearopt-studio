@@ -518,7 +518,7 @@ try {
       await expect(page.getByTestId("live-status-panel")).toContainText("HiGHS çalışmaya başladı");
       await expect(page.getByTestId("live-status-panel")).toContainText("Daha iyi plan bağımsız olarak doğrulandı");
       await expect(page.getByTestId("live-status-panel")).toContainText("HiGHS · Uygun çözüm");
-      await expect(page.getByTestId("live-status-panel").getByRole("status")).toHaveText("Çözücü denemesi · Süre limiti (sn) 30");
+      await expect(page.getByTestId("live-status-panel").getByRole("status")).toHaveText("Çözücü denemesi · Çözücü bütçesi (sn) 30");
       if (phase === "after") await page.screenshot({ path: path.join(evidence, "live-job-tr-320.png") });
       const accepted = events.at(-1).body.problem.parts;
       assert.equal(accepted.length, 600);
