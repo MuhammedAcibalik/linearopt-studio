@@ -30,4 +30,6 @@ Marka pilotu, 009E üzerine kurulan ayrı dalda gerçek ekranları sentetik veri
 
 `codex/linearopt-next-leap`, `e0fa7cc` tabanından Sky, Ocean ve Coral paletini uygulamanın ortak stiline taşıdı. Girdi incelemesinde proje, katalog, hedef önceliği ve kurallar erişilebilir. Hatalı yapıştırmada ilk sorunlu satır odaklanıyor. İş sonucunda desen ve kanıt bölümlerine doğrudan erişim, iş takibinde yerelleştirilmiş durum ve iptal geri bildirimi var. Frontend CI Node 26 LTS ile iki tarayıcı motorunu doğruluyor. [Mimari karar ve ölçüm özeti](SOFTWARE_ARCHITECTURE.md#adr-005-database-clients-and-runtime-qualification)
 
+TASK 011, sütun üretimine kapasite ve adet yapısına göre seçilen kesin tamsayı fiyatlandırması ekledi. Doğrulanmış plan iyileşmeleri mevcut ilerleme olaylarıyla gösteriliyor. Aynı kaynak bütçesindeki kalite, sertifika ve bellek sonuçları eşlenmiş koşularla kaydedildi. [Araştırma kararı ve kanıt dizini](TASK_011_ADAPTIVE_MATH.md)
+
 Üretim açılışı blokeli. Yerel Docker çalıştırıcısında yetki devredilmiş cgroup v2 iş izolasyonu bulunmuyor. Korunan staging koşusu ve harici uyarı teslimatı ayrı doğrulama gerektiriyor. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)
