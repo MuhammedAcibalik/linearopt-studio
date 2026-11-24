@@ -1,6 +1,6 @@
 import { AlertCircle, CircleDashed, Inbox, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { useI18n } from "@/lib/i18n";
+import { uiLabel, useI18n } from "@/lib/i18n";
 
 export interface PageHeaderProps {
   title: string;
@@ -82,7 +82,7 @@ export const QueryState = ({ error, retry, testId }: { error?: string; retry?: (
   return (
     <div role={error ? "alert" : "status"} className={`query-state ${error ? "query-error" : ""}`} data-testid={testId}>
       <Icon size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 flex-1">{error || (lang === "tr" ? "İçerik yükleniyor…" : "Loading content…")}</span>
+      <span className="min-w-0 flex-1">{error ? uiLabel(lang, error) : (lang === "tr" ? "İçerik yükleniyor…" : "Loading content…")}</span>
       {retry && <button type="button" className="text-link" onClick={retry}>{lang === "tr" ? "Tekrar dene" : "Try again"}</button>}
     </div>
   );

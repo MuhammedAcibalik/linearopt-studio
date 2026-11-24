@@ -40,14 +40,8 @@ export default defineConfig(({ command, mode, isPreview }) => {
             if (id.includes("node_modules/@clerk/localizations/") || id.endsWith("/src/components/auth/clerk-tr.ts")) {
               return "clerk-tr";
             }
-            if (id.includes("node_modules/@clerk")) {
-              return "vendor-clerk";
-            }
-            if (id.includes("node_modules/react-router") || id.includes("node_modules/@tanstack")) {
-              return "vendor-app";
-            }
-            if (id.includes("node_modules/lucide-react/")) {
-              return "icons";
+            if (/node_modules\/(?:@clerk\/|react-router\/|@tanstack\/|lucide-react\/)/.test(id)) {
+              return "vendor-ui";
             }
             if (
               id.includes("node_modules/react/") ||

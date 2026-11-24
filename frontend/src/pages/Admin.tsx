@@ -3,7 +3,7 @@ import { Activity, Building2, Cpu, Users } from "lucide-react";
 import { Empty, Kpi, PageHeader, Panel, QueryState } from "@/components/Common";
 import { StatusBadge } from "@/components/StatusBadge";
 import { api, errMsg } from "@/lib/api";
-import { useI18n } from "@/lib/i18n";
+import { uiLabel, useI18n } from "@/lib/i18n";
 import type { AdminOpsResponse } from "@/types/api";
 
 export default function Admin() {
@@ -63,7 +63,7 @@ export default function Admin() {
               {d.solver_outcomes.map((s, i) => (
                 <tr key={i} className="border-t border-border">
                   <td className="py-1.5">{s.solver}</td>
-                  <td className="py-1.5 text-xs">{s.outcome}</td>
+                  <td className="py-1.5 text-xs">{uiLabel(lang, s.outcome)}</td>
                   <td className="tnum py-1.5 text-right">{s.count}</td>
                   <td className="tnum py-1.5 text-right text-xs text-muted-foreground">
                     {s.avg_duration_s}s

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import type { Material, ObjectiveKey } from "@/types/api";
+import type { Material, MaterialFamily, ObjectiveKey, OptimizationMode, OrgRole, PlanTier } from "@/types/api";
 
 export type Lang = "tr" | "en";
 
@@ -18,15 +18,15 @@ const D = {
     sign_up: "Ücretsiz başla",
     open_app: "Uygulamayı aç",
     hero_sub:
-      "Profil, boru, çubuk ve lineer malzemeler için çoklu çözücülü, bağımsız doğrulamalı kesim planları. Kanıtlanmamış sonucu asla 'optimal' diye göstermeyiz.",
+      "Profil, boru, çubuk ve doğrusal malzemeler için çoklu çözücülü, bağımsız doğrulamalı kesim planları.",
     f1: "LinearOpt Exact Engine",
     f1d: "Dış kütüphane kullanmayan özgün dal-sınır motoru; yedek ve rakip çözücü.",
     f2: "LinearOpt Solver Hub",
     f2d: "OR-Tools CP-SAT, HiGHS ve Exact Engine'i ayrı süreçlerde yarıştırır, çökmeleri izole eder.",
     f3: "Bağımsız doğrulama",
-    f3d: "Her plan; kerf, trim, malzeme dengesi ve talep açısından ayrı bir doğrulayıcıdan geçer.",
+    f3d: "Her plan kesim payı, uç kırpma, malzeme dengesi ve talep açısından bağımsız olarak denetlenir.",
     f4: "Kanıt odaklı durumlar",
-    f4d: "GLOBAL_OPTIMAL yalnızca kanıt varsa. Aksi halde açıkça 'uygun, kanıtlanmadı'.",
+    f4d: "Etiketler, uygun planı ve bağımsız kanıtla doğrulanan optimumu ayırt eder.",
     stocks: "Ham malzeme (stok)",
     parts: "Kesilecek parçalar",
     rules: "Kesim kuralları",
@@ -40,9 +40,9 @@ const D = {
     unit_cost: "Birim maliyet",
     add_row: "Satır ekle",
     paste: "Toplu yapıştır",
-    kerf: "Testere kerfi (mm)",
-    head_trim: "Baş trim (mm)",
-    tail_trim: "Son trim (mm)",
+    kerf: "Testere payı (mm)",
+    head_trim: "Baş kırpma (mm)",
+    tail_trim: "Son kırpma (mm)",
     min_remnant: "Min. kullanılabilir artık (mm)",
     mode: "Mod",
     time_limit: "Süre limiti (sn)",
@@ -110,7 +110,7 @@ const D = {
     billing: "Ödeme",
     recent_jobs: "Son optimizasyonlar",
     running: "Çalışıyor…",
-    solver_hub_status: "Solver Hub durumu",
+    solver_hub_status: "Çözücü durumu",
     rationale: "Strateji gerekçesi",
     valid: "Geçerli",
     invalid: "Geçersiz",
@@ -237,6 +237,79 @@ const D = {
 } as const;
 
 export type I18nKey = keyof typeof D.tr;
+
+const TR_LABELS: Record<string, string> & Record<OptimizationMode | OrgRole | PlanTier | MaterialFamily, string> = {
+  exact: "Kesin",
+  fast: "Hızlı",
+  adaptive: "Uyarlamalı",
+  portfolio: "Çözücü portföyü",
+  owner: "Sahip",
+  admin: "Yönetici",
+  planning_manager: "Planlama yöneticisi",
+  planner: "Planlamacı",
+  inventory_manager: "Stok yöneticisi",
+  operator: "Operatör",
+  financial_viewer: "Finans görüntüleyicisi",
+  viewer: "Görüntüleyici",
+  personal: "Kişisel",
+  professional: "Profesyonel",
+  business: "İşletme",
+  enterprise: "Kurumsal",
+  aluminum_profile: "Alüminyum profil",
+  steel_bar: "Çelik çubuk",
+  steel_tube: "Çelik boru",
+  metal_profile: "Metal profil",
+  wood: "Ahşap",
+  plastic_profile: "Plastik profil",
+  general_linear: "Genel doğrusal malzeme",
+  optimal: "Optimum bildirildi",
+  feasible: "Uygun çözüm",
+  infeasible: "Çözüm bulunamadı",
+  unknown: "Belirsiz",
+  incompatible: "Uyumsuz",
+  crashed: "Çöktü",
+  crash: "Çökme",
+  timeout: "Süre doldu",
+  error: "Hata",
+  exception: "İşlem hatası",
+  ipc_error: "Süreç iletişim hatası",
+  resource_limited: "Kaynak sınırına ulaşıldı",
+  invalid_output: "Geçersiz çıktı",
+  stopped: "Durduruldu",
+  cancelled: "İptal edildi",
+  independent_global: "Bağımsız optimum kanıtı",
+  independent_prefix: "Öncelikli hedeflerin bağımsız kanıtı",
+  independent_infeasibility: "Bağımsız çözümsüzlük kanıtı",
+  unproven: "Kanıt tamamlanmadı",
+  "not found": "Kayıt bulunamadı",
+  forbidden: "Bu işlem için yetkiniz yok",
+  unauthorized: "Oturum açmanız gerekiyor",
+  "service unavailable": "Hizmete şu anda ulaşılamıyor",
+  unconditional_relaxation_under_fixed_prefix: "Sabitlenen hedefler altında koşulsuz sınırlar",
+  complete_lexicographic_bellman_potential: "Tüm öncelik seviyeleri için Bellman kanıtı",
+  "segment contiguity": "Kesim parçalarının bitişikliği",
+  "material balance": "Malzeme dengesi",
+  "trim & kerf policy": "Uç kırpma ve testere payı",
+  "part lengths": "Parça uzunlukları",
+  "material compatibility": "Malzeme uyumu",
+  "exact demand": "Talebin tam karşılanması",
+  "stock availability": "Stok yeterliliği",
+  "leftover classification": "Artıkların sınıflandırılması",
+  "registered constraints": "Tanımlı kısıtlar",
+  "objective recomputation": "Hedeflerin yeniden hesaplanması",
+  "lossless aggregation and infeasibility screening": "Girdi birleştiriliyor ve çözülebilirlik kontrol ediliyor",
+  "verified constructive incumbent": "İlk uygun plan doğrulandı",
+  "verified deterministic local improvement": "İyileştirilmiş plan doğrulandı",
+  "checking the independently proven incumbent": "Bağımsız olarak kanıtlanan plan denetleniyor",
+  "comparing verified candidates and proof claims": "Doğrulanan planlar ve kanıtlar karşılaştırılıyor",
+  "cancelled by user": "Kullanıcı tarafından iptal edildi",
+};
+
+export function uiLabel(lang: Lang, value: string): string {
+  if (lang !== "tr") return value;
+  const key = value.toLowerCase();
+  return Object.hasOwn(TR_LABELS, key) ? TR_LABELS[key] ?? value : value;
+}
 
 export const OBJECTIVE_LABELS: Record<Lang, Record<ObjectiveKey, string>> = {
   tr: {

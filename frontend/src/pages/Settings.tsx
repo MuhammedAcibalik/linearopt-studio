@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Field, inp, PageHeader, Panel } from "@/components/Common";
 import { api, errMsg, setActiveOrg } from "@/lib/api";
-import { useI18n } from "@/lib/i18n";
+import { uiLabel, useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
 import type { OrganizationEntitlements, OrganizationSummary, OrganizationUsage } from "@/types/api";
 
@@ -73,7 +73,7 @@ export default function Settings() {
     <div>
       <PageHeader
         title={t("nav_settings")}
-        subtitle={`${org.org.name} · ${t("role")} ${org.role}`}
+        subtitle={`${org.org.name} · ${t("role")} ${uiLabel(lang, org.role)}`}
       />
       <div className="grid gap-5 lg:grid-cols-2">
         <Panel title={t("workspace")} testId="workspace-panel">
@@ -117,7 +117,7 @@ export default function Settings() {
             </form>
           </div>
         </Panel>
-        <Panel title={`${t("plan")}: ${org.org.plan}`} testId="plan-panel">
+        <Panel title={`${t("plan")}: ${uiLabel(lang, org.org.plan)}`} testId="plan-panel">
           <table className="data-table">
             <thead>
               <tr className="text-left text-xs text-muted-foreground">

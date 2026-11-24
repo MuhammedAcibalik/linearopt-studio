@@ -4,7 +4,7 @@ import { MailPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
 import { api, errMsg } from "@/lib/api";
-import { useI18n } from "@/lib/i18n";
+import { uiLabel, useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
 import type { OrgRole, TeamResponse } from "@/types/api";
 
@@ -87,12 +87,12 @@ export default function Team() {
                       >
                         {data.roles.map((r) => (
                           <option key={r} value={r}>
-                            {r}
+                            {uiLabel(lang, r)}
                           </option>
                         ))}
                       </select>
                     ) : (
-                      <span className="status-pill bg-muted text-muted-foreground">{m.role}</span>
+                      <span className="status-pill bg-muted text-muted-foreground">{uiLabel(lang, m.role)}</span>
                     )}
                   </td>
                   <td role="cell" className="team-actions">
@@ -128,7 +128,7 @@ export default function Team() {
                   <span className="min-w-0 wrap-anywhere">
                     <span className="block font-medium">{i.email}</span>
                     <span className="text-xs text-muted-foreground">
-                      {i.role} · {date(i.created_at)}
+                      {uiLabel(lang, i.role)} · {date(i.created_at)}
                     </span>
                   </span>
                   {manage && (
@@ -176,7 +176,7 @@ export default function Team() {
                 >
                   {data.roles.map((r) => (
                     <option key={r} value={r}>
-                      {r}
+                      {uiLabel(lang, r)}
                     </option>
                   ))}
                 </select>

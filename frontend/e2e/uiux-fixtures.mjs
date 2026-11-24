@@ -58,12 +58,12 @@ const completedJobs = new Map([
     result: { status: "FEASIBLE_NOT_PROVEN", best_solver: "HiGHS", kpis, objective_vector: [
       { key: "stock_count", value: 72, proven: true },
       { key: "scrap_length", value: 230400, proven: false },
-    ], proof_basis: "Certified first lexicographic level",
+    ], proof_basis: "unconditional_relaxation_under_fixed_prefix",
     bounds: { lower: 72, upper: 72, gap: 0, objective: "stock_count", normalization: "minimization_key" },
     certification: { guarantee: "independent_prefix", levels_proven: 1, conditional_bounds: [
       { objective: "scrap_length", lower: 172800, prefix: [72] },
     ] },
-    verification: { valid: true, verifier: "Independent checker", checks: ["Stock length conservation", "Part demand reconciliation"] },
+    verification: { valid: true, verifier: "lo-verifier/1.1", checks: ["material balance", "exact demand"] },
     attempts: [{ solver: "highs", name: "HiGHS", outcome: "FEASIBLE", verified: true, duration_s: 12.7 }],
     timings: { total_s: 12.7 } },
   }],
@@ -127,7 +127,11 @@ export const SignUp = () => widget("Create account");
           if (!job) return json({ detail: "Unknown synthetic route" }, 404);
           const completed = completedJobs.get(id);
           if (action === "status") {
-            if (!completed) return json({ ...job, pattern_count: 0, events: [] });
+            if (!completed) return json({ ...job, pattern_count: 0, events: id === "j2" ? [
+              { stage: "PRESOLVE", message: "Lossless aggregation and infeasibility screening" },
+              { stage: "RUNNING", message: "HiGHS started" },
+              { stage: "ATTEMPT", message: "HiGHS: feasible" },
+            ] : [] });
             const { patterns, ...details } = completed;
             return json({ ...job, ...details, completed_at: date, pattern_count: patterns.length });
           }

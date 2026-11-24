@@ -4,7 +4,7 @@ import { Activity, ArrowRight, ClipboardList, Cpu, FolderKanban, Scissors, Users
 import { Empty, Kpi, PageHeader, Panel, QueryState } from "@/components/Common";
 import { JobsTable } from "@/components/JobsTable";
 import { api, errMsg } from "@/lib/api";
-import { useI18n } from "@/lib/i18n";
+import { uiLabel, useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
 import type { JobListResponse, SolversResponse } from "@/types/api";
 
@@ -88,7 +88,7 @@ export default function Dashboard() {
               </ul>}
           </Panel>
           <Panel title={tr ? "Çalışma alanı kapasitesi" : "Workspace capacity"}
-            actions={<span className="status-pill bg-muted capitalize text-muted-foreground">{org.org.plan}</span>}>
+            actions={<span className="status-pill bg-muted capitalize text-muted-foreground">{uiLabel(lang, org.org.plan)}</span>}>
             <ul className="space-y-3.5">
               {usage.map(({ label, used, limit }) => (
                 <li key={label}>

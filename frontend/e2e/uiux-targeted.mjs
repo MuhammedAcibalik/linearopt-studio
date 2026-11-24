@@ -16,7 +16,7 @@ const localized = {
   },
   tr: {
     caption: "Örnek kesim deseni Ham stok · 6.000 mm",
-    description: "Parça sırası: A 1.250 mm, A 1.250 mm, B 1.830 mm, C 455 mm. Kerf 4 mm. Baş trim 10 mm. Kullanılabilir artık 1.185 mm.",
+    description: "Parça sırası: A 1.250 mm, A 1.250 mm, B 1.830 mm, C 455 mm. Testere payı 4 mm. Baş kırpma 10 mm. Kullanılabilir artık 1.185 mm.",
     locale: "tr-TR",
     markers: ["0", "1.500", "3.000", "4.500", "6.000"],
   },

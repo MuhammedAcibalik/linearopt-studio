@@ -20,7 +20,7 @@ const STYLES: Record<string, string> = {
 const LABELS: Record<Lang, Record<string, string>> = {
   tr: {
     CREATED: "Oluşturuldu",
-    GLOBAL_OPTIMAL: "Global optimal (kanıtlı)",
+    GLOBAL_OPTIMAL: "Küresel optimum (kanıtlı)",
     FEASIBLE_NOT_PROVEN: "Uygun · kanıtlanmadı",
     PROVEN_INFEASIBLE: "Kanıtlı olarak çözümsüz",
     UNKNOWN: "Belirsiz",
@@ -35,6 +35,10 @@ const LABELS: Record<Lang, Record<string, string>> = {
     VALIDATING: "Doğrulanıyor",
     EXPIRED: "Süresi doldu",
     COMPLETED: "Tamamlandı",
+    PRESOLVE: "Ön inceleme",
+    INCUMBENT: "Doğrulanmış plan",
+    ATTEMPT: "Çözücü denemesi",
+    RECOVERED: "Kurtarıldı",
   },
   en: {
     CREATED: "Created",

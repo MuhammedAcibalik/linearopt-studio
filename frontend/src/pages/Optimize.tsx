@@ -7,7 +7,7 @@ import { CATALOG_PAGE_SIZE, CatalogPicker } from "@/components/CatalogPicker";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, errMsg, getActiveOrg } from "@/lib/api";
 import { parsePastedParts, parseQuantity, partIssueText, validateParts, type PartRow } from "@/lib/part-input";
-import { OBJECTIVE_LABELS, stockAvailability, useI18n } from "@/lib/i18n";
+import { OBJECTIVE_LABELS, stockAvailability, uiLabel, useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
 import type {
   FailureInjectionKind,
@@ -829,7 +829,7 @@ export default function Optimize() {
             </div>
             <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
               {lang === "tr"
-                ? "Politika lo-cut/1.0: parçalar arasında bir kerf; son parça çubuk sonuna denk gelirse son kesim yok; trimler kendi kesimleriyle düşülür. Min. artık 0 ise artık saklanmaz (fire sayılır)."
+                ? "Parçalar arasında testere payı bırakılır. Son parça çubuğun ucuna denk gelirse ek kesim yapılmaz. Her uç kendi kesim payıyla kırpılır. Asgari artık 0 ise kalan malzeme fire sayılır."
                 : "Policy lo-cut/1.0: one kerf between parts; no final cut if the last part ends at the bar end; trims are removed with their own cuts. Min remnant 0 = remnants are not retained (counted as scrap)."}
             </p>
           </Panel>
@@ -847,10 +847,9 @@ export default function Optimize() {
                   onChange={(e) => setMode(e.target.value as OptimizationMode)}
                   data-testid="mode-select"
                 >
-                  <option value="exact">Exact</option>
-                  <option value="fast">Fast</option>
-                  <option value="adaptive">Adaptive</option>
-                  <option value="portfolio">Portfolio</option>
+                  {["Exact", "Fast", "Adaptive", "Portfolio"].map((label) => (
+                    <option key={label} value={label.toLowerCase()}>{uiLabel(lang, label)}</option>
+                  ))}
                 </select>
               </Field>
               <Field label={t("time_limit")}>
@@ -976,7 +975,7 @@ export default function Optimize() {
                         <option value="">{k}: —</option>
                         {injectKinds.map((m) => (
                           <option key={m} value={m}>
-                            {k}: {m}
+                            {k}: {uiLabel(lang, m)}
                           </option>
                         ))}
                       </select>
@@ -996,7 +995,7 @@ export default function Optimize() {
             <div><dt>{tr ? "Benzersiz parça kodu" : "Distinct part codes"}</dt><dd>{partSummary.valid ? num(partSummary.types) : "—"}</dd></div>
             <div><dt>{tr ? "Toplam fiziksel parça" : "Total pieces"}</dt><dd>{partSummary.valid ? num(partSummary.total) : "—"}</dd></div>
             <div><dt>{tr ? "İlk hedef" : "First objective"}</dt><dd>{objLabel(objectives[0] ?? "stock_count")}</dd></div>
-            <div><dt>{t("mode")}</dt><dd className="capitalize">{mode}</dd></div>
+            <div><dt>{t("mode")}</dt><dd className="capitalize">{uiLabel(lang, mode)}</dd></div>
             <div><dt>{t("time_limit")}</dt><dd>{timeLimit || "—"}</dd></div>
           </dl>
           <details className="mt-3 text-xs">

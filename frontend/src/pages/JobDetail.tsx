@@ -4,10 +4,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ClipboardCheck, Download, Printer, ZoomIn, ZoomOut } from "lucide-react";
 import { Empty, Kpi, PageHeader, Panel, QueryState } from "@/components/Common";
-import { CuttingBar, Legend, SegmentDetails } from "@/components/CuttingPattern";
+import { CuttingBar, KIND_LABEL, Legend, SegmentDetails } from "@/components/CuttingPattern";
 import { statusLabel, StatusBadge } from "@/components/StatusBadge";
 import { api, download, errMsg } from "@/lib/api";
-import { useI18n } from "@/lib/i18n";
+import { uiLabel, useI18n } from "@/lib/i18n";
 import { displayBounds } from "@/lib/proof";
 import { useWorkspace } from "@/lib/workspace";
 import {
@@ -23,6 +23,15 @@ type PatternPage = components["schemas"]["JobPatternPageOut"];
 
 const btn2 = "button";
 
+function turkishEvent(stage: string | null | undefined, message: string) {
+  if (stage === "RUNNING" && message.endsWith(" started")) return `${message.slice(0, -8)} çalışmaya başladı`;
+  if (stage === "ATTEMPT") {
+    const separator = message.lastIndexOf(": ");
+    if (separator >= 0) return `${message.slice(0, separator)} · ${uiLabel("tr", message.slice(separator + 2))}`;
+  }
+  return uiLabel("tr", message);
+}
+
 const Live = ({ job }: { job: Job }) => {
   const { t, lang } = useI18n();
   return (
@@ -32,7 +41,7 @@ const Live = ({ job }: { job: Job }) => {
           <li key={i} className="flex flex-wrap gap-2">
             <span className="tnum w-20 shrink-0 text-xs text-muted-foreground">{e.at?.slice(11, 19)}</span>
             <span className="text-xs font-medium text-primary">{statusLabel(lang, e.stage)}</span>
-            <span className="text-foreground">{e.message}</span>
+            <span className="text-foreground">{lang === "tr" ? turkishEvent(e.stage, e.message ?? "") : e.message}</span>
           </li>
         ))}
         {!job.events?.length && <li className="text-muted-foreground">{statusLabel(lang, job.state)}</li>}
@@ -131,11 +140,11 @@ const Proof = ({ r, financial }: { r: JobResult; financial: boolean }) => {
       )}
       <div className="mt-3 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{t("proof_basis")}:</span>{" "}
-        <span data-testid="proof-basis">{r.proof_basis || "—"}</span>
+        <span data-testid="proof-basis">{uiLabel(lang, r.proof_basis || "—")}</span>
       </div>
       {r.limitations?.map((l, i) => (
         <div key={i} className="mt-1 text-xs text-[var(--warning)]">
-          {l}
+          {uiLabel(lang, l)}
         </div>
       ))}
     </Panel>
@@ -158,8 +167,8 @@ const Attempts = ({ r }: { r: JobResult }) => {
         <table className="data-table">
           <thead>
             <tr className="text-left text-xs text-muted-foreground">
-              <th className="pb-2 font-medium">Solver</th>
-              <th className="pb-2 font-medium">{lang === "tr" ? "Solver bildirimi" : "Solver report"}</th>
+              <th className="pb-2 font-medium">{lang === "tr" ? "Çözücü" : "Solver"}</th>
+              <th className="pb-2 font-medium">{lang === "tr" ? "Çözücü bildirimi" : "Solver report"}</th>
               <th className="pb-2 font-medium">{lang === "tr" ? "Plan doğrulaması" : "Primal check"}</th>
               <th className="pb-2 text-right font-medium">{t("duration")}</th>
             </tr>
@@ -171,12 +180,12 @@ const Attempts = ({ r }: { r: JobResult }) => {
                   <div className="font-medium">{a.name}</div>
                   <div className="text-[11px] text-muted-foreground">
                     {a.version || ""}
-                    {a.injected ? ` · injected: ${a.injected}` : ""}
+                    {a.injected && ` · ${lang === "tr" ? "Test hatası" : "Injected"} · ${uiLabel(lang, a.injected)}`}
                   </div>
                 </td>
                 <td className="py-1.5 text-xs">
-                  <span className="font-medium">{a.outcome}</span>
-                  {(a.error || a.reason) && <div className="text-muted-foreground">{a.error || a.reason}</div>}
+                  <span className="font-medium">{uiLabel(lang, a.outcome)}</span>
+                  {(a.error || a.reason) && <div className="text-muted-foreground">{uiLabel(lang, a.error || a.reason || "")}</div>}
                   {a.verification_errors?.[0] && (
                     <div className="text-[var(--danger)]">{a.verification_errors[0]}</div>
                   )}
@@ -306,7 +315,7 @@ const Patterns = ({ id, orgId, financial, completedAt }: {
                       .map(([c, n]) => `${c}×${n}`)
                       .join("  ")}
                   </span>
-                  <span>Kerf {mm(p.metrics.kerf)}</span>
+                  <span>{KIND_LABEL[lang].kerf} {mm(p.metrics.kerf)}</span>
                   <span className="text-[var(--danger)]">
                     {t("scrap")} {mm(p.metrics.scrap)}
                   </span>
@@ -332,7 +341,7 @@ const Patterns = ({ id, orgId, financial, completedAt }: {
 };
 
 const Verification = ({ v }: { v: VerificationReport }) => {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   return (
     <Panel title={t("verification")} testId="verification-panel">
       <div
@@ -343,7 +352,7 @@ const Verification = ({ v }: { v: VerificationReport }) => {
       </div>
       <ul className="grid grid-cols-1 gap-1 text-xs text-muted-foreground sm:grid-cols-2">
         {v.checks.map((c) => (
-          <li key={c}>✓ {c}</li>
+          <li key={c}>✓ {uiLabel(lang, c)}</li>
         ))}
       </ul>
     </Panel>
@@ -416,12 +425,12 @@ export default function JobDetail() {
           <span className="inline-flex flex-wrap items-center gap-2" role="status">
             <StatusBadge status={job.result_status || job.state} testId="job-status-badge" />
             <span className="text-xs">
-              {job.mode}{job.result_status && ` · ${statusLabel(lang, job.state)}`}
+              {uiLabel(lang, job.mode)}{job.result_status && ` · ${statusLabel(lang, job.state)}`}
               {r?.best_solver && ` · ${t("best_solver")}: ${r.best_solver}`}
             </span>
             {job.cancel_requested && !terminal && (tr ? "İptal bekleniyor" : "Cancellation requested")}
             {job.problem_hash && <span className="tnum text-xs text-muted-foreground">
-              hash {(job.problem_hash || "").slice(0, 12)}
+              {tr ? "Girdi özeti" : "Hash"} {job.problem_hash.slice(0, 12)}
             </span>}
           </span>
         }
@@ -480,7 +489,7 @@ export default function JobDetail() {
           data-testid="diagnostics"
         >
           {r.diagnostics.map((d, i) => (
-            <div key={i}>{d}</div>
+            <div key={i}>{uiLabel(lang, d)}</div>
           ))}
         </div>
       )}

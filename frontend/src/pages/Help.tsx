@@ -5,11 +5,11 @@ const DOC: Record<Lang, readonly (readonly [string, string])[]> = {
   tr: [
     [
       "Fiziksel kesim politikası (lo-cut/1.0)",
-      "Çubuk: [baş trim][kerf] parça (kerf parça)* [son kerf][artık] [kerf][son trim]. Desen uygunluğu: Σ(parça + kerf) ≤ kullanılabilir uzunluk + kerf. Artık < kerf ise son kesim kalan malzemeyi tüketir. Tüm hesaplar 0,01 mm tamsayı birimlerindedir.",
+      "Desen koşulu Σ(parça uzunluğu + testere payı) ≤ kullanılabilir uzunluk + testere payıdır. Uçlar kendi kesim payıyla kırpılır. Artık testere payından küçükse son kesim kalanı tüketir. Hesaplar 0,01 mm’lik tamsayı birimleriyle yapılır.",
     ],
     [
       "Durumlar",
-      "GLOBAL_OPTIMAL: tüm hedef seviyeleri kanıtlandı. FEASIBLE_NOT_PROVEN: doğrulanmış uygun plan, kanıt eksik. PROVEN_INFEASIBLE: matematiksel olarak çözümsüz. UNSUPPORTED_CONSTRAINT: tanımlı semantiği olmayan kısıt reddedildi.",
+      "Küresel optimum için tüm hedef seviyeleri kanıtlanır. Uygun plan fiziksel doğrulamadan geçmiştir. Kanıtlı çözümsüzlük, kısıtları karşılayan planın bulunamayacağını belirtir. Desteklenmeyen kısıt reddedilir.",
     ],
     [
       "Çözücüler",

@@ -491,7 +491,10 @@ try {
     cases.push("industrial_post_payload_and_idempotent_retry");
 
     await open("optimize");
+    await expect(page.getByRole("option", { name: "Exact" })).toHaveAttribute("value", "exact");
     await page.getByTestId("lang-tr").click();
+    await expect(page.getByRole("option", { name: "Kesin" })).toHaveAttribute("value", "exact");
+    await expect(page.getByLabel("Baş kırpma (mm)").first()).toBeVisible();
     const turkishRows = Array.from({ length: 600 }, (_, index) =>
       `KESIM-${index + 1}\t100\t${index === 599 ? 566 : 166}`).join("\n");
     const pasteTurkishRows = async () => {
@@ -511,12 +514,17 @@ try {
     await measure(page, "tr_open_submitted_job", async () => {
       await page.getByTestId("run-optimization-btn").click();
       await expect(page.getByTestId("live-status-panel")).toBeVisible();
+      await expect(page.getByTestId("live-status-panel")).toContainText("HiGHS çalışmaya başladı");
+      await expect(page.getByTestId("live-status-panel")).toContainText("HiGHS · Uygun çözüm");
       const accepted = events.at(-1).body.problem.parts;
       assert.equal(accepted.length, 600);
       assert.equal(accepted.reduce((sum, part) => sum + part.quantity, 0), 100000);
     });
     await open("result");
     await page.getByTestId("lang-tr").click();
+    await expect(page.getByTestId("cutting-legend")).toContainText("Testere payı");
+    await expect(page.getByTestId("verification-panel")).toContainText("Malzeme dengesi");
+    await expect(page.getByTestId("proof-basis")).toContainText("Sabitlenen hedefler altında koşulsuz sınırlar");
     await measure(page, "tr_open_proof_and_export", async () => {
       await page.getByRole("link", { name: "Doğrulama ve kanıt" }).press("Enter");
       await expect(page.locator("#result-proof")).toBeFocused();
@@ -527,6 +535,23 @@ try {
       await expect(page.getByTestId("print-btn")).toHaveAccessibleDescription(/Yalnız açık desen sayfası/);
     });
     cases.push("turkish_prepare_track_and_export");
+
+    for (const [route, panel, label] of [
+      ["dashboard", "jobs-table", "Küresel optimum (kanıtlı)"],
+      ["materials", "materials-table", "Alüminyum profil"],
+      ["team", "members-panel", "Sahip"],
+      ["settings", "plan-panel", "Plan: İşletme"],
+    ]) {
+      await open(route);
+      await page.getByTestId("lang-tr").click();
+      await expect(page.getByTestId(panel)).toContainText(label);
+    }
+    await page.route("**/api/jobs/missing-localization/status", (route) => route.fulfill({ status: 404, json: { detail: "Not found" } }));
+    await page.goto(`${origin}/app/jobs/missing-localization`);
+    await page.getByTestId("lang-tr").click();
+    await expect(page.getByTestId("job-error")).toContainText("Kayıt bulunamadı");
+    await page.unroute("**/api/jobs/missing-localization/status");
+    cases.push("turkish_workspace_labels");
 
     const name = "WAREHOUSE-NORTH-WORKSPACE-CUTTING-OPERATIONS".repeat(2);
     await page.route("**/api/orgs/current", async (route) => {

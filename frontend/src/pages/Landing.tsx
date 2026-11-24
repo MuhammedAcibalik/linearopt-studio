@@ -49,8 +49,8 @@ export default function Landing() {
   const kerf = measure("kerf");
   const headTrim = measure("head_trim");
   const remnant = measure("remnant");
-  const { head_trim: headLabel, remnant: remnantLabel } = KIND_LABEL[lang];
-  const summary = `${tr ? "Parça sırası" : "Part order"}: ${parts}. Kerf ${kerf}. ${headLabel} ${headTrim}. ${remnantLabel} ${remnant}.`;
+  const { kerf: kerfLabel, head_trim: headLabel, remnant: remnantLabel } = KIND_LABEL[lang];
+  const summary = `${tr ? "Parça sırası" : "Part order"}: ${parts}. ${kerfLabel} ${kerf}. ${headLabel} ${headTrim}. ${remnantLabel} ${remnant}.`;
   return (
     <div className="min-h-screen bg-white">
       <header className="landing-header">
@@ -128,7 +128,7 @@ export default function Landing() {
           </div>
           <div aria-hidden="true" className="mt-5 grid grid-cols-3 gap-2 border-t pt-4 text-xs text-muted-foreground">
             <div>
-              Kerf<div className="tnum text-sm font-semibold text-foreground">{kerf}</div>
+              {kerfLabel}<div className="tnum text-sm font-semibold text-foreground">{kerf}</div>
             </div>
             <div>
               {headLabel}

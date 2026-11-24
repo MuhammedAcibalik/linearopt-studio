@@ -5,7 +5,7 @@ import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/C
 import { DirectoryPagination } from "@/components/DirectoryPagination";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, errMsg } from "@/lib/api";
-import { stockAvailability, useI18n } from "@/lib/i18n";
+import { uiLabel, stockAvailability, useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
 import type {
   Material,
@@ -207,7 +207,7 @@ export default function Materials() {
                     </button>
                   ) : m.code}</td>
                   <td className="table-secondary text-muted-foreground">{m.description}</td>
-                  <td className="table-secondary text-muted-foreground">{m.family}</td>
+                  <td className="table-secondary text-muted-foreground">{uiLabel(lang, m.family)}</td>
                   <td className="tnum px-3 py-2">
                     {stockAvailability(m.stock_lengths, num, t("unlimited"))}
                   </td>
@@ -258,7 +258,7 @@ export default function Materials() {
                   >
                     {families.map((f) => (
                       <option key={f} value={f}>
-                        {f}
+                        {uiLabel(lang, f)}
                       </option>
                     ))}
                   </select>

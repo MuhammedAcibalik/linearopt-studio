@@ -14,9 +14,9 @@ const FILL: Record<SegmentKind, string> = {
 export const KIND_LABEL: Record<Lang, Record<SegmentKind, string>> = {
   tr: {
     part: "Parça",
-    kerf: "Kerf",
-    head_trim: "Baş trim",
-    tail_trim: "Son trim",
+    kerf: "Testere payı",
+    head_trim: "Baş kırpma",
+    tail_trim: "Son kırpma",
     remnant: "Kullanılabilir artık",
     scrap: "Fire",
   },
