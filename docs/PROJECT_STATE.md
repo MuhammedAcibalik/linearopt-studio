@@ -36,4 +36,6 @@ TASK 012, fiyatlandırmada dalın gerçek adet tavanını kullanıyor ve uygun �
 
 TASK 013, LP kolonlarını gerçek indirgenmiş maliyete göre kabul ediyor. Tek ve sınırsız stokta kısa ve orta bütçeli tamsayı toparlama için tam dolum kolonları ekliyor. Maliyet öncelikli işlerde kıt stok tanığı mevcut bağımsız formatla daha güçlü alt sınır sağlayabiliyor. [Araştırma, karşılaştırmalar ve kanıt dizini](TASK_013_COLUMN_SEARCH.md)
 
+TASK 014, maliyet öncelikli planları mevcut arama bütçesinin kuyruğunda yeniden fiyatlandırıp çubuklar arası sınırlı yer değiştirmeyle iyileştiriyor. Yeni `purchase-prefix/v1` tanığı, bağımsız olarak sabitlenmiş maliyet veya uzunluk altında takip eden toplamsal stok hedeflerini sınırlar. 1.800 × 200.000 sentetik maliyet vakasında 20.200 sentlik açık doğrulanmış daha düşük maliyetle kapandı ve üç hedef bağımsız kanıtlandı. [Yöntem, ablasyon ve kanıt dizini](TASK_014_MATHEMATICAL_INTELLIGENCE.md)
+
 Üretim açılışı blokeli. Yerel Docker çalıştırıcısında yetki devredilmiş cgroup v2 iş izolasyonu bulunmuyor. Korunan staging koşusu ve harici uyarı teslimatı ayrı doğrulama gerektiriyor. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)

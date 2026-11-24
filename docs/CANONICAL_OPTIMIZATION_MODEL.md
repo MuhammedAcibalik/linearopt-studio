@@ -88,3 +88,20 @@ checked incumbent meets all objectives. An incomplete, expired or rejected
 proof leaves solving available within the supplied budget. If all available
 stock lengths coincide, CG reuses the stock-count LP dual as a scaled
 total-length proposal. Independent verification still determines proof.
+
+TASK 014, `purchase-prefix/v1` ile malzeme maliyeti veya toplam stok uzunluğu
+başlangıçlı bir sıralamada takip eden stok adedi, uzunluk veya maliyet için
+koşullu sınır ekler. Artık tutma kapalıysa fire, toplam stok uzunluğu eksi
+kesilen parça uzunluğu olarak ele alınabilir. Yeni tanık kanonik özet,
+sıralı önek değerleri, hedef, örtme satırı seçimi, iki pozitif tamsayıdan
+oluşan rasyonel çarpan ve tamsayı sınırını taşır.
+
+Malzeme başına her gerçek stok alımı `Σ z_s x_s ≥ D_m` koşulunu sağlar.
+`z_s`, stokun testere payıyla genişletilmiş kapasitesi veya seçili parçaların
+bir çubuğa sığabilecek azami adedidir. Denetleyici sonlu kullanılabilirliği
+koruyarak `t_s + λ c_s` fiyatlarıyla kesirli alımın en küçük değerini bulur.
+`Σ c_s x_s = C` bağımsız olarak kanıtlanmışsa bu toplamdan `λ C`
+çıkarılır ve sonuç yukarı yuvarlanır. Kanıtın koşullu kapsamı, fiziksel
+olarak doğrulanmış vektörün bağımsız kanıtlı önekine bağlıdır. Kullanılabilir
+artık ve farklı desen sayısı bu biçimin kapsamına girmez. Tarihsel tanıkların
+yeniden denetim kuralları kendi sürümleriyle uygulanır.

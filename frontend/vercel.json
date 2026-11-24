@@ -18,7 +18,8 @@
       "codex/linearopt-next-leap": false,
       "feat/task-011-adaptive-mathematical-intelligence": false,
       "feat/task-012-adaptive-search-intelligence": false,
-      "feat/task-013-intelligent-column-search": false
+      "feat/task-013-intelligent-column-search": false,
+      "feat/task-014-mathematical-intelligence-proof": false
     }
   },
   "rewrites": [
