@@ -425,6 +425,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                 if inc is None or candidate["key"] < objective_key(objs, physical.objective_values(cp, inc)):
                     inc = candidate["plan"]
                     res["timings"]["best_incumbent_s"] = round(time.monotonic() - t0, 4)
+                    on_event({"stage": "INCUMBENT", "solver": key, "message": "Improved independently verified plan",
+                              "objective": list(candidate["key"])})
                 if "first_feasible_s" not in res["timings"]:
                     res["timings"]["first_feasible_s"] = round(time.monotonic() - t0, 4)
                 checked = certification.evaluate_certificates(cp, initial["certificates"], candidate["key"])

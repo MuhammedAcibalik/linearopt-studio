@@ -127,9 +127,10 @@ export const SignUp = () => widget("Create account");
           if (!job) return json({ detail: "Unknown synthetic route" }, 404);
           const completed = completedJobs.get(id);
           if (action === "status") {
-            if (!completed) return json({ ...job, pattern_count: 0, events: id === "j2" ? [
+            if (!completed) return json({ ...job, pattern_count: 0, time_limit_s: 30, stage: id === "j2" ? "ATTEMPT" : job.state, events: id === "j2" ? [
               { stage: "PRESOLVE", message: "Lossless aggregation and infeasibility screening" },
               { stage: "RUNNING", message: "HiGHS started" },
+              { stage: "INCUMBENT", message: "Improved independently verified plan" },
               { stage: "ATTEMPT", message: "HiGHS: feasible" },
             ] : [] });
             const { patterns, ...details } = completed;
