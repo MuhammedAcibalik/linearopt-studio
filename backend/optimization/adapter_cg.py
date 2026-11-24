@@ -294,6 +294,10 @@ def _exact_fill_columns(cp, deadline):
 
 
 def _solve(cp, time_limit, incumbent):
+    from .canonical import objective_key
+    from .physical import objective_values
+    from .primal import _cheaper_stock, near_floor_cost_recovery
+
     t0 = time.monotonic()
     kinds = _kinds(cp)
     if not kinds:
@@ -314,8 +318,6 @@ def _solve(cp, time_limit, incumbent):
         pool = cols
         if n == 0:
             # Full canonical lexicographic comparison, including lower levels.
-            from .canonical import objective_key
-            from .physical import objective_values
             rounding = time.monotonic()
             rounded = _round(cp, cols, x)
             now = time.monotonic()
@@ -344,6 +346,19 @@ def _solve(cp, time_limit, incumbent):
             cands = [c for c in (plan, rounded, integer) if c]
             if cands:
                 plan = min(cands, key=lambda c: objective_key(cp["objectives"], objective_values(cp, c)))
+    if plan and cp["objectives"][0] == "material_cost":
+        started = time.monotonic()
+        deadline = min(started + .10, t0 + time_limit * .98)
+        repriced = _cheaper_stock(cp, plan, deadline)
+        repaired = near_floor_cost_recovery(cp, repriced, deadline)
+        costs = bar_costs(cp, "material_cost")
+        # The repair is cost-first. A strict primary improvement preserves
+        # the full lexicographic order, regardless of later objective values.
+        applied = sum(costs[s] * n for s, _, n in repaired) < sum(costs[s] * n for s, _, n in plan)
+        if applied:
+            plan = repaired
+        stats["cost_recovery_s"] = round(time.monotonic() - started, 4)
+        stats["cost_recovery_applied"] = applied
     return {"status": "feasible" if plan else "unknown", "plan": plan, "levels_proven": 0, "duals": duals,
             "lp_bound": lp, "first_feasible_s": time.monotonic() - t0 if plan else None,
             "duration_s": round(time.monotonic() - t0, 4), "model": {"rows": len(cp["parts"]), **stats}}

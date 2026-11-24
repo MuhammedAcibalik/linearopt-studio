@@ -183,7 +183,7 @@ def _complete(cp, res, started, status, best=None, proof=None):
             res["certified_bounds"] = {k: v for k, v in proof.get("unconditional_bounds", {}).items() if k in cp["objectives"]}
             if lower is not None:
                 res["bounds"] = {"objective": cp["objectives"][0], "upper": upper, "lower": lower,
-                    "normalization": "minimization_key", "gap": 0.0 if upper == lower else round((upper - lower) / abs(upper), 6) if upper else None}
+                    "normalization": "minimization_key", "gap": 0.0 if upper == lower else (upper - lower) / abs(upper) if upper else None}
     verify_started = time.monotonic()
     certification.verify_result(cp, res)
     res["timings"]["final_verification_s"] = round(time.monotonic() - verify_started, 4)

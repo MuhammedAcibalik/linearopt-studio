@@ -171,3 +171,122 @@ def _cheaper_stock(cp, plan, deadline):
         changed |= chosen != i
         output[chosen, tuple(counts)] += repeats
     return [(i, counts, repeats) for (i, counts), repeats in output.items()] if changed else plan
+
+
+def _edit_counts(counts, incoming=None, outgoing=None):
+    updated = list(counts)
+    if incoming is not None:
+        updated[incoming] += 1
+    if outgoing is not None:
+        updated[outgoing] -= 1
+    return tuple(updated)
+
+
+def _place_with_displacement(group, capacity, weights, part, depth, deadline):
+    """Insert one piece into an existing bar, displacing only smaller pieces."""
+    if not depth or time.monotonic() >= deadline:
+        return False
+    width = weights[part]
+    donors = []
+    for counts, repeats in group.items():
+        if time.monotonic() >= deadline:
+            return False
+        if repeats <= 0:
+            continue
+        entries = [(i, n) for i, n in enumerate(counts) if n]
+        slack = capacity - sum(weights[i] * n for i, n in entries)
+        if slack >= width:
+            group[counts] -= 1
+            group[_edit_counts(counts, part)] += 1
+            return True
+        donors.append((counts, slack, entries))
+    for counts, slack, entries in donors:
+        for smaller, _ in entries:
+            if not 0 < width - weights[smaller] <= slack:
+                continue
+            group[counts] -= 1
+            if _place_with_displacement(group, capacity, weights, smaller, depth - 1, deadline):
+                group[_edit_counts(counts, part, smaller)] += 1
+                return True
+            group[counts] += 1
+            if time.monotonic() >= deadline:
+                return False
+    return False
+
+
+def near_floor_cost_recovery(cp, plan, deadline):
+    """Repair the purchases of an existing plan near a one-large-piece-per-bar floor."""
+    if cp["objectives"][0] != "material_cost" or cp["constraints"]:
+        return plan
+    parts, stocks = cp["parts"], cp["stocks"]
+    weights = [p["w"] for p in parts]
+    stock_groups, plan_groups = {}, {}
+    for i, stock in enumerate(stocks):
+        if stock["avail"] != 0:
+            stock_groups.setdefault(stock["material"], []).append(i)
+    for i, counts, repeats in plan:
+        plan_groups.setdefault(stocks[i]["material"], []).append((i, counts, repeats))
+    for material, rows in plan_groups.items():
+        if time.monotonic() >= deadline:
+            break
+        offers = stock_groups[material]
+        cheap = min(offers, key=lambda i: (stocks[i]["cost"], stocks[i]["avail"] is not None, -stocks[i]["C"]))
+        if stocks[cheap]["avail"] is not None or stocks[cheap]["cost"] == 0:
+            continue
+        reference = max(stocks[i]["C"] for i in offers)
+        floor = sum(p["d"] for p in parts if p["material"] == material and p["w"] * 2 > reference)
+        n = sum(repeats for _, _, repeats in rows)
+        if not floor or not floor <= n <= floor + 1:
+            continue
+        capacity = stocks[cheap]["C"]
+        regular, expensive = Counter(), []
+        for i, counts, repeats in rows:
+            if i == cheap:
+                regular[counts] += repeats
+            else:
+                expensive.append((i, counts, repeats))
+        if any(stocks[i]["cost"] <= stocks[cheap]["cost"] for i, _, _ in expensive):
+            continue
+        leftover = []
+        if expensive:
+            partners = sorted((sum(w * q for w, q in zip(weights, counts) if q), counts) for counts in regular)
+            for i, old, repeats in expensive:
+                if time.monotonic() >= deadline:
+                    leftover.append((i, old, repeats))
+                    continue
+                outgoing = [j for j, q in enumerate(old) if q]
+                deficit = sum(weights[j] * old[j] for j in outgoing) - capacity
+                if deficit <= 0:
+                    regular[old] += repeats
+                    continue
+                can_transfer = sum(old) > 1
+                for load, donor in partners:
+                    spare = capacity - load
+                    if spare < deficit or not repeats or time.monotonic() >= deadline:
+                        break
+                    if regular[donor] <= 0:
+                        continue
+                    replacements = [(0, None), *((weights[k], k) for k, q in enumerate(donor) if q)]
+                    exchange = next(((j, k) for j in outgoing for width, k in replacements
+                                     if deficit <= weights[j] - width <= spare and (k is not None or can_transfer)), None)
+                    if exchange is None:
+                        continue
+                    j, k = exchange
+                    moved = min(repeats, regular[donor])
+                    repeats -= moved
+                    regular[donor] -= moved
+                    regular[_edit_counts(donor, j, k)] += moved
+                    regular[_edit_counts(old, k, j)] += moved
+                if repeats:
+                    leftover.append((i, old, repeats))
+        if not leftover and n > floor and time.monotonic() < deadline:
+            # All but one bar must contain a large piece. Try to empty the remaining bar.
+            source = next((a for a, r in regular.items() if r and all(not q or w * 2 <= reference for w, q in zip(weights, a))), None)
+            if source:
+                proposal = regular.copy()
+                proposal[source] -= 1
+                ordered = sorted((i for i, q in enumerate(source) for _ in range(q)), key=weights.__getitem__, reverse=True)
+                if all(_place_with_displacement(proposal, capacity, weights, i, 4, deadline) for i in ordered):
+                    regular = proposal
+        plan_groups[material] = leftover + [(cheap, counts, repeats) for counts, repeats in regular.items() if repeats]
+    return [row for rows in plan_groups.values() for row in rows]

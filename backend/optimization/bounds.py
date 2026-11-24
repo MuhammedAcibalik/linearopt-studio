@@ -208,6 +208,77 @@ def bar_costs(cp, kind):
     return [1 if kind == "stock_count" else s["L"] if kind == "total_stock_length" else s["cost"] for s in cp["stocks"]]
 
 
+def purchase_cover(cp, divisor, prefix_kind, target_kind, checkpoint):
+    """Necessary stock-purchase rows. Zero uses padded width; others count a subset."""
+    groups = {}
+    for i, stock in enumerate(cp["stocks"]):
+        if stock["avail"] != 0:
+            groups.setdefault(stock["material"], []).append((i, stock))
+    parts = {}
+    for p in cp["parts"]:
+        parts.setdefault(p["material"], []).append((p["w"], p["d"]))
+    prefix_costs, target_costs = bar_costs(cp, prefix_kind), bar_costs(cp, target_kind)
+    rows = []
+    for material, items in parts.items():
+        checkpoint()
+        stocks = groups.get(material, [])
+        if not stocks:
+            return None
+        offers = []
+        if divisor == 0:
+            demand = sum(w * q for w, q in items)
+            offers = [(s["C"], prefix_costs[i], target_costs[i], s["avail"]) for i, s in stocks]
+        else:
+            reference = max((s["C"] for _, s in stocks if s["avail"] is None), default=max(s["C"] for _, s in stocks))
+            selected = sorted((w, q) for w, q in items if divisor == 1 or divisor * w > reference)
+            demand = sum(q for _, q in selected)
+            for i, stock in stocks:
+                free, capacity = stock["C"], 0
+                slots = cp["constraints"].get("max_pieces_per_pattern", demand)
+                for w, q in selected:
+                    take = min(q, free // w, slots)
+                    if not take:
+                        break
+                    free -= w * take
+                    slots -= take
+                    capacity += take
+                if capacity:
+                    offers.append((capacity, prefix_costs[i], target_costs[i], stock["avail"]))
+        if demand:
+            rows.append((demand, offers))
+    return rows or None
+
+
+def purchase_multipliers(rows, checkpoint):
+    """Positive breakpoints of the fractional purchase bound in the fixed metric."""
+    for _, offers in rows:
+        for i, (a, c, t, _) in enumerate(offers):
+            checkpoint()
+            for b, d, u, _ in offers[i + 1:]:
+                if c * b != d * a:
+                    multiplier = Fraction(u * a - t * b, c * b - d * a)
+                    if multiplier > 0:
+                        yield multiplier
+
+
+def purchase_prefix_bound(rows, fixed, multiplier, checkpoint):
+    """Relax purchases to fractional units, then subtract the fixed contribution."""
+    total = -fixed * multiplier
+    for remaining, offers in rows:
+        checkpoint()
+        rates = [(Fraction(target + multiplier * prefix, capacity), capacity, available)
+                 for capacity, prefix, target, available in offers]
+        for rate, capacity, available in sorted(rates, key=lambda o: o[0]):
+            take = remaining if available is None else min(remaining, capacity * available)
+            total += take * rate
+            remaining -= take
+            if not remaining:
+                break
+        if remaining:
+            return None
+    return ceil(total)
+
+
 def certify(cp, kind, profits, node_limit=NODE_LIMIT, dynamic=True, separated=False):
     """Valid integer lower bound on objective `kind` (stock_count | total_stock_length | material_cost) or None."""
     parts, stocks = cp["parts"], cp["stocks"]

@@ -25,6 +25,11 @@ MAX_CERT_BYTES = 1024 * 1024
 PRICING_NODES = 4096
 CONDITIONAL_SECONDS = 0.25
 CONDITIONAL_OBJECTIVES = {"material_cost", "total_stock_length", "scrap_length", "reusable_remnant"}
+PURCHASE_PREFIXES = {"material_cost", "total_stock_length"}
+PURCHASE_OBJECTIVES = PURCHASE_PREFIXES | {"stock_count"}
+PURCHASE_DIVISORS = (0, 1, 2, 3)
+PURCHASE_MAX_STOCKS = 32
+PURCHASE_MAX_PARTS = 2000
 _checked_farley = OrderedDict()
 CHECKED_BOUND_CACHE = 32
 
@@ -268,6 +273,14 @@ def _stock_prefix_lower(cp, prefix, objective, checkpoint):
     return min(0, negative_length + parts_length + fixed.get("scrap_length", mandatory_loss))
 
 
+def _purchase_target(cp, objective):
+    if objective in PURCHASE_OBJECTIVES:
+        return objective, 0
+    if objective == "scrap_length" and cp["rules"]["rmin"] == 0:
+        return "total_stock_length", sum(p["l"] * p["d"] for p in cp["parts"])
+    return None, 0
+
+
 def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
     """Reject missing branches, forged potentials, fixations, hashes and infeasibility.
 
@@ -296,6 +309,31 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
                      and 1 <= prefix[0] <= sum(p["d"] for p in cp["parts"]))
             lower = _stock_prefix_lower(cp, prefix, objective, lambda: _check_work(deadline, is_cancelled))
             _require(lower is not None and integer(value) and value == lower)
+            return value
+        if kind == "purchase-prefix/v1":
+            from .bounds import purchase_cover, purchase_prefix_bound
+
+            _require(set(certificate) == {"format", "canonical_hash", "prefix", "objective", "divisor", "multiplier", "value"})
+            prefix, objective, value = certificate["prefix"], certificate["objective"], certificate["value"]
+            _require(isinstance(prefix, list) and 1 <= len(prefix) < len(cp["objectives"]))
+            _require(cp["objectives"][0] in PURCHASE_PREFIXES and objective == cp["objectives"][len(prefix)]
+                     and all(o in PURCHASE_OBJECTIVES for o in cp["objectives"][:len(prefix)]))
+            _require(all(integer(v) and 0 <= v and v.bit_length() <= 128 for v in prefix))
+            divisor, multiplier = certificate["divisor"], certificate["multiplier"]
+            _require(integer(divisor) and divisor in PURCHASE_DIVISORS and len(cp["stocks"]) <= PURCHASE_MAX_STOCKS
+                     and len(cp["parts"]) <= PURCHASE_MAX_PARTS)
+            _require(isinstance(multiplier, list) and len(multiplier) == 2
+                     and all(integer(v) and 0 < v and v.bit_length() <= 64 for v in multiplier))
+            target, offset = _purchase_target(cp, objective)
+            _require(target is not None)
+
+            def checkpoint():
+                _check_work(deadline, is_cancelled)
+
+            rows = purchase_cover(cp, divisor, cp["objectives"][0], target, checkpoint)
+            lower = purchase_prefix_bound(rows, prefix[0], Fraction(*multiplier), checkpoint) if rows else None
+            checkpoint()
+            _require(lower is not None and integer(value) and value == lower - offset)
             return value
         if kind in ("farley/v1", "farley/v2", "farley/v3"):
             from . import bounds
@@ -393,11 +431,13 @@ def evaluate_certificates(cp, certificates, key=None, deadline=None, is_cancelle
             if o == "total_stock_length" and cp["rules"]["rmin"] == 0:
                 v = value - sum(p["l"] * p["d"] for p in cp["parts"])
                 lower["scrap_length"] = max(lower.get("scrap_length", v), v)
-        elif kind == "stock-prefix/v1":
+        elif kind in ("stock-prefix/v1", "purchase-prefix/v1"):
             prefix = certificate["prefix"]
             i = len(prefix)
             _require(key is not None and prefix == list(key[:i]))
-            conditional[i] = max(value, conditional.get(i, value))
+            if i not in conditional or value > conditional[i][0]:
+                method = "fixed_stock_count_relaxation" if kind == "stock-prefix/v1" else "fixed_purchase_objective_relaxation"
+                conditional[i] = value, method
     _require(not impossible or key is None)
     relaxation = tuple(lower.get(o) for o in cp["objectives"])
     vectors.append(relaxation)
@@ -418,14 +458,14 @@ def evaluate_certificates(cp, certificates, key=None, deadline=None, is_cancelle
     if conditional:
         methods = [source] * levels
         records = []
-        for i, value in sorted(conditional.items()):
+        for i, (value, method) in sorted(conditional.items()):
             # A certificate tied to the incumbent alone cannot authorize a
             # fixation. Earlier checked evidence must already prove it.
             _require(i <= levels and value <= key[i])
             records.append({"objective": cp["objectives"][i], "lower": value, "prefix": list(key[:i])})
             if i == levels and value == key[i]:
                 levels += 1
-                methods.append("fixed_stock_count_relaxation")
+                methods.append(method)
                 while levels < len(key) and relaxation[levels] == key[levels]:
                     levels += 1
                     methods.append("unconditional_relaxation_under_fixed_prefix")
@@ -448,6 +488,55 @@ def _extend_stock_prefix(cp, certificates, key, assessment, deadline, is_cancell
                 break
             candidate = {"format": "stock-prefix/v1", "canonical_hash": cp["hash"],
                          "prefix": prefix, "objective": objective, "value": value}
+            checked = evaluate_certificates(cp, certificates + [candidate], key, deadline, is_cancelled)
+        except Uncertified as exc:
+            return assessment, str(exc)
+        except MemoryError:
+            return assessment, "conditional_memory_limit"
+        certificates.append(candidate)
+        assessment = checked
+        if assessment["levels_proven"] == i:
+            break
+    return assessment, None
+
+
+def _extend_purchase_prefix(cp, certificates, key, assessment, deadline, is_cancelled):
+    from .bounds import purchase_cover, purchase_multipliers, purchase_prefix_bound
+
+    if key is None or len(cp["stocks"]) > PURCHASE_MAX_STOCKS or len(cp["parts"]) > PURCHASE_MAX_PARTS:
+        return assessment, None
+
+    def checkpoint():
+        _check_work(deadline, is_cancelled)
+
+    while 0 < assessment["levels_proven"] < len(key) and len(certificates) < 16:
+        i = assessment["levels_proven"]
+        objective = cp["objectives"][i]
+        target, offset = _purchase_target(cp, objective)
+        if target is None or any(o not in PURCHASE_OBJECTIVES for o in cp["objectives"][:i]):
+            break
+        best = assessment["unconditional_bounds"].get(objective, 0)
+        candidate = None
+        try:
+            for divisor in PURCHASE_DIVISORS:
+                rows = purchase_cover(cp, divisor, cp["objectives"][0], target, checkpoint)
+                if not rows:
+                    continue
+                for multiplier in sorted({Fraction(1), *purchase_multipliers(rows, checkpoint)}):
+                    if max(multiplier.numerator.bit_length(), multiplier.denominator.bit_length()) > 64:
+                        continue
+                    lower = purchase_prefix_bound(rows, key[0], multiplier, checkpoint)
+                    if lower is not None and lower - offset > best:
+                        best = lower - offset
+                        candidate = {"format": "purchase-prefix/v1", "canonical_hash": cp["hash"], "prefix": list(key[:i]),
+                                     "objective": objective, "divisor": divisor, "value": best,
+                                     "multiplier": [multiplier.numerator, multiplier.denominator]}
+                    if best == key[i]:
+                        break
+                if best == key[i]:
+                    break
+            if candidate is None:
+                break
             checked = evaluate_certificates(cp, certificates + [candidate], key, deadline, is_cancelled)
         except Uncertified as exc:
             return assessment, str(exc)
@@ -581,8 +670,8 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None):
             except Uncertified as exc:
                 rejected.append(str(exc))
     assessment = evaluate_certificates(cp, certificates, key)
-    assessment, error = _extend_stock_prefix(cp, certificates, key, assessment,
-                                             time.monotonic() + CONDITIONAL_SECONDS, is_cancelled)
+    extend = _extend_purchase_prefix if cp["objectives"][0] in PURCHASE_PREFIXES else _extend_stock_prefix
+    assessment, error = extend(cp, certificates, key, assessment, time.monotonic() + CONDITIONAL_SECONDS, is_cancelled)
     if error:
         rejected.append(error)
     return _finish_proof(cp, proof, key, assessment, rejected)

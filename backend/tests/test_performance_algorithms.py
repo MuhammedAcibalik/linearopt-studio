@@ -256,6 +256,101 @@ def test_stock_prefix_compounds_two_secondary_levels():
     ]
 
 
+@pytest.mark.parametrize("cost", [0, 1])
+def test_cost_prefix_independently_proves_length_and_count(cost):
+    from copy import deepcopy
+
+    cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 10, "unit_cost": cost},
+        {"code": "L", "length_mm": 12, "unit_cost": 3}],
+        parts=[{"code": "P", "length_mm": 6, "quantity": 20}],
+        objectives=["material_cost", "total_stock_length", "stock_count"]))
+    key = (2000 * cost, 20000, 20)
+    proof = certification.certify(cp, key, enumerate_small=False)
+    witnesses = [c for c in proof["certificates"] if c["format"] == "purchase-prefix/v1"]
+    assert proof["levels_proven"] == 3
+    assert proof["conditional_bounds"] == [
+        {"objective": "total_stock_length", "lower": 20000, "prefix": list(key[:1])},
+        {"objective": "stock_count", "lower": 20, "prefix": list(key[:2])},
+    ]
+    assert proof["unconditional_bounds"]["stock_count"] < 20
+    assert proof["unconditional_bounds"]["total_stock_length"] < 20000
+    assert certification.check_certificate(cp, witnesses[0]) == 20000
+    for changes in ({"value": 20001}, {"prefix": [key[0] + 1]}, {"prefix": [True]},
+                    {"multiplier": [-1, 1]}, {"multiplier": [1, 0]}, {"multiplier": [1 << 64, 1]},
+                    {"canonical_hash": "0" * 64}, {"divisor": True}, {"objective": "reusable_remnant"},
+                    {"divisor": 4}, {"availability": [None, None]}):
+        with pytest.raises(certification.Uncertified):
+            certification.evaluate_certificates(cp, proof["certificates"][:-2] + [{**witnesses[0], **changes}], key)
+    with pytest.raises(certification.Uncertified):
+        certification.evaluate_certificates(cp, [proof["certificates"][0], witnesses[-1]], key)
+    with pytest.raises(certification.Uncertified, match="conditional_cancelled"):
+        certification.check_certificate(cp, witnesses[0], is_cancelled=lambda: True)
+    with pytest.raises(certification.Uncertified, match="conditional_time_limit"):
+        certification.check_certificate(cp, witnesses[0], deadline=time.monotonic() - 1)
+    stale = deepcopy(cp)
+    stale["stocks"][0]["avail"] = 1
+    stale["hash"] = certification.snapshot_hash(stale)
+    with pytest.raises(certification.Uncertified):
+        certification.check_certificate(stale, witnesses[0])
+    stock_index = next(i for i, stock in enumerate(cp["stocks"]) if stock["code"] == "S")
+    _, candidate, _ = hub.inspect_evidence(cp, "cg", {"status": "feasible", "plan": [(stock_index, (1,), 20)]})
+    result = hub.finalize(cp, [candidate])
+    assert result["status"] == "GLOBAL_OPTIMAL" and certification.verify_result(cp, result)
+    result["certification"]["certificates"].pop()
+    with pytest.raises(certification.Uncertified):
+        certification.verify_result(cp, result)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_purchase_witnesses_bound_independent_oracle(seed):
+    from fractions import Fraction
+
+    raw = case(4281 + seed)
+    for material in sorted({p["material"] for p in raw["parts"]}):
+        raw["stocks"].append({"code": f"backup-{material}", "material": material,
+                              "length_mm": 16, "unit_cost": seed % 5})
+    primary, other = ("material_cost", "total_stock_length") if seed % 2 else ("total_stock_length", "material_cost")
+    target = ("stock_count", other, "scrap_length")[seed % 3]
+    if target == "scrap_length":
+        raw["rules"]["min_remnant_mm"] = 0
+    raw["objectives"] = [primary, target]
+    cp = canonicalize(ProblemIn(**raw))
+    optimum = solve(raw)["key"]
+    metric, offset = certification._purchase_target(cp, target)
+    for divisor in certification.PURCHASE_DIVISORS:
+        rows = bounds.purchase_cover(cp, divisor, primary, metric, lambda: None)
+        if rows:
+            for multiplier in (Fraction(1, 31), Fraction(9, 7), *bounds.purchase_multipliers(rows, lambda: None)):
+                value = bounds.purchase_prefix_bound(rows, optimum[0], multiplier, lambda: None)
+                witness = {"format": "purchase-prefix/v1", "canonical_hash": cp["hash"], "prefix": [optimum[0]],
+                           "objective": target, "divisor": divisor, "value": value - offset,
+                           "multiplier": [multiplier.numerator, multiplier.denominator]}
+                assert certification.check_certificate(cp, witness) <= optimum[-1]
+
+
+@pytest.mark.parametrize(("widths", "rows", "expected"), [
+    ((8, 7, 3, 2), (("L", (0, 2)), ("S", (1, 3))), (200, 2000, 2)),
+    ((7, 7, 2, 1, 3), (("S", (0, 2)), ("S", (1, 3)), ("S", (4,))), (200, 2000, 2)),
+])
+def test_near_floor_recovery_replays_physics_and_full_objective(widths, rows, expected):
+    raw = dict(stocks=[{"code": "L", "length_mm": 12, "unit_cost": 3, "quantity": 1},
+                       {"code": "S", "length_mm": 10, "unit_cost": 1}],
+               parts=[{"code": f"P{i}", "length_mm": w, "quantity": 1} for i, w in enumerate(widths)],
+               objectives=["material_cost", "total_stock_length", "stock_count"])
+    cp = canonicalize(ProblemIn(**raw))
+    stock_ids = {s["code"]: i for i, s in enumerate(cp["stocks"])}
+    plan = [(stock_ids[s], tuple(int(int(p["code"][1:]) in row) for p in cp["parts"]), 1) for s, row in rows]
+    _, before, incumbent = hub._evaluate(cp, plan)
+    assert before["valid"]
+    repaired = primal.near_floor_cost_recovery(cp, plan, time.monotonic() + 1)
+    _, report, key = hub._evaluate(cp, repaired)
+    assert report["valid"] and key == expected == solve(raw)["key"] and key < incumbent
+    assert primal.near_floor_cost_recovery(cp, plan, time.monotonic() - 1) == plan
+    raw["stocks"][1]["quantity"] = len(rows)
+    capped = canonicalize(ProblemIn(**raw))
+    assert primal.near_floor_cost_recovery(capped, plan, time.monotonic() + 1) == plan
+
+
 def test_unproven_remnant_does_not_trigger_early_completion():
     cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 10}],
         parts=[{"code": "P", "length_mm": 4, "quantity": 16}],
