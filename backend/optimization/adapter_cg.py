@@ -2,7 +2,7 @@
 and an LP-rounding incumbent. It never claims optimality itself; proof comes from certified-bound equality."""
 from collections import Counter
 import time
-from math import floor
+from math import floor, fsum
 
 from . import exact_engine
 from .bounds import DUAL_SCALE, bar_costs, knapsack_upper
@@ -28,14 +28,15 @@ def _kinds(cp):
 
 
 def _price(cp, y, s_idx, fast_search):
+    """Return the quantized search upper envelope, exactness and a pattern."""
     parts, s = cp["parts"], cp["stocks"][s_idx]
     prof = [floor(max(0.0, y[i]) * DUAL_SCALE) if parts[i]["material"] == s["material"] else 0 for i in range(len(parts))]
     items = [i for i in range(len(parts)) if prof[i] > 0 and parts[i]["w"] <= s["C"]]
     if not items:
-        return 0, None
-    z, _, a = knapsack_upper(prof, [p["w"] for p in parts], [p["d"] for p in parts], s["C"],
+        return 0, True, None
+    z, exact, a = knapsack_upper(prof, [p["w"] for p in parts], [p["d"] for p in parts], s["C"],
                              node_limit=20000, fast_dp=True, fast_search=fast_search)
-    return z / DUAL_SCALE, a
+    return z / DUAL_SCALE, exact, a
 
 
 def _cg(cp, kind, deadline, stats, seed_columns=()):
@@ -110,14 +111,26 @@ def _cg(cp, kind, deadline, stats, seed_columns=()):
         for s_idx, s in enumerate(stocks):
             if time.monotonic() >= deadline:
                 break
-            if s["avail"] == 0 or costs[s_idx] <= 0:
+            if s["avail"] == 0:
                 continue
-            val, col = _price(cp, y, s_idx, s["material"] not in protected)
-            if col and val > costs[s_idx] * (1 + 1e-9) and (s_idx, col) not in seen:
-                column = (s_idx, col)
+            upper, exact, col = _price(cp, y, s_idx, s["material"] not in protected)
+            stats["pricing_calls"] = stats.get("pricing_calls", 0) + 1
+            if not exact:
+                stats["inexact_prices"] = stats.get("inexact_prices", 0) + 1
+            if col is None:
+                continue
+            entries = [(i, c) for i, c in enumerate(col) if c]
+            margin = max(1, costs[s_idx]) * 1e-9
+            gain = fsum(y[i] * c for i, c in entries) - costs[s_idx]
+            if gain <= margin:
+                if upper - costs[s_idx] > margin:
+                    stats["envelope_only"] = stats.get("envelope_only", 0) + 1
+                continue
+            column = (s_idx, col)
+            if column not in seen:
                 seen.add(column)
                 cols.append(column)
-                append(s_idx, [(i, c) for i, c in enumerate(col) if c])
+                append(s_idx, entries)
                 added += 1
         if not added:
             break
@@ -126,6 +139,7 @@ def _cg(cp, kind, deadline, stats, seed_columns=()):
     # Zero-padding is a feasible old restricted-master primal, not a new optimum.
     if x is not None:
         x += [0.0] * (len(cols) - len(x))
+        stats["lp_active_columns"] = sum(value > 1e-8 for value in x)
     return y, x, obj, cols
 
 
@@ -229,13 +243,54 @@ def _restricted_ip(cp, kind, cols, time_limit, stats=None):
     if remaining <= 0.001:
         return None
     h.setOptionValue("time_limit", float(remaining))
+    solving = time.monotonic()
     h.run()
     sol = h.getSolution()
+    if stats is not None:
+        stats["integer_solve_s"] = round(time.monotonic() - solving, 4)
     if not sol.value_valid:
         return None
     values = (int(round(x)) for x in sol.col_value)
     plan = [(s, counts, repeats) for (s, counts), repeats in zip(cols, values, strict=True) if repeats > 0]
-    return _trim(cp, plan)
+    trimming = time.monotonic()
+    result = _trim(cp, plan)
+    if stats is not None:
+        stats["integer_columns_used"] = len(plan)
+        stats["integer_trim_s"] = round(time.monotonic() - trimming, 4)
+        diversified = stats.get("primal_diversification_columns", 0)
+        if diversified:
+            stats["diversified_columns_used"] = sum(round(value) > 0 for value in sol.col_value[-diversified:])
+    return result
+
+
+def _exact_fill_columns(cp, deadline):
+    """Add sparse, exact-complement patterns to the integer pool."""
+    parts, stocks = cp["parts"], cp["stocks"]
+    if len(stocks) != 1:
+        return []
+    capacity = stocks[0]["C"]
+    eligible = [i for i, p in enumerate(parts) if p["material"] == stocks[0]["material"] and p["d"] > 0]
+    widths = {parts[i]["w"]: i for i in eligible}
+    output = set()
+    for i in eligible:
+        if time.monotonic() >= deadline:
+            break
+        rem = capacity - parts[i]["w"]
+        for j in eligible:
+            k = widths.get(rem - parts[j]["w"])
+            if k is None:
+                continue
+            hits = Counter((i, j, k))
+            if any(q > parts[idx]["d"] for idx, q in hits.items()):
+                continue
+            pattern = [0] * len(parts)
+            for idx, qty in hits.items():
+                pattern[idx] = qty
+            column = (0, tuple(pattern))
+            if column not in output:
+                output.add(column)
+                break
+    return sorted(output)
 
 
 def _solve(cp, time_limit, incumbent):
@@ -261,8 +316,10 @@ def _solve(cp, time_limit, incumbent):
             # Full canonical lexicographic comparison, including lower levels.
             from .canonical import objective_key
             from .physical import objective_values
+            rounding = time.monotonic()
             rounded = _round(cp, cols, x)
             now = time.monotonic()
+            stats["rounding_s"] = round(now - rounding, 4)
             master_budget = t0 + time_limit * .95 / len(kinds) - now
             if equivalent_length:
                 # Spend the redundant pricing slot on the primary pool. Keep
@@ -272,6 +329,17 @@ def _solve(cp, time_limit, incumbent):
                 length = next(iter(lengths))
                 duals["total_stock_length"] = [v * length for v in y]
                 lp["total_stock_length"] = obj * length
+            # Larger search windows grew a substantially larger MIP tree in
+            # the exact-fill pool. Keep the established pool for long runs.
+            if (.01 < master_budget and time_limit <= 30 and equivalent_length
+                    and len(cp["stocks"]) == 1 and cp["stocks"][0]["avail"] is None):
+                extra = _exact_fill_columns(cp, now + min(.10, max(0, master_budget) * .1))
+                if extra:
+                    present = set(cols)
+                    additions = [col for col in extra if col not in present]
+                    stats["primal_diversification_columns"] = len(additions)
+                    cols = [*cols, *additions]
+                master_budget -= time.monotonic() - now
             integer = _restricted_ip(cp, kind, cols, master_budget, stats)
             cands = [c for c in (plan, rounded, integer) if c]
             if cands:

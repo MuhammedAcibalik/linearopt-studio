@@ -430,12 +430,63 @@ def test_incremental_lp_deadline_after_append_retains_matching_primal_dimension(
     monkeypatch.setattr(adapter_cg.time, "monotonic", lambda: clock[0])
     def price(*_):
         clock[0] = 11.0
-        return 2.0, (1, 1)
+        return 2.0, False, (1, 1)
     monkeypatch.setattr(adapter_cg, "_price", price)
     y, x, _, cols = adapter_cg._cg(cp, "stock_count", 10, {"lp_solves": 0})
     assert y and len(x) == len(cols)
     assert x[-1] == 0 and cols[-1] == (0, (1, 1))
     assert hub._evaluate(cp, adapter_cg._round(cp, cols, x))[1]["valid"]
+
+
+@pytest.mark.parametrize("unit_cost", [0, 1])
+def test_cg_only_inserts_actual_reduced_cost_improvements(monkeypatch, unit_cost):
+    cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 10, "unit_cost": unit_cost}],
+        parts=[{"code": code, "length_mm": width, "quantity": 6}
+               for code, width in (("A", 6), ("B", 3), ("C", 2))], objectives=["material_cost"]))
+    pattern = tuple(int(part["code"] in {"B", "C"}) for part in cp["parts"])
+    monkeypatch.setattr(adapter_cg, "_price", lambda *_: (1000.0, False, pattern))
+    stats = {"lp_solves": 0}
+    _, _, _, columns = adapter_cg._cg(cp, "material_cost", time.monotonic() + 2, stats)
+    assert (0, pattern) not in columns
+    assert stats["lp_solves"] == stats["inexact_prices"] == stats["envelope_only"] == 1
+
+
+def test_cost_first_cardinality_witness_keeps_finite_availability_and_proof_prefix():
+    cp = canonicalize(ProblemIn(
+        stocks=[{"code": "STD", "length_mm": 100, "unit_cost": 3},
+                {"code": "LONG", "length_mm": 120, "unit_cost": 5, "quantity": 10}],
+        parts=[{"code": "A", "length_mm": 55, "quantity": 100},
+               {"code": "B", "length_mm": 20, "quantity": 50}],
+        objectives=["material_cost", "stock_count"]))
+    stocks = {s["code"]: i for i, s in enumerate(cp["stocks"])}
+    single = tuple(int(p["code"] == "A") for p in cp["parts"])
+    plan = [(stocks["LONG"], tuple(2 * q for q in single), 10),
+            (stocks["STD"], (1, 1), 50), (stocks["STD"], single, 30)]
+    _, report, key = hub._evaluate(cp, plan)
+    assert report["valid"] and key == (29000, 90)
+    proof = certification.certify(cp, key=key, duals={"cg": {"material_cost": [1, 1]}}, enumerate_small=False)
+    witness = next(c for c in proof["certificates"] if c["format"] == "farley/v3" and c["value"] == 29000)
+    assert witness["profits"] == list(single)
+    assert not any(c.get("profits") == [bounds.DUAL_SCALE, bounds.DUAL_SCALE] for c in proof["certificates"])
+    assert certification.check_certificate(cp, witness) == key[0]
+    assert certification.evaluate_certificates(cp, proof["certificates"], key)["levels_proven"] == 1
+    with pytest.raises(certification.Uncertified):
+        certification.check_certificate(cp, {**witness, "value": 29001})
+
+
+def test_primal_diversification_uses_exact_fill_and_available_demand(monkeypatch):
+    from optimization import physical
+    cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 10, "material": "M"}],
+        parts=[{"code": code, "length_mm": width, "quantity": 1, "material": "M"}
+               for code, width in (("A", 2), ("B", 3), ("C", 5), ("D", 4))],
+        objectives=["stock_count", "scrap_length"]))
+    plan = adapter_cg._exact_fill_columns(cp, time.monotonic() + 1)
+    assert plan == [(0, tuple(int(p["code"] in {"A", "B", "C"}) for p in cp["parts"]))]
+    assert all(physical.fits(cp, index, counts) for index, counts in plan)
+    assert adapter_cg._exact_fill_columns(cp, time.monotonic() - 1) == []
+    monkeypatch.setattr(adapter_cg, "_exact_fill_columns", lambda *_: pytest.fail("long runs keep the original pool"))
+    result = adapter_cg._solve(cp, 120, exact_engine.construct(cp))
+    assert hub._evaluate(cp, result["plan"])[1]["valid"]
 
 
 def test_compact_lp_seed_preserves_stock_identity_and_primal_availability(monkeypatch):

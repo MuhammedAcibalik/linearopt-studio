@@ -552,7 +552,7 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None):
 
         for objective in sorted(needed):
             add_farley(objective, [p["w"] for p in cp["parts"]])
-        if separated and primary == "stock_count":
+        if separated and primary in ("stock_count", "material_cost"):
             for profits in _stock_count_profits(cp):
                 old = max([certificates[0]["bounds"][primary]] +
                           [c["value"] for c in certificates if c.get("objective") == primary])
@@ -565,7 +565,11 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None):
                 try:
                     if objective not in needed:
                         continue
-                    if not add_farley(objective, bounds.scaled(y)):
+                    minimum = None
+                    if objective == primary == "material_cost" and separated:
+                        minimum = max([certificates[0]["bounds"][objective]] +
+                                      [c["value"] for c in certificates if c.get("objective") == objective])
+                    if not add_farley(objective, bounds.scaled(y), stricter_than=minimum):
                         raise ValueError()
                 except (ValueError, TypeError, OverflowError):
                     rejected.append("invalid_or_vacuous_dual")
