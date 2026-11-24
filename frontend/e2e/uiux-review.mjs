@@ -320,6 +320,7 @@ try {
     await outcomeNav.getByRole("link", { name: "Verification and proof" }).press("Enter");
     await expect(page.locator("#result-proof")).toBeFocused();
     await expect(page.getByTestId("verification-result")).toBeVisible();
+    await expect(page.getByTestId("objective-vector-panel")).toContainText("The first differing objective determines plan ranking.");
     await outcomeNav.getByRole("link", { name: "Cutting patterns" }).press("Enter");
     await expect(page.locator("#cutting-patterns")).toBeFocused();
     await expect(page.getByTestId("export-csv-btn")).toHaveAccessibleDescription(/all patterns/);
@@ -531,6 +532,9 @@ try {
     await measure(page, "tr_open_proof_and_export", async () => {
       await page.getByRole("link", { name: "Doğrulama ve kanıt" }).press("Enter");
       await expect(page.locator("#result-proof")).toBeFocused();
+      const objectives = page.getByTestId("objective-vector-panel");
+      await expect(objectives).toContainText("İlk farklı hedef plan sıralamasını belirler.");
+      if (phase === "after") await objectives.screenshot({ path: path.join(evidence, "objective-order-tr-320.png") });
       const [download] = await Promise.all([
         page.waitForEvent("download"), page.getByTestId("export-csv-btn").click(),
       ]);

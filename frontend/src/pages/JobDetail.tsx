@@ -63,8 +63,8 @@ const Proof = ({ r, financial }: { r: JobResult; financial: boolean }) => {
   return (
     <Panel title={t("objective_vector")} testId="objective-vector-panel"
       description={r.certification?.levels_proven != null && r.objective_vector?.length
-        ? (lang === "tr" ? `${num(r.certification.levels_proven)} / ${num(r.objective_vector.length)} öncelik seviyesi kanıtlandı.`
-          : `${num(r.certification.levels_proven)} of ${num(r.objective_vector.length)} priority levels proven.`)
+        ? (lang === "tr" ? `${num(r.certification.levels_proven)} / ${num(r.objective_vector.length)} öncelik seviyesi kanıtlandı. İlk farklı hedef plan sıralamasını belirler.`
+          : `${num(r.certification.levels_proven)} of ${num(r.objective_vector.length)} priority levels proven. The first differing objective determines plan ranking.`)
         : undefined}>
       <div className="table-wrap">
       <table className="data-table proof-table">
