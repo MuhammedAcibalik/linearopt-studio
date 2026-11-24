@@ -34,4 +34,6 @@ TASK 011, sütun üretimine kapasite ve adet yapısına göre seçilen kesin tam
 
 TASK 012, fiyatlandırmada dalın gerçek adet tavanını kullanıyor ve uygun çok stoklu problemlerde gereksiz başlangıç sütunlarını kurmuyor. Kıt uzun stok için mevcut `farley/v3` denetiminden geçen tanıklar üretilebiliyor. Sonuç ekranı hedef sırasının plan tercihine etkisini açıklıyor. [Eşlenmiş ölçümler, kararlar ve kanıt dizini](TASK_012_ADAPTIVE_SEARCH.md)
 
+TASK 013, LP kolonlarını gerçek indirgenmiş maliyete göre kabul ediyor. Tek ve sınırsız stokta kısa ve orta bütçeli tamsayı toparlama için tam dolum kolonları ekliyor. Maliyet öncelikli işlerde kıt stok tanığı mevcut bağımsız formatla daha güçlü alt sınır sağlayabiliyor. [Araştırma, karşılaştırmalar ve kanıt dizini](TASK_013_COLUMN_SEARCH.md)
+
 Üretim açılışı blokeli. Yerel Docker çalıştırıcısında yetki devredilmiş cgroup v2 iş izolasyonu bulunmuyor. Korunan staging koşusu ve harici uyarı teslimatı ayrı doğrulama gerektiriyor. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)
