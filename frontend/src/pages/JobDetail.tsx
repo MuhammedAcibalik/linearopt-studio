@@ -53,7 +53,10 @@ const Live = ({ job }: { job: Job }) => {
 
 const Proof = ({ r, financial }: { r: JobResult; financial: boolean }) => {
   const { t, num, mm, money, objLabel, pct, lang } = useI18n();
-  const bounds = displayBounds(r.bounds);
+  const raw = financial || r.bounds?.objective !== "material_cost" ? r.bounds : null;
+  const bounds = displayBounds(raw);
+  const gap = raw?.gap || (raw?.normalization === "minimization_key" && raw.upper
+    ? (raw.upper - raw.lower) / Math.abs(raw.upper) : raw?.gap);
   const objectiveValue = (key: string, value: number) => {
     if (key === "material_cost") return financial ? money(value, r.kpis?.currency ?? undefined) : "—";
     if (key === "stock_count" || key === "distinct_patterns") return num(value, Number.isInteger(value) ? 0 : 2);
@@ -117,18 +120,18 @@ const Proof = ({ r, financial }: { r: JobResult; financial: boolean }) => {
           <div>
             {t("gap")}
             <div className="tnum text-sm font-semibold text-foreground">
-              {r.bounds?.gap == null ? "—" : pct(r.bounds.gap)}
+              {gap && gap < 0.00005 ? `${gap < 0.000001 ? "<" : ""}${num(Math.max(gap * 100, 0.0001), 4)}%` : pct(gap)}
             </div>
           </div>
           </div>
           <p className="mt-2 leading-relaxed">{lang === "tr"
-            ? "Sınırlar gösterilen hedefin optimum değer aralığıdır. Açık, geçerli çözüm ile kanıt sınırı arasındaki göreli farktır."
-            : "These bounds bracket the optimum for this objective. The gap is the relative difference between the current solution and the proof bound."}</p>
+            ? "Açık, plan ile kanıt sınırı arasındaki göreli farktır."
+            : "The gap is the relative difference between the plan and the proof bound."}</p>
         </div>
       )}
       {financial && !!r.certification?.conditional_bounds?.length && (
         <div className="mt-3 rounded-md bg-background p-3 text-xs text-muted-foreground">
-          <h3 className="font-semibold text-foreground">{lang === "tr" ? "Önceki seviyeler sabitken" : "With earlier levels fixed"}</h3>
+          <h3 className="font-semibold text-foreground">{lang === "tr" ? "Kanıtlanmış hedefler sabitken" : "With proven objectives fixed"}</h3>
           <ul className="mt-1.5 space-y-1">
             {r.certification.conditional_bounds.map(({ objective, lower, prefix }) => {
               const value = objective === "reusable_remnant" ? -lower : lower;
@@ -141,7 +144,9 @@ const Proof = ({ r, financial }: { r: JobResult; financial: boolean }) => {
       )}
       <div className="mt-3 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{t("proof_basis")}:</span>{" "}
-        <span data-testid="proof-basis">{uiLabel(lang, r.proof_basis || "—")}</span>
+        <span data-testid="proof-basis">{r.proof_basis === "fixed_purchase_objective_relaxation"
+          ? (lang === "tr" ? "Sabit öncelik altında stok alım sınırı" : "Stock purchase bound under fixed priority")
+          : uiLabel(lang, r.proof_basis || "—")}</span>
       </div>
       {r.limitations?.map((l, i) => (
         <div key={i} className="mt-1 text-xs text-[var(--warning)]">

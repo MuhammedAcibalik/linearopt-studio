@@ -543,6 +543,51 @@ try {
     });
     cases.push("turkish_prepare_track_and_export");
 
+    const proofRoute = "**/api/jobs/j1/status";
+    let legacyRounding = false;
+    await page.route(proofRoute, async (route) => {
+      const response = await route.fetch();
+      const job = await response.json();
+      await route.fulfill({ response, json: { ...job, result: { ...job.result, bounds: {
+        normalization: "minimization_key", objective: "material_cost", lower: legacyRounding ? 832052199 : 832032000,
+        upper: 832052200, gap: legacyRounding ? 0 : .000024,
+      }, objective_vector: [{ key: "material_cost", value: 832052200, proven: false }],
+      proof_basis: "unproven", certification: { levels_proven: 0, guarantee: "unproven" } } } });
+    });
+    await page.reload();
+    await expect(page.getByTestId("bounds")).toContainText("0.0024%");
+    await page.getByTestId("lang-tr").click();
+    await expect(page.getByTestId("bounds")).toContainText("0,0024%");
+    await expect(page.getByTestId("objective-vector-panel")).toContainText("0 / 1 öncelik seviyesi kanıtlandı");
+    if (phase === "after") await page.getByTestId("objective-vector-panel").screenshot({ path: path.join(evidence, "tiny-cost-gap-tr-320.png") });
+    legacyRounding = true;
+    await page.reload();
+    await expect(page.getByTestId("bounds")).toContainText("<0.0001%");
+    await page.unroute(proofRoute);
+    cases.push("small_positive_certified_gap_stays_visible");
+
+    const conditionalRoute = "**/api/jobs/j6/status";
+    await page.route(conditionalRoute, async (route) => {
+      const response = await route.fetch();
+      const job = await response.json();
+      await route.fulfill({ response, json: { ...job, result: { ...job.result,
+        proof_basis: "fixed_purchase_objective_relaxation",
+        objective_vector: [{ key: "material_cost", value: 2000, proven: true }, { key: "stock_count", value: 20, proven: true }],
+        certification: { guarantee: "independent_global", levels_proven: 2, conditional_bounds: [
+          { objective: "stock_count", lower: 20, prefix: [2000] },
+        ] },
+      } } });
+    });
+    await page.goto(`${origin}/app/jobs/j6`);
+    await expect(page.getByTestId("proof-basis")).toContainText("Stock purchase bound under fixed priority");
+    await expect(page.getByRole("heading", { name: "With proven objectives fixed" })).toBeVisible();
+    await page.getByTestId("lang-tr").click();
+    await expect(page.getByTestId("proof-basis")).toContainText("Sabit öncelik altında stok alım sınırı");
+    await expect(page.getByRole("heading", { name: "Kanıtlanmış hedefler sabitken" })).toBeVisible();
+    if (phase === "after") await page.getByTestId("objective-vector-panel").screenshot({ path: path.join(evidence, "purchase-proof-tr-320.png") });
+    await page.unroute(conditionalRoute);
+    cases.push("purchase_prefix_proof_in_both_languages");
+
     for (const [route, panel, label] of [
       ["dashboard", "jobs-table", "Küresel optimum (kanıtlı)"],
       ["materials", "materials-table", "Alüminyum profil"],
