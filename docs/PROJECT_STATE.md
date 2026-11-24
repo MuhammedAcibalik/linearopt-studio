@@ -32,4 +32,6 @@ Marka pilotu, 009E üzerine kurulan ayrı dalda gerçek ekranları sentetik veri
 
 TASK 011, sütun üretimine kapasite ve adet yapısına göre seçilen kesin tamsayı fiyatlandırması ekledi. Doğrulanmış plan iyileşmeleri mevcut ilerleme olaylarıyla gösteriliyor. Aynı kaynak bütçesindeki kalite, sertifika ve bellek sonuçları eşlenmiş koşularla kaydedildi. [Araştırma kararı ve kanıt dizini](TASK_011_ADAPTIVE_MATH.md)
 
+TASK 012, fiyatlandırmada dalın gerçek adet tavanını kullanıyor ve uygun çok stoklu problemlerde gereksiz başlangıç sütunlarını kurmuyor. Kıt uzun stok için mevcut `farley/v3` denetiminden geçen tanıklar üretilebiliyor. Sonuç ekranı hedef sırasının plan tercihine etkisini açıklıyor. [Eşlenmiş ölçümler, kararlar ve kanıt dizini](TASK_012_ADAPTIVE_SEARCH.md)
+
 Üretim açılışı blokeli. Yerel Docker çalıştırıcısında yetki devredilmiş cgroup v2 iş izolasyonu bulunmuyor. Korunan staging koşusu ve harici uyarı teslimatı ayrı doğrulama gerektiriyor. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)
