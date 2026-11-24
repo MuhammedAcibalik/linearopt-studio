@@ -6,11 +6,12 @@ For ANY non-negative dual vector y (here: integer profits p_i = floor(y_i * 1e6)
 The duals may come from an untrusted LP (HiGHS); validity depends only on this exact recomputation.
 If the knapsack search hits its node limit, z_s is replaced by its fractional upper bound (still valid).
 """
+from bisect import bisect_right
 from fractions import Fraction
 from math import ceil, floor, isfinite, gcd
 from array import array
 from collections import deque
-from functools import reduce
+from functools import cmp_to_key, reduce
 
 DUAL_SCALE = 10**6
 NODE_LIMIT = 200_000
@@ -113,10 +114,16 @@ def _dynamic_knapsack(profits, weights, bounds, cap, items, *, fast_dp=False):
     return dp[capacity], True, tuple(vector)
 
 
-def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT, dynamic=True, *, fast_dp=False):
-    """Exact (or safely over-estimated) max of bounded integer knapsack. Returns (value_ub, exact)."""
-    items = sorted([i for i in range(len(profits)) if profits[i] > 0 and bounds[i] > 0 and weights[i] <= cap],
-                   key=lambda i: Fraction(profits[i], weights[i]), reverse=True)
+def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT, dynamic=True, *, fast_dp=False, fast_search=False):
+    """Return an integer upper bound, its exactness flag and a feasible pattern."""
+    items = [i for i in range(len(profits)) if profits[i] > 0 and bounds[i] > 0 and weights[i] <= cap]
+    if fast_search:
+        def compare(a, b):
+            delta = profits[b] * weights[a] - profits[a] * weights[b]
+            return (delta > 0) - (delta < 0)
+        items.sort(key=cmp_to_key(compare))
+    else:
+        items.sort(key=lambda i: Fraction(profits[i], weights[i]), reverse=True)
     use_dp = dynamic and bool(items) and node_limit >= 4096 and cap // reduce(gcd, (weights[i] for i in items)) <= min(20000, DP_WORK // len(items))
     if dynamic and items and node_limit >= 4096 and all(profits[i] * weights[items[0]] == profits[items[0]] * weights[i] for i in items):
         result = _dynamic_knapsack(profits, weights, bounds, cap, items)
@@ -133,6 +140,24 @@ def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT, dynamic
                 break
         return v
 
+    if fast_search:
+        # The density-ordered fractional optimum is full groups followed by
+        # at most one fractional group. Prefixes and integers avoid per-node
+        # Fraction construction and also support a sibling's tighter cap.
+        weight_prefix, profit_prefix = [0], [0]
+        for i in items:
+            weight_prefix.append(weight_prefix[-1] + weights[i] * bounds[i])
+            profit_prefix.append(profit_prefix[-1] + profits[i] * bounds[i])
+
+        def fraction_at(k, c):
+            target = weight_prefix[k] + c
+            end = bisect_right(weight_prefix, target, k + 1) - 1
+            value = profit_prefix[end] - profit_prefix[k]
+            if end == len(items):
+                return value, 1
+            i = items[end]
+            return value * weights[i] + (target - weight_prefix[end]) * profits[i], weights[i]
+
     best, nodes, best_vec = 0, 0, ()
     stack = [(0, cap, 0, (), None)]
     while stack:
@@ -141,10 +166,26 @@ def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT, dynamic
         if nodes > (min(512, node_limit) if use_dp else node_limit):
             if use_dp:
                 return _dynamic_knapsack(profits, weights, bounds, cap, items, fast_dp=fast_dp)
-            return max(best, floor(frac_ub(0, cap))), False, _vec(items, best_vec, len(profits))
+            if fast_search:
+                numerator, denominator = fraction_at(0, cap)
+                upper = numerator // denominator
+            else:
+                upper = floor(frac_ub(0, cap))
+            return max(best, upper), False, _vec(items, best_vec, len(profits))
         if val > best:
             best, best_vec = val, chosen
-        if k == len(items) or val + frac_ub(k, c) <= best:
+        if k == len(items):
+            continue
+        if fast_search:
+            if quantity is None:
+                numerator, denominator = fraction_at(k, c)
+            else:
+                i = items[k]
+                numerator, denominator = fraction_at(k + 1, c - quantity * weights[i])
+                numerator += quantity * profits[i] * denominator
+            if numerator <= (best - val) * denominator:
+                continue
+        elif val + frac_ub(k, c) <= best:
             continue
         i = items[k]
         q = min(bounds[i], c // weights[i]) if quantity is None else quantity

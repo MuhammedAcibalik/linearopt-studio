@@ -27,13 +27,14 @@ def _kinds(cp):
     return kinds
 
 
-def _price(cp, y, s_idx):
+def _price(cp, y, s_idx, fast_search):
     parts, s = cp["parts"], cp["stocks"][s_idx]
     prof = [floor(max(0.0, y[i]) * DUAL_SCALE) if parts[i]["material"] == s["material"] else 0 for i in range(len(parts))]
     items = [i for i in range(len(parts)) if prof[i] > 0 and parts[i]["w"] <= s["C"]]
     if not items:
         return 0, None
-    z, _, a = knapsack_upper(prof, [p["w"] for p in parts], [p["d"] for p in parts], s["C"], node_limit=20000, fast_dp=True)
+    z, _, a = knapsack_upper(prof, [p["w"] for p in parts], [p["d"] for p in parts], s["C"],
+                             node_limit=20000, fast_dp=True, fast_search=fast_search)
     return z / DUAL_SCALE, a
 
 
@@ -46,18 +47,35 @@ def _cg(cp, kind, deadline, stats, seed_columns=()):
     """
     import highspy
     import numpy as np
+    started = time.monotonic()
     parts, stocks = cp["parts"], cp["stocks"]
     costs = bar_costs(cp, kind)
-    pool = set(seed_columns)
-    for s_idx, s in enumerate(stocks):
-        for i, p in enumerate(parts):
-            if p["material"] == s["material"] and p["w"] <= s["C"] and s["avail"] != 0:
-                for amount in {1, min(p["d"], s["C"] // p["w"])}:
-                    a = [0] * len(parts)
-                    a[i] = amount
-                    pool.add((s_idx, tuple(a)))
-    cols = sorted(pool)
-    if not cols or any(not any(c[i] for _, c in cols) for i in range(len(parts))):
+    coordinates = {column: [(i, c) for i, c in enumerate(column[1]) if c] for column in seed_columns}
+    covered = {i for entries in coordinates.values() for i, _ in entries}
+    stock_types = Counter(s["material"] for s in stocks if s["avail"] != 0)
+    # With count before cost, the master prices all bars equally even when
+    # the finite inventory has heterogeneous costs. Keep the proven search
+    # and the existing basis ties for these materials.
+    protected = ({s["material"] for s in stocks if s["avail"] not in (None, 0)}
+                 if cp["objectives"][0] == "stock_count" and "material_cost" in cp["objectives"] else set())
+    for s_idx, stock in enumerate(stocks):
+        if stock["avail"] == 0:
+            continue
+        for i, part in enumerate(parts):
+            if part["material"] == stock["material"] and part["w"] <= stock["C"]:
+                maximum = min(part["d"], stock["C"] // part["w"])
+                # In the covering LP, a maximal singleton dominates the
+                # one-piece column of the same stock at identical cost.
+                # Retain the established single-stock basis and its ties.
+                compact = stock_types[stock["material"]] > 1 and stock["material"] not in protected
+                amounts = (maximum,) if compact else {1, maximum}
+                for amount in amounts:
+                    counts = [0] * len(parts)
+                    counts[i] = amount
+                    coordinates[(s_idx, tuple(counts))] = [(i, amount)]
+                covered.add(i)
+    cols = sorted(coordinates)
+    if not cols or len(covered) != len(parts):
         return None, None, None, cols
     h = highspy.Highs()
     h.setOptionValue("output_flag", False)
@@ -66,19 +84,21 @@ def _cg(cp, kind, deadline, stats, seed_columns=()):
     for p in parts:
         h.addRow(p["d"], highspy.kHighsInf, 0, empty_i, empty_v)
 
-    def append(column):
-        si, counts = column
-        indices = [i for i, c in enumerate(counts) if c]
-        h.addCol(costs[si], 0, highspy.kHighsInf, len(indices),
-                 np.array(indices, dtype=np.int32), np.array([counts[i] for i in indices], dtype=np.float64))
+    def append(stock, entries):
+        indices, values = zip(*entries) if entries else ((), ())
+        h.addCol(costs[stock], 0, highspy.kHighsInf, len(indices),
+                 np.array(indices, dtype=np.int32), np.array(values, dtype=np.float64))
     for col in cols:
-        append(col)
+        append(col[0], coordinates[col])
     seen = set(cols)
+    del coordinates
     y, x, obj = None, None, None
     for _ in range(MAX_ITER):
         remaining = deadline - time.monotonic()
         if remaining <= 0.001:
             break
+        if "first_lp_ready_s" not in stats:
+            stats["first_lp_ready_s"] = round(time.monotonic() - started, 4)
         h.setOptionValue("time_limit", float(remaining))
         h.run()
         sol = h.getSolution()
@@ -92,12 +112,12 @@ def _cg(cp, kind, deadline, stats, seed_columns=()):
                 break
             if s["avail"] == 0 or costs[s_idx] <= 0:
                 continue
-            val, col = _price(cp, y, s_idx)
+            val, col = _price(cp, y, s_idx, s["material"] not in protected)
             if col and val > costs[s_idx] * (1 + 1e-9) and (s_idx, col) not in seen:
                 column = (s_idx, col)
                 seen.add(column)
                 cols.append(column)
-                append(column)
+                append(s_idx, [(i, c) for i, c in enumerate(col) if c])
                 added += 1
         if not added:
             break
@@ -117,6 +137,8 @@ def _round(cp, cols, x):
     for j in sorted(range(len(cols)), key=lambda j: -x[j]):
         s_idx, a = cols[j]
         r = floor(x[j] + 1e-9)
+        if r <= 0:
+            break  # Columns are visited in descending LP value.
         r = min([r] + [R[i] // a[i] for i in range(len(parts)) if a[i]])
         if avail[s_idx] is not None:
             r = min(r, avail[s_idx])

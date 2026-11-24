@@ -470,6 +470,27 @@ def _finish_proof(cp, proof, key, assessment, rejected):
     return proof
 
 
+def _stock_count_profits(cp):
+    """Propose cardinality witnesses for limiting long-stock availability."""
+    previous = [1] * len(cp["parts"])
+    yield previous
+    unlimited = {}
+    for stock in cp["stocks"]:
+        if stock["avail"] is None:
+            material = stock["material"]
+            unlimited[material] = max(unlimited.get(material, 0), stock["C"])
+    scarce = {s["material"] for s in cp["stocks"]
+              if s["avail"] not in (None, 0) and s["C"] > unlimited.get(s["material"], s["C"])}
+    if not scarce:
+        return
+    for divisor in (2, 3):
+        profits = [int(p["material"] in scarce and p["w"] * divisor > unlimited[p["material"]])
+                   for p in cp["parts"]]
+        if any(profits) and profits != previous:
+            yield profits
+            previous = profits
+
+
 def early_stock_proof(cp, initial, key, deadline, is_cancelled):
     """Cheap proof probe for a verified incumbent. Incomplete evidence never stops search."""
     from . import bounds
@@ -481,12 +502,15 @@ def early_stock_proof(cp, initial, key, deadline, is_cancelled):
         _check_work(deadline, is_cancelled)
         old = certificates[0]["bounds"]["stock_count"]
         if old != key[0]:
-            profits = [1] * len(cp["parts"])
-            value = bounds.certify(cp, "stock_count", profits, node_limit=PRICING_NODES, separated=True)
-            if value != key[0]:
+            for profits in _stock_count_profits(cp):
+                _check_work(deadline, is_cancelled)
+                value = bounds.certify(cp, "stock_count", profits, node_limit=PRICING_NODES, separated=True)
+                if value == key[0]:
+                    certificates.append({"format": "farley/v3", "canonical_hash": cp["hash"],
+                                         "objective": "stock_count", "profits": profits, "value": value})
+                    break
+            else:
                 return None
-            certificates.append({"format": "farley/v3", "canonical_hash": cp["hash"],
-                                 "objective": "stock_count", "profits": profits, "value": value})
         assessment = evaluate_certificates(cp, certificates, key, deadline, is_cancelled)
         assessment, error = _extend_stock_prefix(cp, certificates, key, assessment, deadline, is_cancelled)
         _check_work(deadline, is_cancelled)
@@ -529,9 +553,10 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None):
         for objective in sorted(needed):
             add_farley(objective, [p["w"] for p in cp["parts"]])
         if separated and primary == "stock_count":
-            old = max([certificates[0]["bounds"][primary]] +
-                      [c["value"] for c in certificates if c.get("objective") == primary])
-            add_farley(primary, [1] * len(cp["parts"]), stricter_than=old)
+            for profits in _stock_count_profits(cp):
+                old = max([certificates[0]["bounds"][primary]] +
+                          [c["value"] for c in certificates if c.get("objective") == primary])
+                add_farley(primary, profits, stricter_than=old)
         for ys in list((duals or {}).values())[:4]:
             if not isinstance(ys, dict):
                 rejected.append("invalid_dual_mapping")

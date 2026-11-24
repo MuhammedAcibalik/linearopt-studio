@@ -29,6 +29,11 @@ def test_integer_pricing_and_traceback_against_exhaustive_count_product(seed):
     assert all(0 <= q <= b for q, b in zip(vec, available))
     assert sum(w * q for w, q in zip(weights, vec)) <= cap
     assert sum(p * q for p, q in zip(profits, vec)) == expected
+    fast_upper, fast_exact, fast_vec = bounds.knapsack_upper(profits, weights, available, cap, dynamic=False, fast_search=True)
+    assert fast_exact and fast_upper == expected
+    assert all(0 <= q <= b for q, b in zip(fast_vec, available))
+    assert sum(w * q for w, q in zip(weights, fast_vec)) <= cap
+    assert sum(p * q for p, q in zip(profits, fast_vec)) == expected
     items = [i for i in range(n) if profits[i] > 0 and available[i] > 0 and weights[i] <= cap]
     if items:
         for fast in (False, True):
@@ -52,6 +57,39 @@ def test_binary_demand_groups_and_integer_overflow_fallback(monkeypatch):
     monkeypatch.setattr(bounds, "_binary_knapsack", vectorized)
     huge = [2**62, 45, 70]
     assert bounds._dynamic_knapsack(huge, weights, available, 29, items, fast_dp=True) == (13 * huge[0], True, (13, 0, 0))
+
+
+def test_pricing_respects_sibling_multiplicity_and_keeps_safe_fallback():
+    profits, weights, demand = [40, 78, 44, 47], [17, 2, 12, 6], [10, 11, 8, 3]
+    optimum = max(sum(p * q for p, q in zip(profits, a))
+                  for a in itertools.product(*(range(d + 1) for d in demand))
+                  if sum(w * q for w, q in zip(weights, a)) <= 58)
+    upper, exact, pattern = bounds.knapsack_upper(profits, weights, demand, 58, 32, False, fast_search=True)
+    assert exact and upper == optimum == 1043
+    assert sum(p * q for p, q in zip(profits, pattern)) == optimum
+    scale = 2**200
+    upper, exact, pattern = bounds.knapsack_upper([p * scale for p in profits], weights, demand, 58, 1, False, fast_search=True)
+    assert not exact and upper >= optimum * scale
+    assert sum(w * q for w, q in zip(weights, pattern)) <= 58
+
+
+def test_scarce_long_stock_witness_proves_independent_objective_prefix():
+    cp = canonicalize(ProblemIn(
+        stocks=[{"code": "STD", "length_mm": 100, "unit_cost": 3},
+                {"code": "LONG", "length_mm": 120, "quantity": 1, "unit_cost": 3}],
+        parts=[{"code": "A", "length_mm": 55, "quantity": 10},
+               {"code": "B", "length_mm": 20, "quantity": 5}],
+        objectives=["stock_count", "material_cost"]))
+    _, verified, key = hub._evaluate(cp, exact_engine.construct(cp))
+    assert verified["valid"] and key == (9, 2700)
+    initial = certification.initial_proof(cp)
+    early = certification.early_stock_proof(cp, initial, key, time.monotonic() + 2, lambda: False)
+    checked = certification.evaluate_certificates(cp, early["certificates"], key)
+    assert checked["levels_proven"] == 2
+    witness = next(c for c in early["certificates"] if c["format"] == "farley/v3")
+    assert witness["profits"] == [1, 0]
+    with pytest.raises(certification.Uncertified):
+        certification.check_certificate(cp, {**witness, "value": 10})
 
 
 @pytest.mark.parametrize("seed", range(160))
@@ -398,6 +436,34 @@ def test_incremental_lp_deadline_after_append_retains_matching_primal_dimension(
     assert y and len(x) == len(cols)
     assert x[-1] == 0 and cols[-1] == (0, (1, 1))
     assert hub._evaluate(cp, adapter_cg._round(cp, cols, x))[1]["valid"]
+
+
+def test_compact_lp_seed_preserves_stock_identity_and_primal_availability(monkeypatch):
+    cp = canonicalize(ProblemIn(
+        stocks=[{"code": "A", "length_mm": 9, "quantity": 1, "unit_cost": 1},
+                {"code": "B", "length_mm": 12, "unit_cost": 2}],
+        parts=[{"code": "P", "length_mm": 4, "quantity": 6}], objectives=["material_cost"]))
+    stats = {"lp_solves": 0}
+    _, x, objective, cols = adapter_cg._cg(cp, "material_cost", time.monotonic() + 2, stats)
+    assert {cp["stocks"][i]["code"]: counts for i, counts in cols} == {"A": (2,), "B": (3,)}
+    assert objective == pytest.approx(300)
+    assert stats["first_lp_ready_s"] >= 0
+    _, verified, _ = hub._evaluate(cp, adapter_cg._round(cp, cols, x))
+    assert verified["valid"]
+
+    choices = []
+    price = adapter_cg._price
+
+    def record(cp, y, stock, fast_search):
+        choices.append(fast_search)
+        return price(cp, y, stock, fast_search)
+
+    monkeypatch.setattr(adapter_cg, "_price", record)
+    protected = {**cp, "objectives": ["stock_count", "material_cost"]}
+    _, _, _, cols = adapter_cg._cg(protected, "stock_count", time.monotonic() + 2, {"lp_solves": 0})
+    assert {(cp["stocks"][i]["code"], counts) for i, counts in cols} == {
+        ("A", (1,)), ("A", (2,)), ("B", (1,)), ("B", (3,))}
+    assert choices and not any(choices)
 
 
 def test_incomplete_pattern_enumeration_is_explicit_and_never_used_as_complete():
