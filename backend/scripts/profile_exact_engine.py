@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+from stat import S_ISREG
 import sys
 import time
 from uuid import uuid4
@@ -25,13 +26,19 @@ def _counter(path):
 
 
 def _workspace_bytes(directory):
+    def check_error(error):
+        if not isinstance(error, FileNotFoundError):
+            raise error
+
     size = 0
-    for path in directory.rglob("*"):
-        try:
-            if path.is_file():
-                size += path.stat().st_size
-        except FileNotFoundError:
-            pass  # The solver may have atomically replaced the sampled file.
+    for root, _, files in os.walk(directory, onerror=check_error):
+        for name in files:
+            try:
+                entry = (Path(root) / name).stat()
+                if S_ISREG(entry.st_mode):
+                    size += entry.st_size
+            except FileNotFoundError:
+                pass  # Solver cleanup can remove a tree during a sample.
     return size
 
 
@@ -128,7 +135,7 @@ def measure(case, budget, repetition, cancel=False, canonical=None):
             "proof_levels": result.get("certification", {}).get("levels_proven"),
             "proof_formats": [c["format"] for c in result.get("certification", {}).get("certificates", [])],
             "conditional_bounds": result.get("certification", {}).get("conditional_bounds", []),
-            "objective_vector": result.get("objective_vector"),
+            "objective_vector": result.get("objective_vector"), "kpis": result.get("kpis"),
             "certified_bounds": result.get("certified_bounds"),
             "primary_absolute_gap": (result["bounds"]["upper"] - result["bounds"]["lower"]) if result.get("bounds") else None,
             "attempts": attempts, "strategy": result.get("strategy"), "cleanup": metrics,

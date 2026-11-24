@@ -33,7 +33,7 @@ def _price(cp, y, s_idx):
     items = [i for i in range(len(parts)) if prof[i] > 0 and parts[i]["w"] <= s["C"]]
     if not items:
         return 0, None
-    z, _, a = knapsack_upper(prof, [p["w"] for p in parts], [p["d"] for p in parts], s["C"], node_limit=20000)
+    z, _, a = knapsack_upper(prof, [p["w"] for p in parts], [p["d"] for p in parts], s["C"], node_limit=20000, fast_dp=True)
     return z / DUAL_SCALE, a
 
 

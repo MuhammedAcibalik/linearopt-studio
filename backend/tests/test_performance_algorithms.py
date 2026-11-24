@@ -31,11 +31,27 @@ def test_integer_pricing_and_traceback_against_exhaustive_count_product(seed):
     assert sum(p * q for p, q in zip(profits, vec)) == expected
     items = [i for i in range(n) if profits[i] > 0 and available[i] > 0 and weights[i] <= cap]
     if items:
-        dp_upper, dp_exact, dp_vec = bounds._dynamic_knapsack(profits, weights, available, cap, items)
-        assert dp_exact and dp_upper == expected
-        assert all(0 <= q <= b for q, b in zip(dp_vec, available))
-        assert sum(w * q for w, q in zip(weights, dp_vec)) <= cap
-        assert sum(p * q for p, q in zip(profits, dp_vec)) == expected
+        for fast in (False, True):
+            dp_upper, dp_exact, dp_vec = bounds._dynamic_knapsack(profits, weights, available, cap, items, fast_dp=fast)
+            assert dp_exact and dp_upper == expected
+            assert all(0 <= q <= b for q, b in zip(dp_vec, available))
+            assert sum(w * q for w, q in zip(weights, dp_vec)) <= cap
+            assert sum(p * q for p, q in zip(profits, dp_vec)) == expected
+
+
+def test_binary_demand_groups_and_integer_overflow_fallback(monkeypatch):
+    weights = [2, 5, 8]
+    available = [13, 7, 2]
+    items = list(range(3))
+    profits = [17, 45, 70]
+    assert bounds._dynamic_knapsack(profits, weights, available, 29, items, fast_dp=True)[0] == 259
+
+    def vectorized(*_):
+        pytest.fail("unsafe int64 pricing must use the exact Python fallback")
+
+    monkeypatch.setattr(bounds, "_binary_knapsack", vectorized)
+    huge = [2**62, 45, 70]
+    assert bounds._dynamic_knapsack(huge, weights, available, 29, items, fast_dp=True) == (13 * huge[0], True, (13, 0, 0))
 
 
 @pytest.mark.parametrize("seed", range(160))

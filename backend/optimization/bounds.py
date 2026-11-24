@@ -17,7 +17,35 @@ NODE_LIMIT = 200_000
 DP_WORK = 500_000
 
 
-def _dynamic_knapsack(profits, weights, bounds, cap, items):
+def _binary_knapsack(profits, weights, bounds, unit, capacity, items):
+    """Exact 0–1 DP over binary demand groups, with vectorized integer updates."""
+    import numpy as np
+
+    values = np.zeros(capacity + 1, dtype=np.int64)
+    layers = []
+    for i in items:
+        weight = weights[i] // unit
+        remaining = min(bounds[i], capacity // weight)
+        group = 1
+        while remaining:
+            quantity = min(remaining, group)
+            shift = weight * quantity
+            candidates = values[:-shift] + profits[i] * quantity
+            target = values[shift:]
+            layers.append((i, quantity, shift, np.packbits(candidates > target, bitorder="little")))
+            np.maximum(target, candidates, out=target)
+            remaining -= quantity
+            group *= 2
+    counts, remaining = [0] * len(profits), capacity
+    for i, quantity, shift, choices in reversed(layers):
+        cell = remaining - shift
+        if cell >= 0 and int(choices[cell // 8]) & (1 << (cell % 8)):
+            counts[i] += quantity
+            remaining -= shift
+    return int(values[capacity]), True, tuple(counts)
+
+
+def _dynamic_knapsack(profits, weights, bounds, cap, items, *, fast_dp=False):
     """Exact bounded-knapsack DP on the weight gcd lattice, O(types * capacity).
 
     Each residue class uses a monotone deque over the previous item layer.
@@ -55,6 +83,8 @@ def _dynamic_knapsack(profits, weights, bounds, cap, items):
         return value, True, tuple(vector)
     if capacity > 20000 or capacity * len(items) > DP_WORK:
         return None
+    if fast_dp and max(profits[i] for i in items) * (cap // min(weights[i] for i in items)) < 2**63:
+        return _binary_knapsack(profits, weights, bounds, unit, capacity, items)
     dp = [0] * (capacity + 1)  # at-most capacity; unused space is allowed
     layers = []
     for i in items:
@@ -83,7 +113,7 @@ def _dynamic_knapsack(profits, weights, bounds, cap, items):
     return dp[capacity], True, tuple(vector)
 
 
-def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT, dynamic=True):
+def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT, dynamic=True, *, fast_dp=False):
     """Exact (or safely over-estimated) max of bounded integer knapsack. Returns (value_ub, exact)."""
     items = sorted([i for i in range(len(profits)) if profits[i] > 0 and bounds[i] > 0 and weights[i] <= cap],
                    key=lambda i: Fraction(profits[i], weights[i]), reverse=True)
@@ -110,7 +140,7 @@ def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT, dynamic
         nodes += 1
         if nodes > (min(512, node_limit) if use_dp else node_limit):
             if use_dp:
-                return _dynamic_knapsack(profits, weights, bounds, cap, items)
+                return _dynamic_knapsack(profits, weights, bounds, cap, items, fast_dp=fast_dp)
             return max(best, floor(frac_ub(0, cap))), False, _vec(items, best_vec, len(profits))
         if val > best:
             best, best_vec = val, chosen
