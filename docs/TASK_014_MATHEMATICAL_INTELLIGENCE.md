@@ -23,6 +23,8 @@ Malzeme başına gerçek stok adedi `x_s`, kullanılabilirlik sınırı ve `Σ z
 
 600 × 100.000 sabit havuzunda başlangıç 1.255 kolondur. 7 sn MIP tekrarlarında 297 tam dolum kolonu 35.145 çubuk verdi. 64 kalan talep odaklı kolon 35.147 çubuk verdi. 55 sn MIP tekrarlarında 64 düz sıralı kolon 35.145 çubuğa ulaştı fakat yerel süreç tepe belleği yükseldi. 64 kalan talep odaklı kolon belleği daha düşük tutarak 35.147'de kaldı. Sütun sayısı, tamsayı dallanma belleğine tek başına yön vermiyor. Uzun bütçeye tam dolum yolu üretimde açılmadı. İlk eşleşmelerdeki genişlik bazlı 34.941 bağımsız alt sınırı korunuyor. [Sütun üretimi](https://pubsonline.informs.org/doi/10.1287/opre.9.6.849) · [Arc-flow modelleri](https://arxiv.org/abs/2010.00558)
 
+TASK 013'ün on tarihsel kaybı sekiz kanonik vaka ve süre eşleşmesine ayrıldı. Sıralı ve ters sıralı beş kollu tekrarlar kayıpların çoğunda aynı yönü vermedi. `final-cost` için ilk hedef üzerindeki 150 LP turlu iz, iki tabanda aynı 5.130 kolon, aynı 921 etkin kolon ve aynı tamsayı vektörünü verdi. Bu özel iz, süreli yarışta görülen farkı tek başına açıklamıyor. Ölçümdeki küçük kayıplar ve saf fiyatlandırma etkisinden ayrı kalan zaman duyarlılığı ham eşleşmelerde saklandı. Sonlu `cost-wide` kontrolünde aynı 29.000 sentlik, 90 çubukluk plan için kanıt 1/2'den 2/2'ye çıktı.
+
 ## Arayüz ve kabul
 
 Sonuç, doğrulanmış plan ve kanıt düzeylerini ayrı gösterir. Küçük pozitif açık dört ondalık basamakta görünür. Daha küçük açıkta eşik gösterilir. Eski yuvarlanmış kayıtlarda eldeki normalize tamsayı sınırları farkı geri kazandırır. Finansal yetkiye bağlı koşullu sınırlar ve maliyet bilgileri mevcut yetki sınırları içindedir. Açık, tek başına kanıt yetkisi vermez.

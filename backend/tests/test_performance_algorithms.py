@@ -564,7 +564,11 @@ def test_cost_first_cardinality_witness_keeps_finite_availability_and_proof_pref
     assert witness["profits"] == list(single)
     assert not any(c.get("profits") == [bounds.DUAL_SCALE, bounds.DUAL_SCALE] for c in proof["certificates"])
     assert certification.check_certificate(cp, witness) == key[0]
-    assert certification.evaluate_certificates(cp, proof["certificates"], key)["levels_proven"] == 1
+    historical = [c for c in proof["certificates"] if c["format"] != "purchase-prefix/v1"]
+    assert certification.evaluate_certificates(cp, historical, key)["levels_proven"] == 1
+    checked = certification.evaluate_certificates(cp, proof["certificates"], key)
+    assert checked["levels_proven"] == 2
+    assert checked["conditional_bounds"] == [{"objective": "stock_count", "lower": 90, "prefix": [29000]}]
     with pytest.raises(certification.Uncertified):
         certification.check_certificate(cp, {**witness, "value": 29001})
 
