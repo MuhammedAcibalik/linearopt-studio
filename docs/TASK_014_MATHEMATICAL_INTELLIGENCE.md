@@ -27,6 +27,6 @@ TASK 013'ün on tarihsel kaybı sekiz kanonik vaka ve süre eşleşmesine ayrıl
 
 ## Arayüz ve kabul
 
-Sonuç, doğrulanmış plan ve kanıt düzeylerini ayrı gösterir. Küçük pozitif açık dört ondalık basamakta görünür. Daha küçük açıkta eşik gösterilir. Eski yuvarlanmış kayıtlarda eldeki normalize tamsayı sınırları farkı geri kazandırır. Finansal yetkiye bağlı koşullu sınırlar ve maliyet bilgileri mevcut yetki sınırları içindedir. Açık, tek başına kanıt yetkisi vermez.
+Sonuç, doğrulanmış plan ve kanıt düzeylerini ayrı gösterir. Küçük pozitif açık dört ondalık basamakta görünür. Daha küçük açıkta eşik gösterilir. Eski yuvarlanmış kayıtlarda eldeki normalize tamsayı sınırları farkı geri kazandırır. Dar ekranda alt ve üst sınır iki ayrı sütuna yerleşir. Finansal yetkiye bağlı koşullu sınırlar ve maliyet bilgileri mevcut yetki sınırları içindedir. Açık, tek başına kanıt yetkisi vermez.
 
 Dala özgü otomatik Vercel yayını kapalıdır. Dal mevcut frontend ve backend CI kapılarını kullanır. Üretim ve korunan staging kabulü, ayrı yetki ve devredilmiş cgroup v2 uygulama izolasyonu kanıtı gerektirir. [Staging kapıları](STAGING_RELEASE_GATES.md)

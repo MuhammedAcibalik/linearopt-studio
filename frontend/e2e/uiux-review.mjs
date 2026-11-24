@@ -558,6 +558,14 @@ try {
     await expect(page.getByTestId("bounds")).toContainText("0.0024%");
     await page.getByTestId("lang-tr").click();
     await expect(page.getByTestId("bounds")).toContainText("0,0024%");
+    const gapBetweenBounds = await page.getByTestId("bounds").locator(".tnum").evaluateAll(([lower, upper]) => {
+      const range = document.createRange();
+      range.selectNodeContents(lower);
+      const right = range.getBoundingClientRect().right;
+      range.selectNodeContents(upper);
+      return range.getBoundingClientRect().left - right;
+    });
+    assert(gapBetweenBounds >= 8, "Large monetary bounds need visible spacing");
     await expect(page.getByTestId("objective-vector-panel")).toContainText("0 / 1 öncelik seviyesi kanıtlandı");
     if (phase === "after") await page.getByTestId("objective-vector-panel").screenshot({ path: path.join(evidence, "tiny-cost-gap-tr-320.png") });
     legacyRounding = true;

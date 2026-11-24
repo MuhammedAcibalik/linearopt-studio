@@ -301,6 +301,19 @@ def test_cost_prefix_independently_proves_length_and_count(cost):
         certification.verify_result(cp, result)
 
 
+def test_cost_prefix_preserves_unproven_negative_normalized_remnant():
+    cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 10, "unit_cost": 1},
+        {"code": "L", "length_mm": 12, "unit_cost": 3}],
+        parts=[{"code": "P", "length_mm": 6, "quantity": 20}], rules={"min_remnant_mm": 3},
+        objectives=["material_cost", "reusable_remnant"]))
+    proof = certification.certify(cp, (2000, -8000), enumerate_small=False)
+    assert proof["levels_proven"] == 1 and not proof.get("conditional_bounds")
+    proposed = {"format": "purchase-prefix/v1", "canonical_hash": cp["hash"], "prefix": [2000],
+                "objective": "reusable_remnant", "divisor": 2, "multiplier": [1, 1], "value": -8000}
+    with pytest.raises(certification.Uncertified):
+        certification.check_certificate(cp, proposed)
+
+
 @pytest.mark.parametrize("seed", range(40))
 def test_purchase_witnesses_bound_independent_oracle(seed):
     from fractions import Fraction

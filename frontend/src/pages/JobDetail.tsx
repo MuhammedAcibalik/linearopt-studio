@@ -108,7 +108,7 @@ const Proof = ({ r, financial }: { r: JobResult; financial: boolean }) => {
       {bounds && (
         <div className="mt-3 border-t pt-3 text-xs text-muted-foreground" data-testid="bounds">
           <p className="mb-2 font-semibold text-foreground">{objLabel(bounds.objective)}</p>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
           <div>
             {t("lower")}
             <div className="tnum text-sm font-semibold text-foreground">{objectiveValue(bounds.objective, bounds.lower)}</div>
