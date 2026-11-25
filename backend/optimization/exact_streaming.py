@@ -134,7 +134,8 @@ def lp(cp,end,kind, fixed_count=None,*,use_pricing=True):
     basis=initial.copy(); history=set(); bland=False; it=0; scans=0; pricing_nodes=0
     while True:
         checkpoint(end); it+=1
-        B=list(zip(*(col(v) for v in basis))); inv=inverse(B); x=[dot(row,b) for row in inv]; assert all(v>=0 for v in x)
+        B=list(zip(*(col(v) for v in basis))); inv=inverse(B); x=[dot(row,b) for row in inv]
+        if any(v<0 for v in x):raise mult.SearchStop('invalid_master_basis')
         cb=[c(v) for v in basis]; ys=[tuple(dot([cc[k] for cc in cb],row) for row in zip(*inv)) for k in range(2)]
         state=tuple(sorted(basis));
         if state in history or len(history)>=256:bland=True;history.clear()

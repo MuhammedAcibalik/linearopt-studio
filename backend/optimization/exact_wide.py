@@ -157,7 +157,7 @@ def _complements(weights,demand,C,maxp,deadline,*,triple_first=True):
             if p is None and not triple_first and maxp>=3:p=triple(i)
             if p is None:break
             q=min(R[j]//c for j,c in p.items())
-            assert q>0
+            if q<=0:raise mult.SearchStop('invalid_pattern_multiplicity')
             for j,c in p.items(): R[j]-=q*c
             rows[tuple(sorted(p.items()))]+=q
             if len(rows)>MAX_ROWS:raise mult.SearchStop('pattern_row_limit')

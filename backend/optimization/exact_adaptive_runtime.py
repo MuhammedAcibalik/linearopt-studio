@@ -32,6 +32,11 @@ def solve(cp,time_limit,incumbent=None):
     try:local=old.snapshot(cp)
     except (old.AdmissionError,MemoryError):
         return {'engine':ENGINE_VERSION,'status':'unknown','levels_proven':0,'search_complete':False,'stop_reason':'invalid_or_unavailable_snapshot'}
+    return _solve_snapshot(local,start,end,time_limit,incumbent)
+
+
+def _solve_snapshot(local,start,end,time_limit,incumbent):
+    """Use a private, already validated snapshot from the enclosing router."""
     if not route(local):return previous.solve(local,max(0,end-time.monotonic()),incumbent)
     best=None;metrics={};reason='search_time_limit'
     # Research reserve for final checking; actual process containment remains

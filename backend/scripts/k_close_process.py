@@ -42,7 +42,10 @@ def run(name,budget,fault):
             except (ValueError,UnicodeError):pass
         if type(obj) is dict and obj.get('plan') is not None:
             try:
-                assert obj.get('canonical_hash')==cp['hash'] and obj.get('levels_proven')==0 and adapter.hub_admitted(cp,obj['plan']);key,_=check_plan(cp,obj['plan']);classification='verified_plan'
+                levels=obj.get('levels_proven')
+                if obj.get('canonical_hash')!=cp['hash'] or type(levels) is not int or levels!=0 or not adapter.hub_admitted(cp,obj['plan']):
+                    raise ValueError('invalid_child_envelope')
+                key,_=check_plan(cp,obj['plan']);classification='verified_plan'
             except (AssertionError,ValueError,TypeError,KeyError,IndexError,ArithmeticError,MemoryError):classification='rejected_plan'
         elif type(obj) is dict and obj.get('fault')=='memory_error':classification='memory_error'
         return {'case':name,'budget':budget,'fault':fault,'classification':classification,'exit_code':p.returncode,'wall_s':time.monotonic()-started,'key':key,'stderr':stderr,'reply_bytes':len(data)}

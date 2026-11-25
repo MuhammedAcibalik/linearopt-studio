@@ -3,9 +3,9 @@ Full pricing per stock, not a restricted LP assertion. Budget exhaustion abstain
 The basis begins with unlimited feasible singleton columns where possible.
 """
 from fractions import Fraction as F
-from math import gcd,lcm
+from math import gcd
 from .exact_k_budget import Stop
-from .exact_k_master import MAX_INTEGER_BITS,price as dense_price
+from .exact_k_master import MAX_INTEGER_BITS,dual_scale,price as dense_price
 
 # Conservative byte/operation admission, not a limit on problem dimensions.
 MAX_STORAGE=24*1024**2
@@ -77,8 +77,7 @@ def master(cp,kind,budget,fixed_count=None):
             for k in range(2):
                 if cb[i][k]:
                     for r,v in row.items():ys[k][r]+=cb[i][k]*v
-        scales=[lcm(*(v.denominator for v in y)) for y in ys]
-        if any(s.bit_length()>MAX_INTEGER_BITS for s in scales) or any(bits(v)>MAX_INTEGER_BITS for y in ys for v in y):raise Stop('rational_bit_budget')
+        scales=[dual_scale(y,budget) for y in ys]
         Y=[tuple(int(v*s) for v in y) for y,s in zip(ys,scales)];best=None;best_rc=(0,0);bs=set(basis)
         def offer(v,rc):
             nonlocal best,best_rc
@@ -120,6 +119,7 @@ def master(cp,kind,budget,fixed_count=None):
                     old[k]=z
                 else:old.pop(k,None)
             nnz+=len(old);x[i]-=u[i]*step
+            if x[i]<0 or bits(x[i])>MAX_INTEGER_BITS:raise Stop('invalid_or_oversized_basis_value')
             if nnz*768+(len(history)+1)*m*16+history_column_bytes>MAX_STORAGE:raise Stop('sparse_basis_storage')
         nnz+=len(row)-len(inv[q]);inv[q]=row;x[q]=step;basis[q]=best;pivots+=1;peak=max(peak,nnz)
         if best[0]>=0:history_column_bytes+=256+128*len(best[1])

@@ -22,6 +22,15 @@ def fixture(name):
 
 def run(name,engine,budget,cpu):
     os.sched_setaffinity(0,{cpu});resource.setrlimit(resource.RLIMIT_AS,(768*1024**2,)*2)
+    cgroup=Path('/sys/fs/cgroup')
+    resources={
+        'affinity':sorted(os.sched_getaffinity(0)),
+        'address_limits':list(resource.getrlimit(resource.RLIMIT_AS)),
+        'cpu_max':(cgroup/'cpu.max').read_text().strip(),
+        'memory_max':(cgroup/'memory.max').read_text().strip(),
+        'swap_max':(cgroup/'memory.swap.max').read_text().strip(),
+        'threads':{name:os.environ.get(name) for name in ('OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','MKL_NUM_THREADS')},
+    }
     cp=fixture(name);start=time.monotonic();t=time.process_time();raw={};direct=None
     if engine=='M':
         b=Budget(start+budget,100_000_000)
@@ -38,6 +47,6 @@ def run(name,engine,budget,cpu):
     # mix measurement methods between the two arms.
     rss=float(next(line.split()[1] for line in Path("/proc/self/status").read_text().splitlines() if line.startswith("VmHWM:")))/1024
     p=raw.get('plan');start=time.monotonic();key,pub=check_plan(cp,p);rep=[e.replay(cp,w,Budget(time.monotonic()+3,30_000_000)) for w in raw.get('k_research_witnesses',[])];assess=e.assess(cp,pub,raw.get('k_research_witnesses',[]),Budget(time.monotonic()+3,30_000_000)) if pub else None
-    return dict(case=name,engine=engine,budget=budget,canonical_hash=cp['hash'],parts=len(cp['parts']),pieces=sum(x['d'] for x in cp['parts']),wall_s=wall,cpu_s=cpu_s,rss_mib=rss,ru_maxrss_mib=ru_rss,rss_method="proc_VmHWM",verification_s=time.monotonic()-start,key=key,plan=p,plan_hash=None if p is None else hashlib.sha256(json.dumps(p,separators=(',',':')).encode()).hexdigest(),status=raw.get('status','direct'),levels=raw.get('levels_proven',0),metrics=raw.get('k_metrics'),direct=direct,replay=rep,assessment=assess,reason=raw.get('stop_reason'),cpu=cpu,limit_bytes=768*1024**2,python=sys.version.split()[0],source_sha256={x.name:hashlib.sha256(x.read_bytes()).hexdigest() for x in Path(k.__file__).parent.glob('*.py')})
+    return dict(case=name,engine=engine,budget=budget,canonical_hash=cp['hash'],parts=len(cp['parts']),pieces=sum(x['d'] for x in cp['parts']),wall_s=wall,cpu_s=cpu_s,rss_mib=rss,ru_maxrss_mib=ru_rss,rss_method="proc_VmHWM",verification_s=time.monotonic()-start,key=key,plan=p,plan_hash=None if p is None else hashlib.sha256(json.dumps(p,separators=(',',':')).encode()).hexdigest(),status=raw.get('status','direct'),levels=raw.get('levels_proven',0),metrics=raw.get('k_metrics'),direct=direct,replay=rep,assessment=assess,reason=raw.get('stop_reason'),cpu=cpu,limit_bytes=768*1024**2,python=sys.version.split()[0],resources=resources,source_sha256={x.name:hashlib.sha256(x.read_bytes()).hexdigest() for x in Path(k.__file__).parent.glob('*.py')})
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument('--case',required=True);a.add_argument('--engine',choices=['J','K','M'],required=True);a.add_argument('--budget',type=float,default=5);a.add_argument('--cpu',type=int,default=min(os.sched_getaffinity(0)));a.add_argument('--output',type=Path,required=True);a=a.parse_args();r=run(a.case,a.engine,a.budget,a.cpu);a.output.write_text(json.dumps(r,separators=(',',':')));print(r['case'],r['engine'],round(r['wall_s'],4),r['key'],r['rss_mib'],r['direct'],flush=True)

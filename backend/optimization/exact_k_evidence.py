@@ -19,7 +19,7 @@ def replay(cp,w,budget):
     an invalid one. Fixed-count witnesses are conditional only."""
     try:
         cp=snapshot(cp);budget.tick();n=len(cp['parts']);m=len(cp['stocks'])
-        if type(w) is not dict or set(w)!={'format','hash','kind','fixed_count','scale','part_duals','stock_duals','count_dual'} or w['format']!='k-rational-dual/v1' or w['hash']!=cp['hash'] or w['kind'] not in KINDS:return None
+        if type(w) is not dict or w.keys()!={'format','hash','kind','fixed_count','scale','part_duals','stock_duals','count_dual'} or w['format']!='k-rational-dual/v1' or w['hash']!=cp['hash'] or w['kind'] not in KINDS:return None
         s=w['scale'];y=w['part_duals'];z=w['stock_duals'];eta=w['count_dual'];K=w['fixed_count']
         if type(y) is not list or len(y)!=n or type(z) is not list or len(z)!=m:return None
         if any(type(v) is not int or v.bit_length()>2048 for v in [s,*y,*z,eta]) or s<=0:return None
@@ -57,7 +57,11 @@ def replay(cp,w,budget):
             if upper<=limit:continue
             # Independent O(types*capacity) bounded-knapsack monotone queues.
             g=gcd(*(a for a,_,_ in positive));C//=g
-            if (C+1)*128>16*1024**2:return None
+            # Two DP rows and a monotone queue can coexist. Bound the integer
+            # payload by the sum of demand times profit, plus signed work terms.
+            bits=max(d.bit_length()+v.bit_length() for _,d,v in positive)+len(positive).bit_length()+C.bit_length()+1
+            int_bytes=32+8*((bits+29)//30)
+            if (C+1)*(3*int_bytes+144)>16*1024**2:return None
             budget.tick((C+1)*len(positive));dp=[0]*(C+1)
             for a,d,v in positive:
                 a//=g;new=[0]*(C+1)
@@ -104,6 +108,7 @@ def assess(cp,published,witnesses,budget):
     Stock/length lattice bound, optional exact duals, conditional scrap/remnant
     when length and count fixed and slack cannot be reusable, support floor."""
     try:
+        if type(witnesses) not in (tuple,list) or len(witnesses)>16:return None
         cp=snapshot(cp);budget.tick();report=verify_plan(cp,published)
         if not report['valid']:return None
         v=report['objective_values'];b=capacity_bounds(cp) if cp['parts'] else None;floor={};conditional={};checked=[]

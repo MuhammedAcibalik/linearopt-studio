@@ -12,6 +12,19 @@ MAX_PRICE_BYTES=16*1024**2
 MAX_INTEGER_BITS=2048
 
 
+def dual_scale(values, budget):
+    """Stop before a product of denominators grows past the rational budget."""
+    scale = 1
+    for value in values:
+        budget.tick()
+        if max(value.numerator.bit_length(), value.denominator.bit_length()) > MAX_INTEGER_BITS:
+            raise Stop('rational_bit_budget')
+        scale = lcm(scale, value.denominator)
+        if scale.bit_length() > MAX_INTEGER_BITS:
+            raise Stop('rational_bit_budget')
+    return scale
+
+
 def price(cp,j,profits,budget):
     """Bounded binary bundles, 1D/2D DP, exact lexicographic integer profit.
     The empty pattern is permitted as a conservative relaxation for pricing;
@@ -85,7 +98,7 @@ def master(cp,kind,budget,fixed_count=None):
         if state in history or len(history)>=512:raise Stop('basis_cycle_or_history_budget')
         history.add(state);cb=[costs(v) for v in basis]
         ys=[tuple(sum((cb[i][k]*inv[i][r] for i in range(m) if cb[i][k]),zero) for r in range(m)) for k in range(2)]
-        scales=[lcm(*(v.denominator for v in y)) for y in ys]
+        scales=[dual_scale(y,budget) for y in ys]
         if any(s.bit_length()>MAX_INTEGER_BITS for s in scales) or any(v.numerator.bit_length()>MAX_INTEGER_BITS for y in ys for v in y):raise Stop('rational_bit_budget')
         Y=[tuple(int(v*s) for v in y) for y,s in zip(ys,scales)];best=None;best_rc=(0,0)
         def offer(v,rc):

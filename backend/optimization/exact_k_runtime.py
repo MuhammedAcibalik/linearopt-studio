@@ -106,7 +106,10 @@ def solve(cp,time_limit,incumbent=None,*,work_limit=12_000_000,policy="latency")
     try:
         t=time.monotonic()
         with guard.capture(local) as receipt:
-            raw=baseline.solve(portfolio.private_snapshot(local),max(0,end-t),None if ledger.best is None else ledger.private_best().plan)
+            baseline_input=portfolio.private_snapshot(local)
+            seed=None if ledger.best is None else ledger.private_best().plan
+            raw=baseline.solve(baseline_input,max(0,end-time.monotonic()),seed)
+            del baseline_input,seed
         checked=guard.receipt_for(receipt,local,raw.get('plan')) if type(raw) is dict else None
         receipt.clear()
         if type(raw) is dict and raw.get('plan') is not None and raw.get('canonical_hash')==local['hash']:

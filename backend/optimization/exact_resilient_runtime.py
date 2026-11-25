@@ -30,7 +30,9 @@ def solve(cp,time_limit,incumbent=None):
     end=start+time_limit
     try:local=old.snapshot(cp)
     except (old.AdmissionError,MemoryError):return {'engine':ENGINE_VERSION,'status':'unknown','levels_proven':0,'search_complete':False,'stop_reason':'invalid_or_unavailable_snapshot'}
-    if not route(local):return previous.solve(local,max(0,end-time.monotonic()),incumbent)
+    if not route(local):
+        now=time.monotonic()
+        return previous._solve_snapshot(local,now,end,max(0,end-now),incumbent)
     best=None;metrics={};reason='search_time_limit';search_end=end-min(.25,time_limit*.1)
     try:
         if incumbent is not None:
