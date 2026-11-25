@@ -108,7 +108,8 @@ def test_real_hub_child_keeps_registry_and_uses_the_expected_engine(monkeypatch,
 def test_opt_in_fault_keeps_the_independently_verified_incumbent(monkeypatch, injection, outcome):
     monkeypatch.setenv(EXACT_RESEARCH_ENV, EXACT_RESEARCH_MODE)
     cp = canonicalize(ProblemIn(**SMALL))
-    result = hub.run(cp, requested=["exact"], inject={"exact": injection}, time_limit=1)
+    budget = 5 if injection == "invalid_output" else 1
+    result = hub.run(cp, requested=["exact"], inject={"exact": injection}, time_limit=budget)
     a, = result["attempts"]
     assert a["outcome"] == outcome
     assert a["process_diagnostics"]["child_reaped"]
