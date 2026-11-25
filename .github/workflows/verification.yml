@@ -427,7 +427,7 @@ jobs:
               failed=0
               for suite in tests/test_exact_*.py; do
                 name=$(basename "$suite" .py)
-                python -m pytest "$suite" -n 2 -q --tb=short -p no:cacheprovider --junitxml="/receipts/$name.xml" || failed=1
+                python -m pytest "$suite" -q --tb=short -p no:cacheprovider --junitxml="/receipts/$name.xml" || failed=1
               done
               python scripts/check_exact_research_receipts.py /receipts
               exit "$failed"
