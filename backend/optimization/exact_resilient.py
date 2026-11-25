@@ -133,7 +133,7 @@ def construct(cp,ids,js,seed,end,stats):
     return rows if not total else None
 
 
-def search(cp,end,best=None):
+def search(cp,end,best=None, *, verify_candidate=None):
     key=None if best is None else objective_key(cp['objectives'],best.values);stats={};reason='search_time_limit';g=h.groups(cp)
     if any(not js for _,js in g):return best,{'stop_reason':'no_compatible_stock_offer'}
     seed=0;stale=0
@@ -148,7 +148,8 @@ def search(cp,end,best=None):
             if ok:
                 candidate_key=objective_key(cp['objectives'],h._metrics(cp,rows))
                 if key is None or candidate_key<key:
-                    checked=guard.check(cp,h._dense(rows,len(cp['parts']),end),end,publication=True)
+                    plan=h._dense(rows,len(cp['parts']),end)
+                    checked=(verify_candidate(plan,end) if verify_candidate is not None else guard.check(cp,plan,end,publication=True))
                     if checked is not None and (key is None or objective_key(cp['objectives'],checked.values)<key):
                         best=checked;key=objective_key(cp['objectives'],checked.values);stale=0
                         stats['improvements']=stats.get('improvements',0)+1;continue

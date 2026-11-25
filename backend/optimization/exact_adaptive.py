@@ -245,7 +245,7 @@ def _metrics(cp,rows):
     return v
 
 
-def solve(cp, deadline, incumbent=None):
+def solve(cp, deadline, incumbent=None, *, verify_candidate=None):
     """Optimize stock-count-first primal plans within a single deadline.
 
     Candidate construction is deliberately heuristic; no optimality authority.
@@ -275,7 +275,8 @@ def solve(cp, deadline, incumbent=None):
             if valid:
                 k=objective_key(cp['objectives'],_metrics(cp,rows))
                 if key is None or k<key:
-                    checked=guard.check(cp,_dense(rows,n,deadline),deadline,publication=True)
+                    plan=_dense(rows,n,deadline)
+                    checked=(verify_candidate(plan,deadline) if verify_candidate is not None else guard.check(cp,plan,deadline,publication=True))
                     if checked is not None:
                         actual=objective_key(cp['objectives'],checked.values)
                         if key is None or actual<key:
