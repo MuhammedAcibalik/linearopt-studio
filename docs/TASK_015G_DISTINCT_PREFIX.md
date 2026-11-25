@@ -1,0 +1,19 @@
+# TASK 015G — Sabit optimum önekte kesin desen sayısı
+
+Durum: araştırma PASS, ürün entegrasyonu BLOCKED. TASK 015F üzerine ek paket. Önceki motor ve ürün sertifika formatları değiştirilmedi. Python 3.13.5, tek CPU ve 768 MiB RLIMIT_AS. Yeni dosyalar ayrı opt-in `optimization.exact_distinct_runtime.solve` girişindedir. Yeni doğrulayıcı ürün GLOBAL_OPTIMAL yetkisi vermez.
+
+## Matematiksel kapsam ve kanıt
+
+K sabit stok adedi, L sabit toplam stok uzunluğu, a_p desenin parça vektörü, x_p tamsayı tekrar, s stok türü, u_s kullanılabilir stok, y, eta, z bağımsız denetlenen uzunluk dual tanığı, D ortak payda. z_s <= 0. Her geçerli desen için r_p=D L_s-y·a_p-eta-z_s >=0. Tam talep, sabit K ve stok kısıtı nedeniyle G=D L-y·d-eta K-Σ z_s u_s >=0; tam eşitlik G=Σ r_p x_p+Σ(-z_s)(u_s-Σ x_p). Bu nedenle r_p>G olan desen hiçbir sabit önekli plana giremez; her stok kullanım vektöründe pozitif r maliyet bütçesi kesin olarak belirlenir. Tüm kullanılmayan stok vektörleri sayım ve uzunluk eşitlikleriyle eksiksiz incelenir. Bir stokun kullanım sayısı, bütçenin izin verdiği toplam pozitif r tekrarından fazla ise o stokta en az bir sıfır r deseni zorunludur. Bu zorunluluk destek sınırını azaltır, stok kimlikleri birleştirilmez.
+
+Pozitif maliyetli destekler ve bütün pozitif tekrar değerleri maliyet eşitliğine göre numaralandırılır. Kalan sıfır maliyetli sütunlar tam talep ve stok kullanım denklemlerini sağlamalıdır. Rasyonel RREF ile rank ve serbest değişken belirlenir. Nullity sıfırsa tek çözüm tamsayı ve negatif olmamalıdır. Nullity bir ve serbest tamsayı değişken yönü tamsayı ise x=b+tv; tamsayı t ve tüm x>=0 için kapalı aralık elde edilir. Değişkenler iç bölgede sıfıra inemez (sabit sıfırlar hariç); minimum destek uçlardan birindedir. Rank koşulları sağlanmadığında/timeout halinde kanıt yok. Bu yol genel desen evreni tavanını yeniden dayatmaz; dar destek kanıtı uygun değilse önceki geçerli plan korunur.
+
+Bağımsız `exact_distinct_evidence.py` arama modülünü import etmez. Cartesian desen üretimi, Bareiss determinantı ve adjugate minörleri ile aynı denklemleri yeniden oluşturur; pozitif destekleri önce, tekrarları sonra numaralandırır. Tüm 7 veya daha az destekleri eler. İlk dört hedefin ayrı F tanıkları yeniden denetlenir. Remnant tanığı önceki dış referans araştırmasından gelir; bu adımda hiçbir dış solver çağrılmaz. 8 destekli fiziksel doğrulanmış aday + >=8 bağımsız alt sınır = 5/5 koşullu araştırma kanıtı. Ürün verifier ile fiziksel sonuç da kontrol edilir; ürün certificate.py entegrasyonu yok.
+
+## Ölçümler
+
+A: 9256 tam desen, 81 izinli, 8 sıfır r, 11 stok vektörü, 18878 pozitif tekrar ataması. B: 8781 tam desen, 114 izinli, 8 sıfır r, 1 stok vektörü, 63193 atama. 7 destekli plan yok; 8 destekli plan her iki grupta bulundu. 5/30/120 s bütçelerde ikişer tekrar, 12/12 ayrı bağımsız denetim PASS. Tüm 3404 yerel motor testi geçti (134 yeni). 80 tiny oracle vakasında 630 koşullu yüz, 438 desteklenen tam kontrol, 192 desteklenmeyen; uyuşmazlık yok. İkinci denetleyici 40 oracle tohumunda yanlış alt sınır vermedi; 8 destekli mevcut plan varken 9 sınırı reddedildi. Ham ölçümler evidence/independent_runs.jsonl ve summary.json. İlk ara ölçüm runs.jsonl aynı arama yönteminin replay'idir; nihai bağımsız ölçüm bundan ayrıdır. Bağımsız matrisin ilk toplu çalıştırması 10/12 sonra dış araç zaman aşımına uğradı; kalan iki koşu ayrı süreçte tamamlandı, başarısız/eksik koşu başarı sayılmadı.
+
+## Sınırlamalar
+
+Yeni arama en fazla 12 parça ve 12 stok türü, sonlu stok, küçük sıfır-r matris ve en çok tek integral serbest yön içeren koşullu problemler içindir; ikinci bağımsız denetim en fazla 6 parça ve 4 stok türü için. Bu sınırlar genel solver'ın iş kabul sınırları değildir. Daha büyük/daha genel nullspace için kanıt vermez. Tam ürün CI, gerçek Worker, nitelikli Python 3.11.17 ve staging yapılmadı. GitHub/main değişikliği yok. Test edilmiş 158796 parça senaryosunda 5/5; her problem için garanti yok.
