@@ -65,7 +65,7 @@ def test_cardinality_greedy_counterexample():
 
 def test_route_preserves_stock_count_and_small_exact(monkeypatch):
     cp=make_problem(list(range(1,41)),[2]*40,stocks=((60,100,2),(50,100,1)),objectives=['stock_count','material_cost'])
-    marker={'status':'feasible','sentinel':True};monkeypatch.setattr(h,'solve',lambda *args:marker)
+    marker={'status':'feasible','sentinel':True};monkeypatch.setattr(h,'_solve_snapshot',lambda *args:marker)
     assert runtime.solve(cp,1) is marker
     cp=make_problem([3,2],[2,2],stocks=((10,10,2),(8,10,1)),objectives=['material_cost','stock_count']);assert not runtime.route(cp)
 

@@ -2,7 +2,7 @@ name: Authorization, integrity, workers and mathematical correctness
 
 on:
   push:
-    branches: [dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation, feat/task-009a-visual-quality, feat/task-009b-ux-acceptance, feat/task-009c-localization-catalog-ux, codex/linearopt-next-leap, feat/task-011-adaptive-mathematical-intelligence, feat/task-012-adaptive-search-intelligence, feat/task-013-intelligent-column-search, feat/task-014-mathematical-intelligence-proof, feat/task-015-exact-engine-evolution]
+    branches: [dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation, feat/task-009a-visual-quality, feat/task-009b-ux-acceptance, feat/task-009c-localization-catalog-ux, codex/linearopt-next-leap, feat/task-011-adaptive-mathematical-intelligence, feat/task-012-adaptive-search-intelligence, feat/task-013-intelligent-column-search, feat/task-014-mathematical-intelligence-proof, feat/task-015-exact-engine-evolution, feat/task-015-k-final-qualification]
   pull_request:
     branches: [main, dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation, feat/task-009a-visual-quality, feat/task-009b-ux-acceptance, feat/task-009c-localization-catalog-ux]
   workflow_dispatch:
@@ -36,6 +36,7 @@ concurrency:
 
 env:
   EXPECTED_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+  PYTHON_IMAGE: python@sha256:18d373e126e39c29c6d38e71e2f19ca66636568318fc95c7849c462b7f9d3d64
 
 jobs:
   managed-images:
@@ -68,7 +69,6 @@ jobs:
       RUN_PERF_BENCHMARK: ${{ inputs.performance && '1' || '0' }}
       RUN_DEVELOPMENT_SOAK: ${{ inputs.development_soak && '1' || '0' }}
       MONGO_IMAGE: mongo@sha256:b9924c330a8bbc5800fe9c69f04a84e221eca7b28fd049a0354147d9908fa142
-      PYTHON_IMAGE: python@sha256:18d373e126e39c29c6d38e71e2f19ca66636568318fc95c7849c462b7f9d3d64
       PROMETHEUS_IMAGE: prom/prometheus@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
       MONGODB_CONTAINER: linearopt-ci-mongodb
       MONGO_TEST_PORT: '27018'
@@ -382,6 +382,63 @@ jobs:
           if docker container inspect "$MONGODB_CONTAINER" >/dev/null 2>&1; then
             docker rm --force --volumes "$MONGODB_CONTAINER"
           fi
+
+  exact-research:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.EXPECTED_COMMIT }}
+          persist-credentials: false
+      - name: Verify revision and acquire locked test wheels
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+          evidence="$RUNNER_TEMP/exact-research"
+          mkdir -p "$evidence/wheels" "$evidence/receipts"
+          printf "%s\n" "$EXPECTED_COMMIT" > "$evidence/receipts/source.sha"
+          sha256sum backend/requirements.txt backend/requirements-exact-research-test.txt > "$evidence/receipts/locks.sha256"
+          docker pull "$PYTHON_IMAGE"
+          docker image inspect --format '{{json .RepoDigests}}' "$PYTHON_IMAGE" > "$evidence/receipts/python-image.json"
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE/backend:/backend:ro" -v "$evidence/wheels:/wheels" -w /backend "$PYTHON_IMAGE" \
+            bash -eu -c '
+              python -m pip download --dest /wheels --only-binary=:all: -r requirements.txt
+              python -m pip download --dest /wheels --only-binary=:all: --no-deps --require-hashes -r requirements-exact-research-test.txt
+            '
+      - name: Run complete Exact research inventory without network access
+        run: |
+          evidence="$RUNNER_TEMP/exact-research"
+          docker run --rm --init --user "$(id -u):$(id -g)" --network none \
+            --cpus 4 --memory 9g --memory-swap 9g \
+            -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 -e NUMEXPR_NUM_THREADS=1 \
+            -e PYTHONPATH=.:scripts -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$GITHUB_WORKSPACE/backend:/backend:ro" -v "$evidence/wheels:/wheels:ro" \
+            -v "$evidence/receipts:/receipts" -w /backend "$PYTHON_IMAGE" bash -eu -c \
+            '
+              python -c "import sys; print(sys.version); sys.exit(sys.version_info[:3] != (3, 11, 17))" > /receipts/python.txt
+              python -m venv /tmp/linearopt-research
+              source /tmp/linearopt-research/bin/activate
+              python -m pip install --no-index --find-links=/wheels -r requirements.txt
+              python -m pip install --no-index --find-links=/wheels --no-deps --require-hashes -r requirements-exact-research-test.txt
+              python -m pip check
+              python -m pip freeze > /receipts/installed.txt
+              unset LINEAROPT_EXACT_RESEARCH_MODE
+              failed=0
+              for suite in tests/test_exact_*.py; do
+                name=$(basename "$suite" .py)
+                python -m pytest "$suite" -n 2 -q --tb=short -p no:cacheprovider --junitxml="/receipts/$name.xml" || failed=1
+              done
+              python scripts/check_exact_research_receipts.py /receipts
+              exit "$failed"
+            '
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: exact-research
+          path: ${{ runner.temp }}/exact-research/receipts
+          if-no-files-found: error
+          retention-days: 7
 
   frontend-on-demand:
     if: github.event_name == 'workflow_dispatch'
