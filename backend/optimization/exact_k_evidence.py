@@ -40,6 +40,16 @@ def replay(cp,w,budget):
                 if max(v for _,_,v in rows)>limit:return None
                 continue
             if limit<0:return None
+            # Independent cardinality relaxation: every pattern has at most
+            # min(maxp, capacity/min_width) positive items. Exact greedy top
+            # profits under that count is a safe upper bound, even for signed
+            # duals. This avoids expensive capacity DP for singleton faces.
+            slots=min(cp['constraints'].get('max_pieces_per_pattern',sum(d for _,d,_ in positive)),C//min(a for a,_,_ in positive))
+            room=slots;card_upper=0
+            for a,d,v in sorted(positive,key=lambda t:t[2],reverse=True):
+                q=min(d,room);card_upper+=q*v;room-=q
+                if not room:break
+            if card_upper<=limit:continue
             free=C;upper=Fraction(0)
             for a,d,v in sorted(positive,key=lambda t:Fraction(t[2],t[0]),reverse=True):
                 q=min(d,Fraction(free,a));upper+=q*v;free-=q*a

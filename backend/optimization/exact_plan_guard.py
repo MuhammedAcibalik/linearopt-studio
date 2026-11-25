@@ -4,7 +4,9 @@ Checks integer physical counts without expanding repeated bars or segments.
 This is NOT the product geometry verifier or an optimality certificate.
 """
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from contextvars import ContextVar
+from contextlib import contextmanager
 import time
 
 _ZERO = 0  # identity fast path is safe: False and 0.0 are different objects
@@ -26,7 +28,37 @@ class CheckedPlan:
     values: dict
     segments: int
     max_row_segments: int
+    _receipt: object = field(default=None, repr=False, compare=False)
 
+
+# Single-call validation receipt. No cross-job cache, no hash-only trust, no
+# solver-supplied receipt. Retain only the most recent successful publication
+# check, and only immutable normalized rows. Context is reset even on failure.
+_receipt = ContextVar('lo_validation_receipt', default=None)
+
+@contextmanager
+def capture(cp):
+    box = [cp, None, object()]
+    token = _receipt.set(box)
+    try:
+        yield box
+    finally:
+        _receipt.reset(token)
+
+def record_final(cp, checked):
+    box=_receipt.get()
+    if box is None or type(checked) is not CheckedPlan or checked._receipt is None or cp!=box[0]:return
+    token,rows,values,segments,max_segments=checked._receipt
+    if token is not box[2] or checked.values!=values or checked.segments!=segments or checked.max_row_segments!=max_segments:return
+    if len(checked.plan)!=len(rows) or not all(a is b for a,b in zip(checked.plan,rows)):return
+    box[1]=(rows,values,segments,max_segments)
+
+def receipt_for(box, cp, plan):
+    rec = box[1]
+    if rec is None or cp != box[0] or type(plan) not in (list,tuple):return None
+    rows, values, segments, max_segments = rec
+    if len(plan)!=len(rows) or not all(a is b for a,b in zip(plan,rows)):return None
+    return CheckedPlan(list(rows),dict(values),segments,max_segments)
 
 def check(cp, plan, deadline, *, publication=False):
     """Return normalized valid plan and independently recomputed objective values.
@@ -100,7 +132,11 @@ def check(cp, plan, deadline, *, publication=False):
     if time.monotonic()>=deadline:raise PlanStop('search_time_limit')
     values={'stock_count':bars,'material_cost':cost,'total_stock_length':length,'scrap_length':scrap,
             'reusable_remnant':remnant,'distinct_patterns':len(rows)}
-    return CheckedPlan([(j,a,q) for (j,a),q in sorted(rows.items())],values,segments,max_segments)
+    result=CheckedPlan([(j,a,q) for (j,a),q in sorted(rows.items())],values,segments,max_segments)
+    box=_receipt.get()
+    if publication and box is not None and len(result.plan)*n>=100_000 and cp==box[0]:
+        result._receipt=(box[2],tuple(result.plan),dict(values),segments,max_segments)
+    return result
 
 
 @dataclass(slots=True)

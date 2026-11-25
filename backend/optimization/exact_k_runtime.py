@@ -7,16 +7,28 @@ from math import isfinite
 import time
 from . import (exact_lab_runtime as baseline,exact_runtime as rt,
                exact_plan_guard as guard,exact_portfolio as portfolio,
-               exact_engine,exact_k_master as master,exact_k_support as support,
+               exact_engine,exact_k_sparse_master as master,exact_k_support as support,
                exact_k_conflicts as conflicts,exact_k_evidence as evidence)
 from .exact_k_budget import Budget,Stop
-ENGINE_VERSION='lo-exact-k/0.1.0-research'
+ENGINE_VERSION='lo-exact-k/0.2.0-research'
 
 
 def recover(cp,sol,seed,budget):
     """Floor rational multiplicities, repair residual demand. Neither rounding
     nor restricted-pool exhaustion claims a global integer proof."""
     if sol['phase']:return None,{'status':'phase_one_nonzero'}
+    if sol['basis'] is None:
+        # On an integral sparse basis, materialize only the positive rows at
+        # the compatibility boundary; otherwise keep the dual and abstain.
+        if any(x.denominator!=1 for x in sol['x']):return None,{'status':'sparse_fractional_basis'}
+        n=len(cp['parts']);rows=[]
+        if sum(j>=0 and x>0 for (j,a),x in zip(sol['basis_sparse'],sol['x']))*n>guard.MAX_DENSE_CELLS:return None,{'status':'publication_admission'}
+        for (j,a),x in zip(sol['basis_sparse'],sol['x']):
+            if j<0 or not x:continue
+            budget.tick(n+1);v=[0]*n
+            for i,c in a:v[i]=c
+            rows.append((j,tuple(v),int(x)))
+        return rows,{'status':'integral_sparse_master'}
     R=[p['d'] for p in cp['parts']];A=[s['avail'] for s in cp['stocks']];rows=Counter();pool=[]
     for (j,a),x in zip(sol['basis'],sol['x']):
         budget.tick(len(R)+1)
@@ -43,13 +55,41 @@ def recover(cp,sol,seed,budget):
     return [(j,a,q) for (j,a),q in sorted(rows.items())],meta
 
 
-def solve(cp,time_limit,incumbent=None,*,work_limit=12_000_000):
+def shorten_stock(cp,checked,end):
+    """Fast whole-row stock substitution on the count/length prefix.
+    Strictly reduces length with identical counts and repetitions. No split,
+    no change to physical demand, no new pattern-universe exploration. The
+    final compact guard recomputes all six values before retention.
+    """
+    if cp['objectives'][:2]!=['stock_count','total_stock_length']:return None
+    n=len(cp['parts']);plan=checked.plan;stocks=cp['stocks']
+    if len(plan)*n>100_000 or len(stocks)<2 or len(stocks)>32:return None
+    if len(plan)*len(stocks)>10_000:return None
+    usage=[0]*len(stocks)
+    for j,a,q in plan:usage[j]+=q
+    available=[None if s['avail'] is None else s['avail']-usage[j] for j,s in enumerate(stocks)]
+    offer=sorted(range(len(stocks)),key=lambda j:(stocks[j]['L'],stocks[j]['cost'],j));parts=cp['parts'];rows=[];moved=False
+    for j,a,q in plan:
+        if time.monotonic()>=end:return None
+        s=stocks[j];eligible=[k for k in offer if stocks[k]['L']<s['L'] and stocks[k]['material']==s['material'] and (available[k] is None or available[k]>=q)]
+        if eligible:
+            load=sum(parts[i]['w']*c for i,c in enumerate(a) if c)
+            k=next((k for k in eligible if stocks[k]['C']>=load),None)
+            if k is not None:
+                if available[j] is not None:available[j]+=q
+                if available[k] is not None:available[k]-=q
+                j=k;moved=True
+        rows.append((j,a,q))
+    return rows if moved else None
+
+def solve(cp,time_limit,incumbent=None,*,work_limit=12_000_000,policy="latency"):
     start=time.monotonic()
     if type(time_limit) not in (int,float) or not isfinite(time_limit) or not 0<=time_limit<=rt.MAX_BUDGET_S:raise ValueError('invalid_solver_budget')
+    if policy not in ('latency','research'):raise ValueError('invalid_policy')
     if type(work_limit) is not int or not 0<=work_limit<=100_000_000:raise ValueError('invalid_work_limit')
     end=start+time_limit;trace=[];witnesses=[];reason='invalid_or_unavailable_snapshot';ledger=None;legacy={};budget=Budget(end,work_limit)
     def result():
-        out={'engine':ENGINE_VERSION,'status':'feasible' if ledger and ledger.best is not None else 'unknown','levels_proven':0,'search_complete':False,'canonical_hash':ledger.cp['hash'] if ledger else None,'duration_s':time.monotonic()-start,'stop_reason':reason,'k_metrics':{'work':budget.work,'limit':budget.limit,'phases':trace},'k_research_witnesses':witnesses}
+        out={'engine':ENGINE_VERSION,'status':'feasible' if ledger and ledger.best is not None else 'unknown','levels_proven':0,'search_complete':False,'canonical_hash':ledger.cp['hash'] if ledger else None,'duration_s':time.monotonic()-start,'stop_reason':reason,'k_metrics':{'work':budget.work,'limit':budget.limit,'phases':trace,'policy':policy},'k_research_witnesses':witnesses}
         if ledger and ledger.best is not None:out['plan']=ledger.best.plan
         if ledger and ledger.source=='baseline':out.update(legacy)
         return out
@@ -64,21 +104,51 @@ def solve(cp,time_limit,incumbent=None,*,work_limit=12_000_000):
     # merely to allocate a fixed new research slice.
     reserve=min(.08,time_limit*.04);search_end=end-reserve
     try:
-        t=time.monotonic();raw=baseline.solve(portfolio.private_snapshot(local),max(0,end-t),None if ledger.best is None else ledger.private_best().plan)
+        t=time.monotonic()
+        with guard.capture(local) as receipt:
+            raw=baseline.solve(portfolio.private_snapshot(local),max(0,end-t),None if ledger.best is None else ledger.private_best().plan)
+        checked=guard.receipt_for(receipt,local,raw.get('plan')) if type(raw) is dict else None
+        receipt.clear()
         if type(raw) is dict and raw.get('plan') is not None and raw.get('canonical_hash')==local['hash']:
-            action=ledger.retain(raw['plan'],'baseline')
+            if checked is not None:
+                from .canonical import objective_key
+                key=objective_key(local['objectives'],checked.values)
+                if ledger.key is None or key<ledger.key:
+                    ledger.best,ledger.key,ledger.source=checked,key,'baseline';action='retained'
+                else:action='equal' if key==ledger.key else 'rejected_worse'
+            else:action=ledger.retain(raw['plan'],'baseline')
             if action=='retained':
                 for key in ('research_witnesses','distinct_research'):
                     if type(raw.get(key)) is dict:
                         if key=='research_witnesses':
                             legacy[key]={name:w for name,w in raw[key].items() if name in ('count_witness','conditional_witness') and type(w) is dict and w.get('hash')==local['hash'] and w.get('format')=='implicit-master-research/v1'}
                         elif raw[key].get('product_levels_proven')==0:legacy[key]=raw[key]
-        trace.append({'name':'baseline','wall_s':time.monotonic()-t,'winner':ledger.source});reason='baseline_returned'
+        trace.append({'name':'baseline','wall_s':time.monotonic()-t,'winner':ledger.source,'receipt_reused':checked is not None});reason='baseline_returned'
+        # Release the nonwinning response/receipt before additional work.
+        raw=None;checked=None
     except (guard.PlanStop,MemoryError,ValueError,TypeError,KeyError,IndexError,ArithmeticError):reason='baseline_stopped'
     # New phases spend only time not used by baseline. Work limit shared.
     # Existing exact witnesses are retained when the plan is unchanged.
     # Do not repeat an exact purchase-prefix proof if capacity/lattice already
     # establishes it. This is a scheduling decision only, not proof authority.
+    # No speculative postprocessing on time-saturated jobs or on an already
+    # completed specialized research face. A reported proof is NEVER trusted
+    # as product authority; this only prevents redundant speculative work.
+    if ledger.best is not None and policy=='latency':
+        # A cheap, proven-direction substitution is allowed only with unused
+        # time, and is itself bounded to a short slice. No speculative LP.
+        if time.monotonic()<min(search_end,start+time_limit*.85):
+            try:
+                cut=min(search_end,time.monotonic()+.005)
+                candidate=shorten_stock(local,ledger.best,cut)
+                if candidate is not None and time.monotonic()<cut:
+                    action,_=ledger.offer(candidate,'stock_substitution',cutoff=cut)
+                    if action=='retained':trace.append({'name':'stock_substitution','candidate':action})
+            except (guard.PlanStop,MemoryError,ValueError,ArithmeticError,TypeError,IndexError,KeyError):pass
+        return result()
+    if time.monotonic()>=min(search_end,start+time_limit*.85):return result()
+    if ledger.best is not None and (legacy.get('distinct_research',{}).get('complete') or legacy.get('research_witnesses') or (trace and ledger.best.values['distinct_patterns']==1)):
+        return result()
     needed=True
     if ledger.best and local['parts'] and local['objectives'][0]=='stock_count':
         try:
@@ -102,7 +172,7 @@ def solve(cp,time_limit,incumbent=None,*,work_limit=12_000_000):
                 plan,meta=recover(local,sol2,ledger.best,budget);rec['conditional_candidate']=ledger.retain(plan,'conditional_master')
         except (Stop,guard.PlanStop,MemoryError,ValueError,TypeError,KeyError,IndexError,ArithmeticError) as ex:rec['stop']='work_or_resource_limit' if isinstance(ex,Stop) else 'kernel_stopped'
         rec['wall_s']=time.monotonic()-t;trace.append(rec)
-    if ledger.best and 'distinct_patterns' in local['objectives'] and time.monotonic()<min(search_end,start+time_limit*.85):
+    if ledger.best and 'distinct_patterns' in local['objectives'] and len(ledger.best.plan)>len(local['parts'])+len(local['stocks'])+1 and time.monotonic()<min(search_end,start+time_limit*.85):
         t=time.monotonic();budget.end=min(search_end,t+min(.1,time_limit*.05))
         try:
             plan,meta=support.reduce(local,ledger.best,budget)

@@ -1,0 +1,40 @@
+"""Research-only adapter for the actual TASK014 Hub child contract.
+No auto registration, network, deployment or product proof authority.
+The existing Hub must still independently publish/verify/certify every plan.
+"""
+import time
+from . import exact_k_runtime as runtime,exact_runtime as rt,exact_plan_guard as guard
+from .canonical import objective_key
+ENGINE_VERSION='lo-exact-k-adapter/0.1.0-research'
+SUPPORTED_OBJECTIVES=rt.OBJECTIVES
+HUB_SEGMENT_BUDGET=100_000
+
+def version():return ENGINE_VERSION
+
+def hub_admitted(cp,plan):
+    # Same coarse admission as TASK014 hub._evaluate. Geometry and demand
+    # remain the Hub verifier's responsibility; this is just early admission.
+    if type(plan) not in (tuple,list) or len(plan)>20_000:return False
+    if len(plan)*len(cp['parts'])>guard.MAX_DENSE_CELLS:return False
+    segments=0
+    for j,a,q in plan:
+        if type(j) is not int or not 0<=j<len(cp['stocks']) or type(q) is not int or q<=0 or type(a) not in (tuple,list) or len(a)!=len(cp['parts']):return False
+        segments+=2*sum(a)+6
+        if segments>HUB_SEGMENT_BUDGET:return False
+    return True
+
+def solve(cp,time_limit,incumbent=None):
+    start=time.monotonic();out=runtime.solve(cp,time_limit,incumbent,policy='latency');p=out.get('plan')
+    # Keep adapter envelope narrow: no unverified research witnesses or
+    # search completion claims cross this boundary. No solver proof authority.
+    result={'engine':ENGINE_VERSION,'status':'unknown','levels_proven':0,'search_complete':False,'stop_reason':'adapter_no_candidate'}
+    try:
+        if p is not None and out.get('canonical_hash')==cp.get('hash') and hub_admitted(cp,p):
+            result.update(status='feasible',plan=p,stop_reason='adapter_candidate')
+            return result
+        if incumbent is not None and time.monotonic()<start+time_limit:
+            local=rt.snapshot(cp);checked=guard.check(local,incumbent,start+time_limit,publication=True)
+            if checked and hub_admitted(local,checked.plan):result.update(status='feasible',plan=checked.plan,stop_reason='adapter_incumbent_retained')
+        if 'plan' not in result and p is not None:result['stop_reason']='adapter_publication_admission'
+    except (rt.AdmissionError,guard.PlanStop,MemoryError,ArithmeticError,TypeError,ValueError,KeyError,IndexError):pass
+    return result

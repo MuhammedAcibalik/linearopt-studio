@@ -49,7 +49,7 @@ def fill(w, demand, capacity, slots, order, end, *, memory=DP_BYTES, stats=None,
     ids = [i for i in order if demand[i] and w[i] <= capacity]
     if not ids or slots <= 0:
         return ()
-    g = gcd(*(w[i] for i in ids)); cap = capacity//g
+    widths=[w[i] for i in ids]; g=gcd(*widths); cap=capacity//g; smallest=min(widths)
     # For primal construction only: conservative adaptive lattice rounding.
     # Rounding UP the widths and DOWN the capacity can omit patterns but cannot
     # admit an infeasible pattern. The exact physical quantities never change.
@@ -63,9 +63,9 @@ def fill(w, demand, capacity, slots, order, end, *, memory=DP_BYTES, stats=None,
     def fallback():
         if stats is not None: stats['greedy_fills'] = stats.get('greedy_fills',0)+1
         return _greedy(w,demand,capacity,slots,ids,end)
-    if unit > DP_LATTICE_BYTES or 8*unit > memory or slots < min(sum(demand[i] for i in ids),capacity//min(w[i] for i in ids)):
+    if unit > DP_LATTICE_BYTES or 8*unit > memory or slots < min(sum(demand[i] for i in ids),capacity//smallest):
         return fallback()
-    mask = (1 << (cap+1))-1; bits = 1; trace = []
+    top=cap+1; mask=(1<<top)-1; bits=1;trace=[];full=False
     for i in ids:
         checkpoint(end)
         width=(w[i]+g-1)//g; left=min(demand[i],cap//width); b=1
@@ -77,23 +77,21 @@ def fill(w, demand, capacity, slots, order, end, *, memory=DP_BYTES, stats=None,
                 if (len(trace)+9)*unit > memory:
                     return fallback()
                 trace.append((i,q,shift,bits));bits=nxt
-            if bits.bit_length()==cap+1:
-                break
-        if bits.bit_length()==cap+1:
-            break
-    v=bits.bit_length()-1; a=Counter()
+                if bits.bit_length()==top:full=True;break
+        if full:break
+    v=bits.bit_length()-1; a={}
     for i,q,shift,prev in reversed(trace):
         checkpoint(end)
         if (prev >> v)&1:
             continue
-        a[i]+=q;v-=shift
+        a[i]=a.get(i,0)+q;v-=shift
     if v != 0:
         raise ArithmeticError('subset_sum_trace')
     if approximate:
         free=capacity-sum(w[i]*q for i,q in a.items());remaining_slots=slots-sum(a.values())
-        for i in (ids if free>=min(w[i] for i in ids) and remaining_slots else ()):
-            checkpoint(end);q=min(demand[i]-a[i],free//w[i],remaining_slots)
-            if q:a[i]+=q;free-=q*w[i];remaining_slots-=q
+        for i in (ids if free>=smallest and remaining_slots else ()):
+            checkpoint(end);q=min(demand[i]-a.get(i,0),free//w[i],remaining_slots)
+            if q:a[i]=a.get(i,0)+q;free-=q*w[i];remaining_slots-=q
             if not free or not remaining_slots:break
         # Safe one-piece exchanges use the original 0.01 mm units. They
         # improve the coarse proposal without changing piece cardinality.
@@ -106,15 +104,14 @@ def fill(w, demand, capacity, slots, order, end, *, memory=DP_BYTES, stats=None,
                     pos=bisect_right(ascending,(w[i]+free,len(w)))-1
                     while pos>=0 and ascending[pos][0]>w[i]+gain:
                         width,j=ascending[pos]
-                        if demand[j]>a[j]:move=(i,j);gain=width-w[i];break
+                        if demand[j]>a.get(j,0):move=(i,j);gain=width-w[i];break
                         pos-=1
                     if gain==free:break
                 if not move:break
-                i,j=move;a[i]-=1;a[j]+=1;free-=gain
+                i,j=move;a[i]-=1;a[j]=a.get(j,0)+1;free-=gain
                 if not free:break
     if stats is not None: stats['dp_fills']=stats.get('dp_fills',0)+1
     return tuple(sorted((i,q) for i,q in a.items() if q))
-
 
 def groups(cp):
     mats={}

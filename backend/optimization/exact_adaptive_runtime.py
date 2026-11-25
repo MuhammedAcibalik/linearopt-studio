@@ -61,5 +61,7 @@ def solve(cp,time_limit,incumbent=None):
     except (guard.PlanStop,MemoryError,ValueError,TypeError,IndexError,KeyError,ArithmeticError) as exc:
         reason='search_memory_error' if isinstance(exc,MemoryError) else 'runtime_candidate_stopped'
     out={'engine':ENGINE_VERSION,'status':'feasible' if best is not None else 'unknown','levels_proven':0,'search_complete':False,'canonical_hash':local['hash'],'stop_reason':reason,'duration_s':time.monotonic()-start,'research_metrics':metrics}
-    if best is not None:out['plan']=best.plan
+    if best is not None:
+        guard.record_final(local,best)
+        out['plan']=best.plan
     return out
