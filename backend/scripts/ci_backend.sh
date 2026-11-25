@@ -53,7 +53,7 @@ fi
     MATH_ORACLE_EVIDENCE_PATH="$RUNNER_TEMP/math-oracle.json" \
     /tmp/linearopt-ci-python/bin/python -m pytest tests/test_authorization.py tests/test_data_integrity.py \
       tests/test_optimization.py tests/test_worker_reliability.py tests/test_mathematical_oracle.py \
-      tests/test_proof_adversarial.py tests/test_performance_algorithms.py \
+      tests/test_proof_adversarial.py tests/test_performance_algorithms.py tests/test_exact_multiplicity.py tests/test_exact_structural.py tests/test_exact_wide.py tests/test_exact_fill_core.py tests/test_exact_runtime.py tests/test_exact_resource_efficiency.py tests/test_exact_universe.py \
       tests/test_operational_integrity.py tests/test_operational_security.py tests/test_disaster_recovery.py \
       tests/test_organization_entitlements.py tests/test_staging_gates.py tests/test_soak_reliability.py \
       tests/test_managed_jobs.py tests/test_large_job_http.py tests/test_cloud_run_wire.py \
