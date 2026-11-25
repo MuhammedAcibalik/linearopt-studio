@@ -163,9 +163,9 @@ def capacity(cgroup=Path("/sys/fs/cgroup"), meminfo=Path("/proc/meminfo"), affin
 
 
 def execution_budget(job):
-    from optimization.hub import SOLVERS, SOLVER_MEMORY_MB
+    from optimization.hub import SOLVERS, SOLVER_MEMORY_MB, unsupported_requirements
     cp = job["canonical"]
-    compat = [k for k, v in SOLVERS.items() if set(cp["objectives"]) <= v["objectives"] and set(cp["constraints"]) <= v["constraints"]]
+    compat = [k for k in SOLVERS if not unsupported_requirements(cp, k)]
     if job.get("mode") != "adaptive" and job.get("solvers"):
         compat = [k for k in compat if k in job["solvers"] or k == "exact"]
     memory_mb = HUB_MEMORY_MB + SPAWN_OVERHEAD_MB + sum(SOLVER_MEMORY_MB[k] for k in compat)

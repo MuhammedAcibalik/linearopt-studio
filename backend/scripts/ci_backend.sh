@@ -12,13 +12,20 @@ set -euo pipefail
 ci_docker=(env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH
   docker --host=unix:///var/run/docker.sock)
 ci_cpu_limit=4
+ci_memory_limit=5g
+ci_full_portfolio=0
+case "${1:-}" in
+  '') ;;
+  full-exact-portfolio) ci_memory_limit=9g; ci_full_portfolio=1 ;;
+  *) echo 'Unknown backend qualification lane' >&2; exit 1 ;;
+esac
 # GNU nproc honors OpenMP thread hints. Probe hardware affinity independently
 # from OMP_NUM_THREADS=1, which must continue to limit native solver threads.
 for ci_capacity in "$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc)" "$("${ci_docker[@]}" info --format '{{.NCPU}}')"; do
   [[ "$ci_capacity" =~ ^[1-9][0-9]*$ ]] || { echo 'Cannot verify runner CPU capacity' >&2; exit 1; }
   if (( ci_capacity < ci_cpu_limit )); then ci_cpu_limit=$ci_capacity; fi
 done
-printf '::notice title=Backend container limits::memory=5GiB cpus=%s\n' "$ci_cpu_limit"
+printf '::notice title=Backend container limits::memory=%s cpus=%s\n' "$ci_memory_limit" "$ci_cpu_limit"
 
 ci_trust_args=()
 if [[ -n "${CODEX_PROXY_CERT:-}" ]]; then
@@ -28,13 +35,13 @@ if [[ -n "${CODEX_PROXY_CERT:-}" ]]; then
 fi
 
 "${ci_docker[@]}" run --rm --init \
-  --user "$(id -u):$(id -g)" --memory 5g --cpus "$ci_cpu_limit" \
+  --user "$(id -u):$(id -g)" --memory "$ci_memory_limit" --cpus "$ci_cpu_limit" \
   --network "container:$MONGODB_CONTAINER" \
   --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" --volume "$RUNNER_TEMP:$RUNNER_TEMP:rw" \
   --mount "type=bind,src=$RUNNER_TEMP/mongodb-tools,dst=/run/mongodb-tools,readonly" \
   --mount "type=bind,src=$RUNNER_TEMP/prometheus-tools,dst=/run/prometheus-tools,readonly" \
   --workdir "$GITHUB_WORKSPACE/backend" \
-  --env RUNNER_TEMP --env RUN_PERF_BENCHMARK --env RUN_DEVELOPMENT_SOAK --env PYTHONDONTWRITEBYTECODE=1 \
+  --env RUNNER_TEMP --env RUN_FULL_EXACT_PORTFOLIO="$ci_full_portfolio" --env RUN_PERF_BENCHMARK --env RUN_DEVELOPMENT_SOAK --env PYTHONDONTWRITEBYTECODE=1 \
   --env AUTHZ_TEST_MONGO_URL=mongodb://127.0.0.1:27018 --env MONGO_URL=mongodb://127.0.0.1:27018 \
   --env RECOVERY_TEST_MONGO_URL=mongodb://127.0.0.1:27019 \
   --env PROMETHEUS_BIN=/run/prometheus-tools/prometheus --env PROMTOOL_BIN=/run/prometheus-tools/promtool \
@@ -48,11 +55,18 @@ fi
     python -c "import sys; assert sys.version_info[:3] == (3, 11, 17), sys.version; print(sys.version)"
     python -m venv /tmp/linearopt-ci-python
     /tmp/linearopt-ci-python/bin/python -m pip install --disable-pip-version-check --no-cache-dir -r requirements.txt
+    if [ "$RUN_FULL_EXACT_PORTFOLIO" = 1 ]; then
+      export EXACT_INTEGRATION_EVIDENCE="$RUNNER_TEMP/exact-integration"
+      mkdir -p "$EXACT_INTEGRATION_EVIDENCE"
+      exec /tmp/linearopt-ci-python/bin/python -m pytest \
+        "tests/test_solver_integration.py::test_worker_operator_flag_with_real_portfolio_api_and_mongo[full]" \
+        -q --tb=short -p no:cacheprovider --junitxml="$RUNNER_TEMP/exact-full-portfolio.xml"
+    fi
     /tmp/linearopt-ci-python/bin/python scripts/export_openapi.py --check
     WORKER_EVIDENCE_PATH="$RUNNER_TEMP/worker-measurements.json" \
     MATH_ORACLE_EVIDENCE_PATH="$RUNNER_TEMP/math-oracle.json" \
     /tmp/linearopt-ci-python/bin/python -m pytest tests/test_authorization.py tests/test_data_integrity.py \
-      tests/test_optimization.py tests/test_worker_reliability.py tests/test_mathematical_oracle.py \
+      tests/test_optimization.py tests/test_solver_integration.py tests/test_worker_reliability.py tests/test_mathematical_oracle.py \
       tests/test_proof_adversarial.py tests/test_performance_algorithms.py tests/test_exact_multiplicity.py tests/test_exact_structural.py tests/test_exact_wide.py tests/test_exact_fill_core.py tests/test_exact_runtime.py tests/test_exact_resource_efficiency.py tests/test_exact_universe.py \
       tests/test_operational_integrity.py tests/test_operational_security.py tests/test_disaster_recovery.py \
       tests/test_organization_entitlements.py tests/test_staging_gates.py tests/test_soak_reliability.py \

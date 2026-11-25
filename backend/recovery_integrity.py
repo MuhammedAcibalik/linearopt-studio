@@ -25,6 +25,12 @@ def _native_integers(value):
     return value
 
 
+def verify_stored_result(canonical, result):
+    """Replay a MongoDB record through the unmodified mathematical verifier."""
+    from optimization.certification import verify_result
+    return verify_result(_native_integers(canonical), _native_integers(result))
+
+
 def validate(database):
     """Count defects only. Never print organization IDs, records or financial data."""
     issues = {}

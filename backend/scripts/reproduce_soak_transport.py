@@ -16,7 +16,7 @@ import httpx
 from staging_support import database,TCPGate,start_api_process,worker,headers,save
 from soak_diagnostics import HttpObserver,ResourceSampler,http_client,client_policy
 from staging_soak import SMALL
-from optimization.certification import verify_result
+from recovery_integrity import verify_stored_result
 
 
 def run(args):
@@ -81,7 +81,7 @@ def run(args):
                     job=api.db.jobs.find_one({'id':first.json()['id']})
                     if job['state']=='COMPLETED':break
                     time.sleep(.05)
-                assert job['state']=='COMPLETED' and verify_result(job['canonical'],job['result'])
+                assert job['state']=='COMPLETED' and verify_stored_result(job['canonical'],job['result'])
                 report['actual_optimization_and_replay']={'independently_verified':True,'job_count':api.db.jobs.count_documents({})}
                 # Lose the actual 201 response after the server has committed it.
                 # Same-key replay goes to the other real API, never a new key.
@@ -103,7 +103,7 @@ def run(args):
                         accepted=api.db.jobs.find_one({'id':accepted['id']})
                         if accepted['state']=='COMPLETED':break
                         time.sleep(.05)
-                    assert accepted['state']=='COMPLETED' and verify_result(accepted['canonical'],accepted['result'])
+                    assert accepted['state']=='COMPLETED' and verify_stored_result(accepted['canonical'],accepted['result'])
                     report['controlled_ack_loss']={'failure':detail,'replay_status':replay.status_code,
                         'single_job_for_key':True,'independently_verified':True,'proxy':ack_gate.snapshot()}
                 finally:ack_gate.close()

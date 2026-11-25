@@ -22,7 +22,7 @@ from staging_support import database,TCPGate,worker,start_api_process,stop_worke
 import httpx
 from job_store import JobStore,TERMINAL
 from worker_resources import capacity,marked_processes,terminate_execution
-from optimization.certification import verify_result
+from recovery_integrity import verify_stored_result
 from soak_diagnostics import HttpObserver,ResourceSampler,http_client,client_policy,quantiles,read_journal
 from soak_scheduler import SchedulerCanary
 
@@ -256,7 +256,7 @@ def run(args):
                 if args.require_hard and job.get('execution_metrics',{}).get('duration_s') is not None:
                     assert job['execution_metrics']['hard_memory_enforced'] is True
                 if job['state']=='COMPLETED':
-                    assert result.get('certification') and verify_result(job['canonical'],result)
+                    assert result.get('certification') and verify_stored_result(job['canonical'],result)
                     report['certified_results_verified']+=1
                 if job['state']=='FAILED':
                     code=job.get('failure_code','unknown')

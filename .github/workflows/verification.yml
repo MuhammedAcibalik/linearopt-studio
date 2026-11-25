@@ -2,7 +2,7 @@ name: Authorization, integrity, workers and mathematical correctness
 
 on:
   push:
-    branches: [dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation, feat/task-009a-visual-quality, feat/task-009b-ux-acceptance, feat/task-009c-localization-catalog-ux, codex/linearopt-next-leap, feat/task-011-adaptive-mathematical-intelligence, feat/task-012-adaptive-search-intelligence, feat/task-013-intelligent-column-search, feat/task-014-mathematical-intelligence-proof, feat/task-015-exact-engine-evolution, feat/task-015-k-final-qualification]
+    branches: [dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation, feat/task-009a-visual-quality, feat/task-009b-ux-acceptance, feat/task-009c-localization-catalog-ux, codex/linearopt-next-leap, feat/task-011-adaptive-mathematical-intelligence, feat/task-012-adaptive-search-intelligence, feat/task-013-intelligent-column-search, feat/task-014-mathematical-intelligence-proof, feat/task-015-exact-engine-evolution, feat/task-015-k-final-qualification, feat/task-015l-integrated-solver-qualification]
   pull_request:
     branches: [main, dev/phase-1-1-hardening, feat/task-006-modern-stack, feat/task-007-managed-cloud, feat/task-007a-managed-execution, feat/task-007b-release-preflight, feat/task-009-uiux-transformation, feat/task-009a-visual-quality, feat/task-009b-ux-acceptance, feat/task-009c-localization-catalog-ux]
   workflow_dispatch:
@@ -19,6 +19,11 @@ on:
         type: boolean
       development_soak:
         description: Run a strict 3600-second supervised Development workload after all backend tests; NOT hard containment
+        required: false
+        default: false
+        type: boolean
+      exact_full_portfolio:
+        description: Run the four-solver Worker qualification with 4 CPUs and a 9 GiB test container
         required: false
         default: false
         type: boolean
@@ -205,6 +210,9 @@ jobs:
       - name: Test authorization, integrity, workers and mathematical certification
         run: |
           bash backend/scripts/ci_backend.sh 2>&1 | tee "$RUNNER_TEMP/backend-execution.log"
+      - name: Qualify the full Exact research portfolio when requested
+        if: inputs.exact_full_portfolio
+        run: bash backend/scripts/ci_backend.sh full-exact-portfolio
       - name: Require the actual complete Development hour when requested
         if: always() && inputs.development_soak
         run: |
@@ -260,7 +268,7 @@ jobs:
               print("::notice title=Backend bootstrap failure context::" + json.dumps(detail).replace("%", "%25"))
               raise SystemExit("Backend JUnit evidence missing; inspect the failed prerequisite/test step")
           cases = list(ElementTree.parse(path).getroot().iter("testcase"))
-          required = ("test_authorization", "test_data_integrity", "test_optimization", "test_worker_reliability", "test_mathematical_oracle", "test_proof_adversarial", "test_performance_algorithms", "test_exact_multiplicity", "test_exact_structural", "test_exact_wide", "test_exact_fill_core", "test_exact_runtime", "test_exact_resource_efficiency", "test_exact_universe", "test_operational_integrity", "test_operational_security", "test_disaster_recovery", "test_organization_entitlements", "test_staging_gates", "test_soak_reliability", "test_managed_jobs", "test_large_job_http", "test_cloud_run_wire")
+          required = ("test_authorization", "test_data_integrity", "test_optimization", "test_solver_integration", "test_worker_reliability", "test_mathematical_oracle", "test_proof_adversarial", "test_performance_algorithms", "test_exact_multiplicity", "test_exact_structural", "test_exact_wide", "test_exact_fill_core", "test_exact_runtime", "test_exact_resource_efficiency", "test_exact_universe", "test_operational_integrity", "test_operational_security", "test_disaster_recovery", "test_organization_entitlements", "test_staging_gates", "test_soak_reliability", "test_managed_jobs", "test_large_job_http", "test_cloud_run_wire")
           if not cases or not all(any(module in c.get("classname", "") for c in cases) for module in required):
               raise SystemExit("Required backend suites are missing from JUnit evidence")
           counts = {"passed": 0, "skipped": 0, "failed": 0, "errors": 0}
@@ -361,6 +369,8 @@ jobs:
           name: synthetic-backend-results
           path: |
             ${{ runner.temp }}/backend-results.xml
+            ${{ runner.temp }}/exact-full-portfolio.xml
+            ${{ runner.temp }}/exact-integration/*.json
             ${{ runner.temp }}/development-soak.json
             ${{ runner.temp }}/kernel-oom.json
             ${{ runner.temp }}/backend-execution.log

@@ -12,12 +12,13 @@ from tempfile import TemporaryDirectory
 from . import certification, exact_engine, physical, verifier, primal
 from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
-from .solver_process import (MIB, SolverMailbox, classify_exit, exception_reason, job_memory_events,
+from .solver_process import (MIB, SolverMailbox, classify_exit, exact_research_enabled, exception_reason, job_memory_events,
                              linux_metrics, own_metrics, private_json, signal_name)
 
 HUB_VERSION = "lo-solver-hub/0.4.0"
 SOLVER_MEMORY_MB = {"exact": 768, "highs": 1024, "ortools": 1536, "cg": 1024}  # virtual-memory caps per solver process
 MAX_PARALLEL_SOLVERS = 4
+RESEARCH_CONSTRUCT_FRACTION = 0.2
 SOLVERS = {
     "exact": {"name": "LinearOpt Exact Engine", "module": "optimization.exact_engine",
               "objectives": exact_engine.SUPPORTED_OBJECTIVES, "constraints": {"max_pieces_per_pattern"}},
@@ -42,11 +43,12 @@ def capabilities():
     return out
 
 
-def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=None):
+def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=None, solver_deadline=None):
     # Release reserved headroom after traceback unwinding so a MemoryError
     # can still be reported synchronously under the unchanged RLIMIT_AS.
     emergency = bytearray(MIB)
-    version = exact_engine.ENGINE_VERSION if key == "exact" else None
+    research = key == "exact" and exact_research_enabled()
+    version = exact_engine.ENGINE_VERSION if key == "exact" and not research else None
     failure = None
     started = time.monotonic()
     try:
@@ -61,8 +63,11 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
             raise RuntimeError("injected solver exception")
         if inject == "timeout":
             time.sleep(budget + 120)
-        mod = importlib.import_module(SOLVERS[key]["module"])
+        module = "optimization.exact_k_hub_adapter" if research else SOLVERS[key]["module"]
+        mod = importlib.import_module(module)
         version = mod.version() if hasattr(mod, "version") else version
+        if research and solver_deadline is not None:
+            budget = min(budget, max(0, solver_deadline - time.monotonic()))
         res = mod.solve(cp, budget, incumbent)
         if inject == "invalid_output" and res.get("plan"):
             stock, counts, reps = res["plan"][0]
@@ -236,11 +241,18 @@ def presolve(cp):
     return diags
 
 
+def unsupported_requirements(cp, key):
+    solver = SOLVERS[key]
+    objectives = solver["objectives"]
+    if key == "exact" and exact_research_enabled():
+        objectives = objectives | {"reusable_remnant"}
+    return (set(cp["objectives"]) - objectives) | (set(cp["constraints"]) - solver["constraints"])
+
+
 def select(cp, mode, requested):
-    objs, cons = set(cp["objectives"]), set(cp["constraints"])
     compat, incompatible = [], []
-    for k, v in SOLVERS.items():
-        missing = sorted((objs - v["objectives"]) | (cons - v["constraints"]))
+    for k in SOLVERS:
+        missing = sorted(unsupported_requirements(cp, k))
         (incompatible.append({"solver": k, "reason": f"unsupported: {missing}"}) if missing else compat.append(k))
     rationale = f"mode={mode}; capability-compatible: {compat}"
     if mode == "adaptive":
@@ -294,7 +306,14 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         res["diagnostics"] = diags
 
     candidates = []
-    inc = exact_engine.construct(cp, deadline=t0 + min(5, time_limit))
+    limit = min(time_limit, 10) if mode == "fast" else time_limit
+    use_exact_research = exact_research_enabled()
+    construct_budget = min(5, time_limit)
+    # The older constructive pass can spend almost the full short budget on
+    # high-diversity jobs. Give the opt-in solver a share of the same deadline.
+    if use_exact_research and not unsupported_requirements(cp, "exact"):
+        construct_budget = min(construct_budget, limit * RESEARCH_CONSTRUCT_FRACTION)
+    inc = exact_engine.construct(cp, deadline=t0 + construct_budget)
     if inc:
         pub, rep, key = _evaluate(cp, inc)
         if key is not None:
@@ -336,8 +355,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             res["strategy"].update(selected=[], stop_reason="verified_full_proof_before_launch")
             on_event({"stage": "VERIFYING", "message": "Checking the independently proven incumbent"})
             return _complete(cp, res, t0, "GLOBAL_OPTIMAL", best, proof)
-    budget = min(time_limit, 10) if mode == "fast" else time_limit
-    budget = max(0.5, budget - (time.monotonic() - t0))
+    budget = max(0.5, limit - (time.monotonic() - t0))
     ctx = mp.get_context("spawn")
     from worker_resources import capacity
     parallel = min(MAX_PARALLEL_SOLVERS, max(1, capacity().cpu_units // 1000))
@@ -363,8 +381,9 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     def launch(key, directory):
         inj = inject.get(key) if inject.get(key) in INJECTIONS else None
         mailbox = SolverMailbox(Path(directory) / f"{key}.json")
+        kwargs = {"solver_deadline": min(solver_deadline, t0 + limit)} if key == "exact" and use_exact_research else {}
         p = ctx.Process(target=_child, args=(key, cp, max(.01, solver_deadline - time.monotonic()),
-                                             inc, inj, mailbox, None, os.getpid()), daemon=True)
+                                             inc, inj, mailbox, None, os.getpid()), kwargs=kwargs, daemon=True)
         memory_at_launch[key] = job_memory_events()
         launched[key] = time.monotonic()
         p.start()
@@ -372,7 +391,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         observations[key] = {"pid": p.pid, "solver": key, "canonical_hash": cp["hash"],
                              "part_types": len(cp["parts"]), "stock_types": len(cp["stocks"]),
                              "total_demand": sum(part["d"] for part in cp["parts"]),
-                             "version": exact_engine.ENGINE_VERSION if key == "exact" else None,
+                             "version": exact_engine.ENGINE_VERSION if key == "exact" and not use_exact_research else None,
                              "requested_rlimit_as_bytes": SOLVER_MEMORY_MB[key] * MIB,
                              "reason": "running", "exit_code": None, "signal": None,
                              "verified_incumbent_retained": inc is not None}

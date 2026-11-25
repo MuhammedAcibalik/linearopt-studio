@@ -45,7 +45,7 @@ def run(args):
     from staging_support import database,headers,start_api_process,stop_worker,save
     from job_store import JobStore,submission_id,request_fingerprint,TERMINAL
     from optimization.canonical import canonicalize,ProblemIn
-    from optimization.certification import verify_result
+    from recovery_integrity import verify_stored_result
     import httpx
     from test_authorization import SMALL
     workers=[];api_process=None;executions=set()
@@ -92,7 +92,7 @@ def run(args):
                     'kernel_peak_bytes':m.get('hard_memory_peak_bytes'),'oom_kills':m.get('oom_kills',0),
                     'descendant_membership_samples':m.get('descendant_membership_samples',0)})
             healthy=submit(org='T1');oom=submit('oom')
-            good=terminal(healthy);assert good['result_status']=='GLOBAL_OPTIMAL';assert verify_result(good['canonical'],good['result'])
+            good=terminal(healthy);assert good['result_status']=='GLOBAL_OPTIMAL';assert verify_stored_result(good['canonical'],good['result'])
             check(good,'native optimization and unrelated job health')
             failed=terminal(oom);assert failed['failure_code']=='execution_oom' and failed['execution_metrics']['oom_kills']>=1
             check(failed,'kernel OOM controlled failure')

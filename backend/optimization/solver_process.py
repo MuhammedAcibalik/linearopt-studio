@@ -11,6 +11,17 @@ import tempfile
 MAX_REPLY_BYTES = 96 * 1024 * 1024
 MIB = 1024 * 1024
 CLOCK_TICKS = os.sysconf("SC_CLK_TCK")
+EXACT_RESEARCH_ENV = "LINEAROPT_EXACT_RESEARCH_MODE"
+EXACT_RESEARCH_MODE = "k-close-v1"
+
+
+def exact_research_enabled():
+    """Allow research selection only in an explicitly configured local runtime."""
+    return (
+        os.environ.get(EXACT_RESEARCH_ENV) == EXACT_RESEARCH_MODE
+        and not os.environ.get("LINEAROPT_MANAGED_ROLE")
+        and not os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_")
+    )
 
 
 class ReplyTooLarge(ValueError):

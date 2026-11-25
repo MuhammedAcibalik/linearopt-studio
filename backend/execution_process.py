@@ -12,7 +12,8 @@ import time
 
 from worker_resources import marked_processes, process_info, terminate_execution
 import containment
-from optimization.solver_process import signal_name
+from optimization.solver_process import (EXACT_RESEARCH_ENV, EXACT_RESEARCH_MODE,
+                                         exact_research_enabled, signal_name)
 
 MAX_RESULT_BYTES = 8 * 1024 * 1024
 MAX_EVENT_BYTES = 4096
@@ -84,6 +85,8 @@ class Execution:
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8",
                "PYTHONPATH": str(Path(__file__).parent), "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1",
                "MKL_NUM_THREADS": "1", "NUMEXPR_NUM_THREADS": "1", "LINEAROPT_EXECUTION_ID": self.execution_id}
+        if exact_research_enabled():
+            env[EXACT_RESEARCH_ENV] = EXACT_RESEARCH_MODE
         gate_read = gate_write = None
         try:
             if hard_required:
