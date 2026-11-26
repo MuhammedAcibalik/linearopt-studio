@@ -77,8 +77,11 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
             counts[next(i for i, count in enumerate(counts) if count)] -= 1
             res["plan"][0] = (stock, tuple(counts), reps)
             res["status"], res["levels_proven"] = "optimal", len(cp["objectives"])
+        serialization_s = None
         if research and isinstance(res.get("plan"), (tuple, list)):
+            encoding_started = time.monotonic()
             res["plan"] = sparse_plan.encode(cp, res["plan"])
+            serialization_s = round(time.monotonic() - encoding_started, 6)
     except Exception as exc:
         failure = type(exc).__name__
     del emergency
@@ -97,6 +100,8 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
             "memo_entries", "memo_limit", "bound_cache_hits", "bound_cache_misses") if k in res}
         diagnostics.update(solve_s=solve_s, process_setup_s=round(solving - started, 6),
                            mailbox_write_started_ns=time.monotonic_ns())
+        if serialization_s is not None:
+            diagnostics["plan_encoding_s"] = serialization_s
         res.update(version=version, peak_rss_mb=round(diagnostics["peak_rss_bytes"] / MIB, 1),
                    cpu_s=diagnostics["cpu_s"], process_observation=diagnostics)
         report = (key, "ok", res)
@@ -229,6 +234,7 @@ def _complete(cp, res, started, status, best=None, proof=None):
 def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=None):
     """Shared production/test aggregation: only independently checked evidence has proof authority."""
     started = started or time.monotonic()
+    selection_started = time.monotonic()
     res = res if res is not None else {"hub": HUB_VERSION, "objectives": cp["objectives"], "attempts": [], "diagnostics": [], "limitations": []}
     best = min(candidates, key=lambda c: c["key"]) if candidates else None
     for candidate in candidates:
@@ -236,8 +242,11 @@ def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=No
         if n and best and candidate["key"][:n] != best["key"][:n]:
             res["diagnostics"].append(candidate["solver"] + ": solver proof claim contradicted by a verified candidate")
     proof_started = time.monotonic()
-    proof = certification.certify(cp, best["key"] if best else None, duals, is_cancelled=is_cancelled)
-    res.setdefault("timings", {})["certification_s"] = round(time.monotonic() - proof_started, 4)
+    timings = res.setdefault("timings", {})
+    timings["selection_final_s"] = round(proof_started - selection_started, 6)
+    proof = certification.certify(cp, best["key"] if best else None, duals,
+                                  is_cancelled=is_cancelled, timings=timings)
+    timings["certification_s"] = round(time.monotonic() - proof_started, 4)
     if is_cancelled and is_cancelled():
         return _complete(cp, res, started, "CANCELLED")
     if not best:
@@ -318,7 +327,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
            "mode": mode, "objectives": objs, "attempts": [], "diagnostics": [], "limitations": [],
            "fallback_activated": False, "timings": {}}
 
-    initial = certification.initial_proof(cp)
+    initial = certification.initial_proof(cp, timings=res["timings"])
     res["timings"]["first_independent_bound_s"] = round(time.monotonic() - t0, 4)
     if initial["guarantee"] == "independent_infeasibility":
         return _complete(cp, res, t0, "PROVEN_INFEASIBLE", proof=initial)

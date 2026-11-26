@@ -201,6 +201,8 @@ class Worker:
                 self.metrics["peak_hub_rss_bytes"] = max(self.metrics.get("peak_hub_rss_bytes", 0), metrics["hub_peak_rss_bytes"])
                 self.metrics["peak_solver_children_rss_bytes"] = max(self.metrics.get("peak_solver_children_rss_bytes", 0), metrics["solver_children_peak_rss_bytes"])
             metrics["queue_s"] = max(0, claim.get("queue_wait_ms", 0)) / 1000
+            if "worker_acquisition_s" in claim:
+                metrics["worker_acquisition_s"] = claim["worker_acquisition_s"]
             if outcome is not None:
                 output_started = outcome.get("output_started_ns")
                 if type(output_started) is int and 0 <= output_started <= read_finished:
@@ -266,9 +268,11 @@ class Worker:
         """Consume a single dispatch intent and reuse normal solver supervision."""
         from managed_jobs import consume_attempt
         arm_subreaper()
+        acquiring = time.monotonic()
         claim = await self.io(consume_attempt, self.store, token)
         if not claim:
             return 3
+        claim["worker_acquisition_s"] = round(time.monotonic() - acquiring, 6)
         if stop is not None and stop.is_set():
             await self.io(self.store.fail, claim, "worker_shutdown", retryable=True)
             return 143
@@ -325,6 +329,7 @@ class Worker:
                 if totals["reserved_memory_bytes"] or totals["reserved_cpu_units"]:
                     break  # Drain active jobs for this fair-queue head; avoid small-job backfill starvation.
                 continue
+            acquiring = time.monotonic()
             claim = await self.io(self.store.claim, candidate, self.worker_id, key)
             if not claim:
                 self.metrics["claim_conflict"] += 1
@@ -332,6 +337,7 @@ class Worker:
                     self.pending_resources.discard(key)
                 continue
             self.pending_resources.discard(key)
+            claim["worker_acquisition_s"] = round(time.monotonic() - acquiring, 6)
             self.metrics["claim_success"] += 1
             self.metrics["running"] += 1
             self.active[key] = {"job_id": claim["id"], "org_id": claim["org_id"], "generation": claim["execution_generation"]}

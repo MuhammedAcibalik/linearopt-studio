@@ -88,6 +88,8 @@ class Execution:
                "MKL_NUM_THREADS": "1", "NUMEXPR_NUM_THREADS": "1", "LINEAROPT_EXECUTION_ID": self.execution_id}
         if exact_research_enabled():
             env[EXACT_RESEARCH_ENV] = EXACT_RESEARCH_MODE
+        if os.environ.get("LINEAROPT_FARLEY_V4_WRITE") == "false":
+            env["LINEAROPT_FARLEY_V4_WRITE"] = "false"
         gate_read = gate_write = None
         try:
             if hard_required:

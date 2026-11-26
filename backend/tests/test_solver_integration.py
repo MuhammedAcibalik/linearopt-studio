@@ -313,3 +313,28 @@ def test_repeated_opt_in_jobs_release_all_processes_and_admissions(api, store):
     finally:
         receipt("worker-repeat-memory", samples)
         stop_worker(worker)
+
+
+@pytest.mark.parametrize("write_v4", [True, False])
+def test_worker_persists_high_stock_certificate_and_operator_can_disable_writes(api, store, write_v4):
+    problem = {**PORTFOLIO, "stocks": [
+        *PORTFOLIO["stocks"],
+        *[{"code": f"S{i:02}", "length_mm": 116 + i, "quantity": 1, "unit_cost": 10 + i}
+          for i in range(30)],
+    ]}
+    cp = canonicalize(ProblemIn(**problem))
+    job = seed(store, api, key=f"farley-v4-{write_v4}", canonical=cp, input=problem,
+               solvers=["exact"], time_limit_s=3)
+    env = OPT_IN if write_v4 else {**OPT_IN, "LINEAROPT_FARLEY_V4_WRITE": "false"}
+    worker = process(api, "worker", job, execution_env=env)
+    try:
+        assert worker.stdout.readline().strip() == "READY"
+        doc = wait_for(store, job["id"], lambda j: j["state"] in ("COMPLETED", "FAILED"), timeout=20)
+        assert doc["state"] == "COMPLETED" and verified(cp, doc["result"])
+        formats = {c["format"] for c in doc["result"]["certification"]["certificates"]}
+        assert ("farley/v4" in formats) is write_v4
+        assert doc["execution_metrics"]["worker_acquisition_s"] >= 0
+        wait_for_admission_release(store, doc)
+        receipt(f"worker-farley-v4-write-{write_v4}", persisted_receipt(doc))
+    finally:
+        stop_worker(worker)

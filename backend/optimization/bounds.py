@@ -364,17 +364,158 @@ def _separated_bound(cp, kind, profits, node_limit, dynamic):
                 z = min(z, count_bound)
             if z:
                 offers.append((Fraction(cost, z), z, stock["avail"]))
-        value = Fraction(0)
-        for rate, z, available in sorted(offers, key=lambda offer: offer[0]):
-            take = remaining if available is None else min(remaining, z * available)
-            value += take * rate
-            remaining -= take
-            if not remaining:
-                break
-        if remaining:
-            return None  # this proposal cannot yield a usable finite bound
-        total += ceil(value)
+        value = _fractional_cover(remaining, offers)
+        if value is None:
+            return None
+        total += value
     return total
+
+
+def _fractional_cover(remaining, offers):
+    value = Fraction(0)
+    for rate, ceiling, available in sorted(offers, key=lambda offer: offer[0]):
+        take = remaining if available is None else min(remaining, ceiling * available)
+        value += take * rate
+        remaining -= take
+        if not remaining:
+            return ceil(value)
+    return None
+
+
+# The following work limits are part of the farley/v4 replay contract.
+V4_QUERY_NODES = 131_072
+V4_DP_CELLS = 250_000
+V4_BITSET_WORK = 32_000_000
+
+
+def _shared_prices(items, capacities, slots):
+    """Exact at-most-capacity queries on one gcd lattice, or decline before allocation."""
+    width = capacities[-1]
+    if width > 200_000:
+        return None
+    groups = []
+    for weight, limit, profit in items:
+        left, take = min(limit, width // weight, slots), 1
+        while left:
+            count = min(left, take)
+            groups.append((count * weight, count, count * profit))
+            left -= count
+            take *= 2
+    binding = slots < min(sum(q for _, q, _ in items), width // min(w for w, _, _ in items))
+    ref_weight, _, ref_profit = items[0]
+    proportional = all(p * ref_weight == ref_profit * w for w, _, p in items)
+    if proportional and not binding and width * len(groups) <= V4_BITSET_WORK:
+        bits = 1
+        mask = (1 << (width + 1)) - 1
+        for weight, _, _ in groups:
+            bits = (bits | (bits << weight)) & mask
+        return {cap: ((bits & ((1 << (cap + 1)) - 1)).bit_length() - 1) * ref_profit // ref_weight
+                for cap in capacities}
+    layers = slots + 1 if binding else 1
+    if width > 20_000 or (width + 1) * layers * max(1, len(groups)) > V4_DP_CELLS:
+        return None
+    values = [[0] * (width + 1) for _ in range(layers)]
+    for weight, count, profit in groups:
+        if not binding:
+            count = 0
+        for n in range(layers - 1, count - 1, -1):
+            current, previous = values[n], values[n - count]
+            for cap in range(width, weight - 1, -1):
+                current[cap] = max(current[cap], previous[cap - weight] + profit)
+    return {cap: values[-1][cap] for cap in capacities}
+
+
+def pricing_ceilings(items, capacities, slots=None, checkpoint=lambda: None):
+    """Return capacity -> (valid profit ceiling, exact).
+
+    Items are (positive padded width, finite demand, signed integer profit).
+    The empty pattern is allowed in the relaxation, so nonpositive profits
+    cannot improve the maximum. No stock identity or availability is merged.
+    """
+    checkpoint()
+    capacities = sorted(set(capacities))
+    if not capacities:
+        return {}
+    grouped = {}
+    for weight, limit, profit in items:
+        if profit > 0 and limit > 0 and weight <= capacities[-1]:
+            grouped[weight, profit] = grouped.get((weight, profit), 0) + limit
+    if not grouped:
+        return dict.fromkeys(capacities, (0, True))
+    unit = reduce(gcd, (weight for weight, _ in grouped))
+    items = [(weight // unit, limit, profit) for (weight, profit), limit in sorted(grouped.items())]
+    normalized = sorted({cap // unit for cap in capacities})
+    weights, bounds, profits = zip(*items)
+    demand, minimum = sum(bounds), min(weights)
+    max_count = min(demand, normalized[-1] // minimum)
+    slots = max_count if slots is None else min(slots, max_count)
+    if not slots:
+        return dict.fromkeys(capacities, (0, True))
+    shared = _shared_prices(items, normalized, slots)
+    if shared is not None:
+        checkpoint()
+        return {cap: (shared[cap // unit], True) for cap in capacities}
+
+    by_profit = sorted(zip(profits, weights, bounds), reverse=True)
+    node_limit = min(4096, V4_QUERY_NODES // len(normalized))
+    prices = {}
+    for cap in normalized:
+        checkpoint()
+        # The deterministic fallback is an upper bound even if the integer
+        # search reaches its node limit. Never label an incomplete search exact.
+        value, exact, _ = knapsack_upper(profits, weights, bounds, cap, node_limit=node_limit,
+                                        fast_search=True, dynamic=False)
+        if slots < min(demand, cap // minimum):
+            left, cardinality = slots, 0
+            for profit, weight, limit in by_profit:
+                if weight <= cap:
+                    take = min(left, limit, cap // weight)
+                    cardinality += profit * take
+                    left -= take
+                    if not left:
+                        break
+            value, exact = min(value, cardinality), False
+        prices[cap] = value, exact
+    checkpoint()
+    return {cap: prices[cap // unit] for cap in capacities}
+
+
+def certify_integer(cp, kind, profits, separated, checkpoint=lambda: None):
+    """farley/v4 only. Historical certificate versions keep their own pricing."""
+    if (kind not in ("stock_count", "material_cost", "total_stock_length")
+            or len(profits) != len(cp["parts"])
+            or any(type(p) is not int or p < 0 or p.bit_length() > 1024 for p in profits)):
+        return None
+    items, offers = {}, {}
+    for part, profit in zip(cp["parts"], profits):
+        if profit:
+            items.setdefault(part["material"], []).append((part["w"], part["d"], profit))
+    for stock, cost in zip(cp["stocks"], bar_costs(cp, kind)):
+        if stock["avail"] != 0 and stock["material"] in items:
+            offers.setdefault(stock["material"], []).append((stock["C"], stock["avail"], cost))
+    if not items or items.keys() - offers.keys():
+        return None
+    total, demand, max_ratio = 0, 0, None
+    for material, group in items.items():
+        stock = offers[material]
+        cover = sum(q * p for _, q, p in group)
+        ceilings = pricing_ceilings(group, [cap for cap, _, _ in stock],
+                                    cp["constraints"].get("max_pieces_per_pattern"), checkpoint)
+        usable = [(ceilings[cap][0], avail, cost) for cap, avail, cost in stock if ceilings[cap][0]]
+        if not usable:
+            return None
+        if separated:
+            value = _fractional_cover(cover, [(Fraction(cost, price), price, avail) for price, avail, cost in usable])
+            if value is None:
+                return None
+            total += value
+        else:
+            if any(cost == 0 for _, _, cost in usable):
+                return None
+            ratio = max(Fraction(price, cost) for price, _, cost in usable)
+            max_ratio = ratio if max_ratio is None else max(max_ratio, ratio)
+            demand += cover
+    return total if separated else ceil(Fraction(demand) / max_ratio)
 
 
 def scaled(y):

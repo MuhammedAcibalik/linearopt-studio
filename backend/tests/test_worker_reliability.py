@@ -45,7 +45,7 @@ def process(api, mode, job, uri=TEST_URI, execution_env=None):
            "CLERK_PUBLISHABLE_KEY": "", "MONGO_URL": uri, "DB_NAME": api.db.name,
            "CORS_ORIGINS": "http://127.0.0.1:3000"}
     if execution_env:
-        assert set(execution_env)<={'LINEAROPT_EXECUTION_MODE','LINEAROPT_CGROUP_ROOT','LINEAROPT_JOB_MEMORY_MB','LINEAROPT_EXACT_RESEARCH_MODE'}
+        assert set(execution_env)<={'LINEAROPT_EXECUTION_MODE','LINEAROPT_CGROUP_ROOT','LINEAROPT_JOB_MEMORY_MB','LINEAROPT_EXACT_RESEARCH_MODE','LINEAROPT_FARLEY_V4_WRITE'}
         env.update(execution_env)
     return subprocess.Popen([sys.executable, str(Path(__file__).with_name("worker_process_tools.py")),
                              mode, uri, api.db.name, job["org_id"], job["id"]],

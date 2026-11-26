@@ -11,6 +11,7 @@ from fractions import Fraction
 from collections import OrderedDict
 from hashlib import sha256
 from itertools import product
+import os
 import json
 from math import ceil
 import time
@@ -23,6 +24,9 @@ MAX_PATTERNS = 512
 MAX_STATES = 5000
 MAX_CERT_BYTES = 1024 * 1024
 PRICING_NODES = 4096
+FARLEY_FORMATS = ("farley/v1", "farley/v2", "farley/v3", "farley/v4")
+INTEGER_PRICING_MIN_STOCKS = 32
+INTEGER_PRICING_SECONDS = 0.85
 CONDITIONAL_SECONDS = 0.25
 CONDITIONAL_OBJECTIVES = {"material_cost", "total_stock_length", "scrap_length", "reusable_remnant"}
 PURCHASE_PREFIXES = {"material_cost", "total_stock_length"}
@@ -335,7 +339,7 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
             checkpoint()
             _require(lower is not None and integer(value) and value == lower - offset)
             return value
-        if kind in ("farley/v1", "farley/v2", "farley/v3"):
+        if kind in FARLEY_FORMATS:
             from . import bounds
             profits, objective = certificate["profits"], certificate["objective"]
             _require(objective in ("stock_count", "material_cost", "total_stock_length"))
@@ -345,13 +349,20 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
             # never a solver proposal or mutable certificate. Snapshot validation
             # above binds every demand/rule/availability/price to this hash.
             # Formats are separate keys, and strict ints prevent bool/float aliases.
-            cache_key = (cp["hash"], kind, objective, tuple(profits))
+            separated = kind == "farley/v3"
+            if kind == "farley/v4":
+                _require(set(certificate) == {"format", "canonical_hash", "objective", "profits", "value", "separated"})
+                separated = certificate["separated"]
+                _require(type(separated) is bool)
+            cache_key = (cp["hash"], kind, objective, tuple(profits), separated)
             if cache_key in _checked_farley:
                 value = _checked_farley[cache_key]
                 _checked_farley.move_to_end(cache_key)
+            elif kind == "farley/v4":
+                value = bounds.certify_integer(cp, objective, profits, separated)
             else:
                 value = bounds.certify(cp, objective, profits, node_limit=PRICING_NODES,
-                                       dynamic=kind != "farley/v1", separated=kind == "farley/v3")
+                                       dynamic=kind != "farley/v1", separated=separated)
             _require(value is not None and integer(certificate["value"]) and value == certificate["value"])
             _checked_farley[cache_key] = value
             if len(_checked_farley) > CHECKED_BOUND_CACHE:
@@ -399,8 +410,11 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
         raise Uncertified("invalid_certificate") from None
 
 
-def initial_proof(cp):
+def initial_proof(cp, *, timings=None):
+    started = time.monotonic()
     validate_snapshot(cp)
+    if timings is not None:
+        timings["canonical_validation_s"] = round(time.monotonic() - started, 6)
     necessary = necessary_infeasibility(cp)
     if necessary:
         check_certificate(cp, necessary)
@@ -425,7 +439,7 @@ def evaluate_certificates(cp, certificates, key=None, deadline=None, is_cancelle
         elif kind in ("relaxation/v1", "relaxation/v2"):
             for o, v in value.items():
                 lower[o] = max(lower.get(o, v), v)
-        elif kind in ("farley/v1", "farley/v2", "farley/v3"):
+        elif kind in FARLEY_FORMATS:
             o = certificate["objective"]
             lower[o] = max(lower.get(o, value), value)
             if o == "total_stock_length" and cp["rules"]["rmin"] == 0:
@@ -580,10 +594,26 @@ def _stock_count_profits(cp):
             previous = profits
 
 
+def _integer_pricing_enabled(cp):
+    return (sum(s["avail"] != 0 for s in cp["stocks"]) >= INTEGER_PRICING_MIN_STOCKS
+            and os.environ.get("LINEAROPT_FARLEY_V4_WRITE") != "false")
+
+
+def _farley_candidate(cp, objective, profits, separated, integer_pricing, checkpoint=lambda: None):
+    from . import bounds
+    if integer_pricing:
+        value = bounds.certify_integer(cp, objective, profits, separated, checkpoint)
+        certificate = {"format": "farley/v4", "separated": separated}
+    else:
+        value = bounds.certify(cp, objective, profits, node_limit=PRICING_NODES, separated=separated)
+        certificate = {"format": "farley/v3" if separated else "farley/v2"}
+    if value is None:
+        return None
+    return {**certificate, "canonical_hash": cp["hash"], "objective": objective, "profits": profits, "value": value}
+
+
 def early_stock_proof(cp, initial, key, deadline, is_cancelled):
     """Cheap proof probe for a verified incumbent. Incomplete evidence never stops search."""
-    from . import bounds
-
     if len(key) < 2 or cp["objectives"][0] != "stock_count" or cp["objectives"][1] not in CONDITIONAL_OBJECTIVES:
         return None
     certificates = list(initial["certificates"])
@@ -593,10 +623,10 @@ def early_stock_proof(cp, initial, key, deadline, is_cancelled):
         if old != key[0]:
             for profits in _stock_count_profits(cp):
                 _check_work(deadline, is_cancelled)
-                value = bounds.certify(cp, "stock_count", profits, node_limit=PRICING_NODES, separated=True)
-                if value == key[0]:
-                    certificates.append({"format": "farley/v3", "canonical_hash": cp["hash"],
-                                         "objective": "stock_count", "profits": profits, "value": value})
+                certificate = _farley_candidate(cp, "stock_count", profits, True, _integer_pricing_enabled(cp),
+                                                lambda: _check_work(deadline, is_cancelled))
+                if certificate is not None and certificate["value"] == key[0]:
+                    certificates.append(certificate)
                     break
             else:
                 return None
@@ -610,10 +640,11 @@ def early_stock_proof(cp, initial, key, deadline, is_cancelled):
     return _finish_proof(cp, {**initial, "certificates": certificates}, key, assessment, [])
 
 
-def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None):
+def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *, timings=None):
     proof = initial_proof(cp)
     certificates = proof["certificates"]
     rejected = []
+    pricing_started = time.monotonic()
     if proof["guarantee"] != "independent_infeasibility":
         from . import bounds
         # Profit vectors are untrusted. The claimed LP objective is never used.
@@ -627,16 +658,26 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None):
                      or any(s["avail"] not in (None, 0) for s in cp["stocks"])
                      or "max_pieces_per_pattern" in cp["constraints"])
 
+        integer_pricing = _integer_pricing_enabled(cp)
+        pricing_deadline = pricing_started + INTEGER_PRICING_SECONDS
+        interrupted = False
+
         def add_farley(objective, profits, stricter_than=None):
-            use_separation = separated and objective == primary
-            value = bounds.certify(cp, objective, profits, node_limit=PRICING_NODES, separated=use_separation)
-            if value is None:
+            nonlocal interrupted
+            if interrupted or len(certificates) >= 15:
+                return True
+            try:
+                certificate = _farley_candidate(cp, objective, profits, separated and objective == primary,
+                                                integer_pricing, lambda: _check_work(pricing_deadline, is_cancelled))
+            except Uncertified:
+                interrupted = True
+                rejected.append("integer_pricing_interrupted")
+                return True
+            if certificate is None:
                 return False
             # Keep one slot for the independently enumerated certificate.
-            if len(certificates) < 15 and (stricter_than is None or value > stricter_than):
-                certificates.append({"format": "farley/v3" if use_separation else "farley/v2",
-                                     "canonical_hash": cp["hash"], "objective": objective,
-                                     "profits": profits, "value": value})
+            if stricter_than is None or certificate["value"] > stricter_than:
+                certificates.append(certificate)
             return True
 
         for objective in sorted(needed):
@@ -662,6 +703,8 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None):
                         raise ValueError()
                 except (ValueError, TypeError, OverflowError):
                     rejected.append("invalid_or_vacuous_dual")
+        if timings is not None:
+            timings["pricing_s"] = round(time.monotonic() - pricing_started, 6)
         if enumerate_small:
             try:
                 certificate = enumerated_certificate(cp)
