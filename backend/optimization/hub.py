@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import certification, exact_engine, physical, verifier, primal
+from . import certification, exact_engine, physical, verifier, primal, sparse_plan
 from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
 from .solver_process import (MIB, SolverMailbox, classify_exit, exact_research_enabled, exception_reason, job_memory_events,
@@ -68,13 +68,17 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
         version = mod.version() if hasattr(mod, "version") else version
         if research and solver_deadline is not None:
             budget = min(budget, max(0, solver_deadline - time.monotonic()))
+        solving = time.monotonic()
         res = mod.solve(cp, budget, incumbent)
+        solve_s = round(time.monotonic() - solving, 6)
         if inject == "invalid_output" and res.get("plan"):
             stock, counts, reps = res["plan"][0]
             counts = list(counts)
             counts[next(i for i, count in enumerate(counts) if count)] -= 1
             res["plan"][0] = (stock, tuple(counts), reps)
             res["status"], res["levels_proven"] = "optimal", len(cp["objectives"])
+        if research and isinstance(res.get("plan"), (tuple, list)):
+            res["plan"] = sparse_plan.encode(cp, res["plan"])
     except Exception as exc:
         failure = type(exc).__name__
     del emergency
@@ -91,6 +95,8 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
         diagnostics["search"] = {k: res[k] for k in (
             "nodes", "max_search_depth", "search_depth_limit", "patterns_generated", "pattern_generation_s",
             "memo_entries", "memo_limit", "bound_cache_hits", "bound_cache_misses") if k in res}
+        diagnostics.update(solve_s=solve_s, process_setup_s=round(solving - started, 6),
+                           mailbox_write_started_ns=time.monotonic_ns())
         res.update(version=version, peak_rss_mb=round(diagnostics["peak_rss_bytes"] / MIB, 1),
                    cpu_s=diagnostics["cpu_s"], process_observation=diagnostics)
         report = (key, "ok", res)
@@ -105,18 +111,29 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
 
 def publish(cp, plan):
     pats = []
-    for idx, (s, counts, reps) in enumerate(sorted(plan, key=lambda x: (-x[2], x[0], x[1]))):
+    sparse = isinstance(plan, sparse_plan.SparsePlan)
+    rows = sorted(plan.rows, key=lambda x: (-x[2], *sparse_plan.ordering(x))) if sparse else sorted(plan, key=lambda x: (-x[2], x[0], x[1]))
+    for idx, (s, counts, reps) in enumerate(rows):
         st = cp["stocks"][s]
+        positive = counts if sparse else ((i, c) for i, c in enumerate(counts) if c)
         pats.append({"id": f"P{idx + 1:03d}", "stock": st["code"], "material": st["material"], "stock_length": st["L"],
                      "repetitions": reps,
-                     "counts": {cp["parts"][i]["code"]: c for i, c in enumerate(counts) if c},
-                     "segments": physical.layout(cp, s, counts), "metrics": physical.metrics(cp, s, counts)})
+                     "counts": {cp["parts"][i]["code"]: c for i, c in positive},
+                     "segments": physical.sparse_layout(cp, s, counts) if sparse else physical.layout(cp, s, counts),
+                     "metrics": physical.sparse_metrics(cp, s, counts) if sparse else physical.metrics(cp, s, counts)})
     return {"units": "0.01mm", "patterns": pats}
 
 
 def _evaluate(cp, plan):
     """Publish + independently verify. Returns (published, report, key) or (None, report, None)."""
     rejected = {"valid": False, "errors": ["invalid or oversized raw solver plan"], "objective_values": {}}
+    if isinstance(plan, sparse_plan.SparsePlan):
+        pub = publish(cp, plan)
+        rep = verifier.verify_plan(cp, pub)
+        if rep["valid"] and rep["objective_values"] != sparse_plan.objectives(cp, plan):
+            rep["valid"] = False
+            rep["errors"].append("objective recomputation mismatch between generator and verifier")
+        return pub, rep, objective_key(cp["objectives"], rep["objective_values"]) if rep["valid"] else None
     if not isinstance(plan, (list, tuple)) or len(plan) > 20000:
         return None, rejected, None
     segments = 0
@@ -155,12 +172,20 @@ def inspect_evidence(cp, solver, payload):
     att["levels_proven"] = 0  # independently certified levels belong to the Hub, never the adapter
     candidate = None
     if payload.get("plan") is not None:
-        pub, report, key = _evaluate(cp, payload["plan"])
+        evaluation_started = time.monotonic()
+        plan = payload["plan"]
+        if type(plan) is dict and solver == "exact" and exact_research_enabled():
+            try:
+                plan = sparse_plan.decode(cp, plan)
+            except ValueError:
+                plan = None
+        pub, report, key = _evaluate(cp, plan)
+        att["candidate_evaluation_s"] = round(time.monotonic() - evaluation_started, 6)
         att.update(verified=key is not None, objective=list(key) if key is not None else None)
         if key is None:
             att["verification_errors"] = report["errors"][:5]
         else:
-            candidate = {"solver": solver, "plan": payload["plan"], "published": pub, "report": report, "key": key,
+            candidate = {"solver": solver, "plan": plan, "published": pub, "report": report, "key": key,
                          "reported_levels": att["solver_reported_levels"] or 0}
             if "objective" in payload and payload["objective"] != list(key):
                 att["reported_objective_rejected"] = True
@@ -190,7 +215,9 @@ def _complete(cp, res, started, status, best=None, proof=None):
                 res["bounds"] = {"objective": cp["objectives"][0], "upper": upper, "lower": lower,
                     "normalization": "minimization_key", "gap": 0.0 if upper == lower else (upper - lower) / abs(upper) if upper else None}
     verify_started = time.monotonic()
-    certification.verify_result(cp, res)
+    replay_timings = {}
+    certification.verify_result(cp, res, timings=replay_timings)
+    res["timings"]["hub_replay"] = replay_timings
     res["timings"]["final_verification_s"] = round(time.monotonic() - verify_started, 4)
     res["timings"]["total_s"] = round(time.monotonic() - started, 4)
     if proof:
@@ -275,6 +302,8 @@ def select(cp, mode, requested):
 
 
 def _solution_hash(plan):
+    if isinstance(plan, sparse_plan.SparsePlan):
+        return plan.solution_hash()
     body = sorted([[s, list(c), r] for s, c, r in plan])
     return hashlib.sha256(json.dumps(body).encode()).hexdigest()
 
@@ -314,9 +343,11 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     if use_exact_research and not unsupported_requirements(cp, "exact"):
         construct_budget = min(construct_budget, limit * RESEARCH_CONSTRUCT_FRACTION)
     inc = exact_engine.construct(cp, deadline=t0 + construct_budget)
+    inc_key = None
     if inc:
         pub, rep, key = _evaluate(cp, inc)
         if key is not None:
+            inc_key = key
             candidates.append({"solver": "constructive", "plan": inc, "published": pub, "report": rep, "key": key,
                                "levels": 0})
             res["timings"]["first_feasible_s"] = round(time.monotonic() - t0, 4)
@@ -332,7 +363,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     if improved is not None and improved != inc:
         pub, rep, key = _evaluate(cp, improved)
         if key is not None and (not candidates or key < min(c["key"] for c in candidates)):
-            inc = improved
+            inc, inc_key = improved, key
             candidates.append({"solver": "constructive", "plan": inc, "published": pub, "report": rep, "key": key})
             res["timings"]["best_incumbent_s"] = round(time.monotonic() - t0, 4)
             on_event({"stage": "INCUMBENT", "message": "Verified deterministic local improvement", "objective": list(key)})
@@ -383,7 +414,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         mailbox = SolverMailbox(Path(directory) / f"{key}.json")
         kwargs = {"solver_deadline": min(solver_deadline, t0 + limit)} if key == "exact" and use_exact_research else {}
         p = ctx.Process(target=_child, args=(key, cp, max(.01, solver_deadline - time.monotonic()),
-                                             inc, inj, mailbox, None, os.getpid()), kwargs=kwargs, daemon=True)
+                                             inc.dense() if isinstance(inc, sparse_plan.SparsePlan) else inc,
+                                             inj, mailbox, None, os.getpid()), kwargs=kwargs, daemon=True)
         memory_at_launch[key] = job_memory_events()
         launched[key] = time.monotonic()
         p.start()
@@ -416,17 +448,25 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             o["reason"] = classify_exit(p.exitcode, forced, events)
             return {"cancelled": "cancelled", "proof_race": "stopped", "supervisor_deadline": "timeout"}.get(forced, "crashed"), o
         try:
+            read_started = time.monotonic_ns()
+            wire_bytes = mailboxes[key].path.stat().st_size
             returned_key, outcome, payload = mailboxes[key].read()
             if returned_key != key or outcome not in ("ok", "error", "ipc_error", "resource_limited"):
                 raise ValueError("invalid solver reply identity")
         except (OSError, ValueError, MemoryError):
             o["reason"] = "ipc_result_missing" if not mailboxes[key].path.exists() else "ipc_result_invalid"
             return "ipc_error", o
+        read_finished = time.monotonic_ns()
         o.update(payload.pop("process_observation", {}) if outcome == "ok" else payload)
+        write_started = o.pop("mailbox_write_started_ns", None)
+        o["mailbox_bytes"] = wire_bytes
+        o["mailbox_read_s"] = (read_finished - read_started) / 1e9
+        if type(write_started) is int and 0 <= write_started <= read_started:
+            o["mailbox_transfer_s"] = (read_finished - write_started) / 1e9
         return outcome, payload if outcome == "ok" else o
 
     def record(key, outcome, payload):
-        nonlocal full_proof, inc
+        nonlocal full_proof, inc, inc_key
         if outcome != "ok":
             att = {"solver": key, "name": SOLVERS[key]["name"], "outcome": outcome, "error": payload["reason"]}
         else:
@@ -441,8 +481,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                 duals[key] = ys
             if candidate:
                 candidates.append(candidate)
-                if inc is None or candidate["key"] < objective_key(objs, physical.objective_values(cp, inc)):
-                    inc = candidate["plan"]
+                if inc_key is None or candidate["key"] < inc_key:
+                    inc, inc_key = candidate["plan"], candidate["key"]
                     res["timings"]["best_incumbent_s"] = round(time.monotonic() - t0, 4)
                     on_event({"stage": "INCUMBENT", "solver": key, "message": "Improved independently verified plan",
                               "objective": list(candidate["key"])})

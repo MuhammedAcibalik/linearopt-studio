@@ -77,7 +77,8 @@ class Execution:
         self.peak_total_rss = 0
         self.started = time.monotonic()
         payload = {k: claim.get(k) for k in ("canonical", "mode", "solvers", "time_limit_s", "inject_failures")}
-        payload.update(parent_pid=os.getpid(), watchdog_s=watchdog_s, socket_fd=self.child_socket.fileno())
+        payload.update(parent_pid=os.getpid(), watchdog_s=watchdog_s, socket_fd=self.child_socket.fileno(),
+                       execution_created_s=self.started)
         fd = os.open(self.input_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w") as stream:
             json.dump(payload, stream)

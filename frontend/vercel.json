@@ -22,7 +22,8 @@
       "feat/task-014-mathematical-intelligence-proof": false,
       "feat/task-015-exact-engine-evolution": false,
       "feat/task-015-k-final-qualification": false,
-      "feat/task-015l-integrated-solver-qualification": false
+      "feat/task-015l-integrated-solver-qualification": false,
+      "feat/task-015l-evidence-audit": false
     }
   },
   "rewrites": [

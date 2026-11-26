@@ -7,12 +7,18 @@ Head/tail groups exist only when h>0 / t>0. Pattern feasible iff sum(l_i + k) <=
 
 
 def metrics(cp, s_idx, counts):
+    parts = cp["parts"]
+    return _metrics(cp, s_idx, sum(counts), sum(parts[i]["l"] * c for i, c in enumerate(counts) if c))
+
+
+def sparse_metrics(cp, s_idx, pairs):
+    return _metrics(cp, s_idx, sum(c for _, c in pairs), sum(cp["parts"][i]["l"] * c for i, c in pairs))
+
+
+def _metrics(cp, s_idx, n, parts_len):
     s = cp["stocks"][s_idx]
     r = cp["rules"]
     k, h, t, rmin = r["k"], r["h"], r["t"], r["rmin"]
-    parts = cp["parts"]
-    n = sum(counts)
-    parts_len = sum(parts[i]["l"] * c for i, c in enumerate(counts) if c)
     load = parts_len + k * (n - 1)
     leftover = s["W"] - load
     final_kerf = min(k, leftover) if leftover > 0 else 0
@@ -67,6 +73,10 @@ def objective_values(cp, patterns):
 
 
 def layout(cp, s_idx, counts):
+    return sparse_layout(cp, s_idx, ((i, c) for i, c in enumerate(counts) if c))
+
+
+def sparse_layout(cp, s_idx, pairs):
     s = cp["stocks"][s_idx]
     r = cp["rules"]
     k, h, t, rmin = r["k"], r["h"], r["t"], r["rmin"]
@@ -85,10 +95,10 @@ def layout(cp, s_idx, counts):
     if h:
         add("head_trim", h)
         add("kerf", k)
-    order = sorted([i for i, c in enumerate(counts) if c], key=lambda i: -parts[i]["l"])
+    order = sorted(pairs, key=lambda pair: -parts[pair[0]]["l"])
     first = True
-    for i in order:
-        for _ in range(counts[i]):
+    for i, count in order:
+        for _ in range(count):
             if not first:
                 add("kerf", k)
             add("part", parts[i]["l"], parts[i]["code"])

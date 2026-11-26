@@ -204,6 +204,11 @@ def test_worker_operator_flag_with_real_portfolio_api_and_mongo(api, store, solv
                     with pytest.raises(certification.Uncertified):
                         verify_stored_result(doc["canonical"], tampered)
                 assert doc["execution_metrics"]["orphans_remaining"] == 0
+                assert doc["execution_metrics"]["queue_s"] >= 0
+                assert doc["execution_metrics"]["result_transfer_s"] >= 0
+                assert result["timings"]["execution_child"]["startup_s"] > 0
+                assert result["timings"]["execution_child"]["physical_s"] > 0
+                assert result["timings"]["execution_child"]["certificate_replay_s"] >= 0
                 assert doc["execution_generation"] == 1 and "RUNNING" in {event["stage"] for event in doc["events"]}
                 assert http.get("/api/jobs/" + job["id"], headers=api.headers("foreign", "B")).status_code == 404
                 assert http.get("/api/jobs/" + job["id"], headers=api.headers()).status_code == 200

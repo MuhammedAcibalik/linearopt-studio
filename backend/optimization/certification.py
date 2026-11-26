@@ -677,13 +677,14 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None):
     return _finish_proof(cp, proof, key, assessment, rejected)
 
 
-def verify_result(cp, result):
+def verify_result(cp, result, *, timings=None):
     """Second boundary before storage: recheck primal AND the published guarantee."""
     from .verifier import verify_plan
     from .canonical import objective_key
     status = result.get("status")
     _require(status in ("GLOBAL_OPTIMAL", "FEASIBLE_NOT_PROVEN", "PROVEN_INFEASIBLE", "UNKNOWN", "FAILED", "CANCELLED"))
     key = None
+    physical_started = time.monotonic()
     if result.get("plan") is not None:
         report = verify_plan(cp, result["plan"])
         _require(report["valid"])
@@ -692,6 +693,9 @@ def verify_result(cp, result):
         _require(len(vector) == len(cp["objectives"]))
         for i, o in enumerate(cp["objectives"]):
             _require(vector[i].get("key") == o and integer(vector[i].get("value")) and vector[i]["value"] == report["objective_values"][o])
+    proof_started = time.monotonic()
+    if timings is not None:
+        timings["physical_s"] = round(proof_started - physical_started, 6)
     proof = result.get("certification")
     if status == "FEASIBLE_NOT_PROVEN":
         _require(key is not None)
@@ -724,4 +728,6 @@ def verify_result(cp, result):
             _require(key is not None and assessment["levels_proven"] == len(cp["objectives"]) and not assessment["infeasible"])
         if status == "PROVEN_INFEASIBLE":
             _require(key is None and assessment["infeasible"])
+    if timings is not None:
+        timings["certificate_s"] = round(time.monotonic() - proof_started, 6)
     return True

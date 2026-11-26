@@ -173,6 +173,7 @@ class Worker:
                                     telemetry.increment("worker_crash")
                             else:
                                 outcome = await self.io(execution.result)
+                                read_finished = time.monotonic_ns()
                                 if not outcome:
                                     failure = "execution_result_missing"
                         break
@@ -199,6 +200,11 @@ class Worker:
                 self.metrics["peak_execution_rss_bytes"] = max(self.metrics["peak_execution_rss_bytes"], metrics["execution_peak_rss_bytes"])
                 self.metrics["peak_hub_rss_bytes"] = max(self.metrics.get("peak_hub_rss_bytes", 0), metrics["hub_peak_rss_bytes"])
                 self.metrics["peak_solver_children_rss_bytes"] = max(self.metrics.get("peak_solver_children_rss_bytes", 0), metrics["solver_children_peak_rss_bytes"])
+            metrics["queue_s"] = max(0, claim.get("queue_wait_ms", 0)) / 1000
+            if outcome is not None:
+                output_started = outcome.get("output_started_ns")
+                if type(output_started) is int and 0 <= output_started <= read_finished:
+                    metrics["result_transfer_s"] = (read_finished - output_started) / 1e9
             self.pending_resources.add(key)
             try:
                 if metrics.get("orphans_remaining", 0) == 0:
@@ -220,7 +226,10 @@ class Worker:
                         await self.io(self.store.fail, claim, code, metrics=metrics)
                     elif outcome and outcome.get("result", {}).get("status") in {
                             "GLOBAL_OPTIMAL", "FEASIBLE_NOT_PROVEN", "PROVEN_INFEASIBLE", "UNKNOWN", "FAILED", "CANCELLED"}:
+                        persist_started = time.monotonic()
                         published = await self.io(self.store.finish, claim, outcome["result"], metrics)
+                        if published:
+                            telemetry.safe_event("job_result_persisted", duration_ms=round((time.monotonic() - persist_started) * 1000))
                         if not published:
                             # A cancellation can win after our first acknowledgement check.
                             if await self.io(self.store.acknowledge_cancel, claim, metrics):

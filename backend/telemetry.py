@@ -18,7 +18,8 @@ _job_latencies, _queue = Counter(), Counter()
 _sums = Counter()
 _routes = frozenset()
 LOG_EVENTS = frozenset({'http_failure','database_unavailable','internal_failure','execution_supervision_error',
-    'worker_database_unavailable','worker_tick_failed','project_recovery_pending','material_history_recovery_pending','organization_recovery_pending'})
+    'worker_database_unavailable','worker_tick_failed','project_recovery_pending','material_history_recovery_pending',
+    'organization_recovery_pending','job_result_persisted'})
 
 
 def register_routes(routes):
