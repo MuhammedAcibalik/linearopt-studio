@@ -45,3 +45,5 @@ TASK 015L, Exact K motorunu mevcut Solver Hub ve gerçek Worker yolu üzerinden 
 Üretim açılışı blokeli. Yerel Docker çalıştırıcısında yetki devredilmiş cgroup v2 iş izolasyonu bulunmuyor. Korunan staging koşusu ve harici uyarı teslimatı ayrı doğrulama gerektiriyor. [Staging kabul koşulları](STAGING_RELEASE_GATES.md)
 
 TASK 015L bağımsız kanıt denetimi, opt-in Exact K için seyrek IPC adayını ve API teslimine kadar süreç ölçümlerini ekledi. Gerçek sanayi girdilerinde amaç ve çözüm özeti korunarak aktarım maliyeti düştü. 200 stoklu zaman aşımı, tarihsel RSS sapması ve korumalı staging yayın kapıları açık. [Uygulama kararı ve kanıt indeksi](TASK_015L_EVIDENCE_AUDIT.md)
+
+TASK 015M, çok stoklu işlerde deterministik `farley/v4` fiyatlandırması ve ayrı sertifika üretim bütçesi ekledi. Orijinal 200 stoklu vakada yerel ürün adayı dört solver bütçesinde doğrulanmış plan döndürdü. Tarihsel tanıklar kendi sürümleriyle denetlendi. Üretim yayın kapıları açık. [Mimari karar, rollback ve kanıt indeksi](TASK_015M_INDUSTRIAL_SCALABILITY.md)

@@ -105,3 +105,38 @@ koruyarak `t_s + λ c_s` fiyatlarıyla kesirli alımın en küçük değerini bu
 olarak doğrulanmış vektörün bağımsız kanıtlı önekine bağlıdır. Kullanılabilir
 artık ve farklı desen sayısı bu biçimin kapsamına girmez. Tarihsel tanıkların
 yeniden denetim kuralları kendi sürümleriyle uygulanır.
+
+## TASK 015M integer Farley replay
+
+`farley/v4` repeats the canonical hash and carries `objective`, a vector of
+nonnegative exact integer `profits` (at most 1,024 bits per coefficient),
+an exact integer `value` and an explicit boolean `separated`. Other keys are
+rejected. Its objective is additive: stock count, material cost in cents or
+total stock length in hundredths of a millimeter. Prior versions have their
+own replay algorithms.
+
+For a stock of compatible material and capacity `C = W + kerf`, define
+`P(C) = max Σ p_i a_i`, where the multiplicities are integers in `[0,d_i]`,
+padded widths satisfy `Σ (length_i + kerf) a_i ≤ C` and an existing
+cardinality cap bounds `Σ a_i`. Pricing allows the empty pattern, so removing
+a zero or negative profit item is valid for this at-most relaxation. The
+certificate's demand calculation accepts only nonnegative coefficients.
+Trims are already included in `W`. No conversion of dimensions, prices or
+profit vectors to floating-point arithmetic occurs during replay.
+
+A normalized capacity-domain DP or exact proportional bitset may price
+several capacities for a single material/profit/demand/cardinality context.
+A bounded search returns an exact price or a sound
+`z_s ≥ P(C)` by rounding the rational fractional upper bound down.
+An independently computed cardinality-only ceiling can tighten `z_s`.
+Incomplete searches never claim an exact pricing optimum.
+
+The product certificate uses these ceilings only as inequalities. With
+`separated=true`, each material has independent demand
+`D_m = Σ d_i p_i`. The verifier recomputes the fractional minimum of
+`Σ c_s x_s`, subject to `Σ z_s x_s ≥ D_m` and each stock offer's
+availability. It sums the integer ceilings of the material minima.
+With `separated=false`, it uses the aggregate demand divided by
+`max(z_s/c_s)`; a contributing free offer makes the pooled bound vacuous.
+Exact rational quotients and upward rounding are required. All objectives
+retain their canonical lexicographic and independent-prefix semantics.
