@@ -140,3 +140,29 @@ With `separated=false`, it uses the aggregate demand divided by
 `max(z_s/c_s)`; a contributing free offer makes the pooled bound vacuous.
 Exact rational quotients and upward rounding are required. All objectives
 retain their canonical lexicographic and independent-prefix semantics.
+
+## TASK 015N necessary threshold capacity
+
+For a material and an actual padded-width threshold `t > 0`, define
+`D(t) = Σ d_i` over demand types of that material with `w_i ≥ t`.
+If a legal pattern of stock type `s` includes `n` such pieces then
+`n t ≤ Σ w_i a_i ≤ C_s`. When `max_pieces_per_pattern = P` applies,
+`n ≤ min(P, floor(C_s/t))`. Without it the second term alone suffices.
+Multiplying by finite stock availability and summing is an upper bound
+`U(t)` on all production of those pieces. Positive unlimited contributions
+make this bound unusable. Unlimited offers with zero slots contribute zero.
+
+`necessary/v2` with `rule=threshold_piece_capacity` records the canonical
+hash, material, exact integer threshold, demand and capacity. Independent
+replay requires the threshold to be a padded width of an actual demanded
+type. It recomputes both totals, requires `D(t)>U(t)`, and accepts only
+the exact versioned schema. `necessary/v1` replay remains a separate
+deterministic comparison. Passing all thresholds supplies no feasibility
+claim. All other individual proof formats retain their own mathematics.
+
+Live proof checks share an absolute monotonic deadline and a cancellation
+callback. A deadline or resource interruption supplies no new proof
+authority. Completed witness checks may support a progressively shorter
+proof if the independently verified physical plan is kept and the complete
+dependent result metadata is recomputed and checked again. Cancellation
+or lost ownership retains the Worker fencing rule.
