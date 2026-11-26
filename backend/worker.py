@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from pymongo.errors import PyMongoError
 
-from execution_process import Execution, arm_subreaper
+from execution_process import EXECUTION_GRACE_S, Execution, arm_subreaper
 from job_store import JobStore
 from worker_resources import ResourcePool, capacity, execution_budget
 import containment
@@ -82,7 +82,7 @@ class Worker:
                              await self.io(self.pool.register, key, execution.process.pid)
                 if not registered:
                     failure = "resource_registration_lost"
-                deadline = time.monotonic() + claim["time_limit_s"] + 12
+                deadline = time.monotonic() + claim["time_limit_s"] + EXECUTION_GRACE_S
                 heartbeat_interval = min(0.25, self.store.lease_ms / 4000)
                 watchdog_s = options["watchdog_s"]
                 heartbeat_at = 0.0
@@ -96,6 +96,8 @@ class Worker:
                     nonlocal heartbeat_at, last_heartbeat_ok, failure
                     hb_started = time.monotonic()
                     if not await self.io(self.store.heartbeat, claim):
+                        if isinstance(execution, Execution):
+                            execution.request_cancel()
                         failure = "ownership_lost"
                         return False
                     hb_done = time.monotonic()

@@ -15,6 +15,7 @@ import containment
 from optimization.solver_process import (EXACT_RESEARCH_ENV, EXACT_RESEARCH_MODE,
                                          exact_research_enabled, signal_name)
 
+EXECUTION_GRACE_S = 12
 MAX_RESULT_BYTES = 8 * 1024 * 1024
 MAX_EVENT_BYTES = 4096
 
@@ -88,8 +89,8 @@ class Execution:
                "MKL_NUM_THREADS": "1", "NUMEXPR_NUM_THREADS": "1", "LINEAROPT_EXECUTION_ID": self.execution_id}
         if exact_research_enabled():
             env[EXACT_RESEARCH_ENV] = EXACT_RESEARCH_MODE
-        if os.environ.get("LINEAROPT_FARLEY_V4_WRITE") == "false":
-            env["LINEAROPT_FARLEY_V4_WRITE"] = "false"
+        if os.environ.get("LINEAROPT_FARLEY_V4_WRITE") == "true":
+            env["LINEAROPT_FARLEY_V4_WRITE"] = "true"
         gate_read = gate_write = None
         try:
             if hard_required:
@@ -135,6 +136,12 @@ class Execution:
             return True
         except OSError:
             return False
+
+    def request_cancel(self):
+        try:
+            self.parent_socket.send(b"C")
+        except OSError:
+            pass  # The ownership fence and process cleanup still apply.
 
     def events(self):
         events = []

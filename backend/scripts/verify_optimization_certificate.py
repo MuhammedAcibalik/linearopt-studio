@@ -2,20 +2,32 @@
 import json
 from pathlib import Path
 import sys
+import argparse
+import math
+from time import monotonic
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 def main():
-    from optimization.certification import Uncertified, verify_result
+    from optimization.certification import Uncertified, ValidationInterrupted, verify_result
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("snapshot", type=Path)
+    parser.add_argument("--timeout-s", type=float, help="absolute replay duration including all witnesses")
+    options = parser.parse_args()
     try:
-        if len(sys.argv) != 2:
+        if options.timeout_s is not None and (not math.isfinite(options.timeout_s) or options.timeout_s < 0):
             raise ValueError()
-        path = Path(sys.argv[1])
+        deadline = None if options.timeout_s is None else monotonic() + options.timeout_s
+        path = options.snapshot
         if path.stat().st_size > 12 * 1024 * 1024:
             raise ValueError()
         snapshot = json.loads(path.read_text())
-        verify_result(snapshot["canonical"], snapshot["result"])
+        verify_result(snapshot["canonical"], snapshot["result"], deadline=deadline)
+    except ValidationInterrupted as exc:
+        print(f"{exc.outcome}: certificate replay did not complete")
+        return 2
     except (Uncertified, OSError, ValueError, TypeError, KeyError, AttributeError):
         print("FAIL: invalid snapshot, plan or proof certificate")
         return 1

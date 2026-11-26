@@ -315,17 +315,18 @@ def test_repeated_opt_in_jobs_release_all_processes_and_admissions(api, store):
         stop_worker(worker)
 
 
-@pytest.mark.parametrize("write_v4", [True, False])
-def test_worker_persists_high_stock_certificate_and_operator_can_disable_writes(api, store, write_v4):
+@pytest.mark.parametrize("writer", ["true", "false", None, "invalid"])
+def test_worker_persists_high_stock_certificate_only_on_explicit_activation(api, store, writer):
+    write_v4 = writer == "true"
     problem = {**PORTFOLIO, "stocks": [
         *PORTFOLIO["stocks"],
         *[{"code": f"S{i:02}", "length_mm": 116 + i, "quantity": 1, "unit_cost": 10 + i}
           for i in range(30)],
     ]}
     cp = canonicalize(ProblemIn(**problem))
-    job = seed(store, api, key=f"farley-v4-{write_v4}", canonical=cp, input=problem,
+    job = seed(store, api, key=f"farley-v4-{writer}", canonical=cp, input=problem,
                solvers=["exact"], time_limit_s=3)
-    env = OPT_IN if write_v4 else {**OPT_IN, "LINEAROPT_FARLEY_V4_WRITE": "false"}
+    env = OPT_IN if writer is None else {**OPT_IN, "LINEAROPT_FARLEY_V4_WRITE": writer}
     worker = process(api, "worker", job, execution_env=env)
     try:
         assert worker.stdout.readline().strip() == "READY"
@@ -335,6 +336,33 @@ def test_worker_persists_high_stock_certificate_and_operator_can_disable_writes(
         assert ("farley/v4" in formats) is write_v4
         assert doc["execution_metrics"]["worker_acquisition_s"] >= 0
         wait_for_admission_release(store, doc)
-        receipt(f"worker-farley-v4-write-{write_v4}", persisted_receipt(doc))
+        receipt(f"worker-farley-v4-write-{writer}", persisted_receipt(doc))
+    finally:
+        stop_worker(worker)
+
+
+def test_worker_persists_threshold_infeasibility_without_starting_solver(api, store):
+    problem = {
+        "stocks": [{"code": "long", "length_mm": "1.00", "quantity": 2},
+                   {"code": "short", "length_mm": "0.59"}],
+        "parts": [{"code": "large", "length_mm": "0.60", "quantity": 3}],
+        "objectives": ["stock_count"],
+    }
+    cp = canonicalize(ProblemIn(**problem))
+    job = seed(store, api, key="necessary-v2", canonical=cp, input=problem, time_limit_s=1)
+    worker = process(api, "worker", job, execution_env=OPT_IN)
+    try:
+        assert worker.stdout.readline().strip() == "READY"
+        doc = wait_for(store, job["id"], lambda j: j["state"] in ("COMPLETED", "FAILED"), timeout=20)
+        result = doc["result"]
+        assert doc["state"] == "COMPLETED" and result["status"] == "PROVEN_INFEASIBLE"
+        assert result["attempts"] == [] and result["certification"]["certificates"][0]["format"] == "necessary/v2"
+        assert verify_stored_result(cp, result)
+        assert doc["execution_metrics"]["orphans_remaining"] == 0
+        response = api.client.get(f"/api/jobs/{job['id']}/status", headers=api.headers())
+        assert response.status_code == 200
+        assert response.json()["result"]["status"] == "PROVEN_INFEASIBLE"
+        wait_for_admission_release(store, doc)
+        receipt("worker-necessary-v2", persisted_receipt(doc))
     finally:
         stop_worker(worker)

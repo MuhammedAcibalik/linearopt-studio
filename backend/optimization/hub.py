@@ -197,7 +197,11 @@ def inspect_evidence(cp, solver, payload):
     return att, candidate, payload.get("duals") or {}
 
 
-def _complete(cp, res, started, status, best=None, proof=None):
+def _complete(cp, res, started, status, best=None, proof=None, *, deadline=None, is_cancelled=None):
+    if is_cancelled and is_cancelled():
+        status, best, proof = "CANCELLED", None, None
+    if status == "CANCELLED":
+        is_cancelled = None
     res["status"] = status
     res.setdefault("timings", {})["total_s"] = round(time.monotonic() - started, 4)
     if proof:
@@ -209,19 +213,17 @@ def _complete(cp, res, started, status, best=None, proof=None):
         res["proof_basis"] = None
     if best:
         values = best["report"]["objective_values"]
-        levels = proof["levels_proven"] if proof else 0
         res.update(best_solver=best["solver"], plan=best["published"], verification=best["report"], solution_hash=_solution_hash(best["plan"]))
-        res["objective_vector"] = [{"key": o, "value": values[o], "proven": i < levels} for i, o in enumerate(cp["objectives"])]
         res["kpis"] = _kpis(cp, values)
-        if proof:
-            lower, upper = proof.get("primary_lower"), best["key"][0]
-            res["certified_bounds"] = {k: v for k, v in proof.get("unconditional_bounds", {}).items() if k in cp["objectives"]}
-            if lower is not None:
-                res["bounds"] = {"objective": cp["objectives"][0], "upper": upper, "lower": lower,
-                    "normalization": "minimization_key", "gap": 0.0 if upper == lower else (upper - lower) / abs(upper) if upper else None}
+        certification.set_primal_proof(cp, res, values, proof)
     verify_started = time.monotonic()
     replay_timings = {}
-    certification.verify_result(cp, res, timings=replay_timings)
+    if deadline is None:
+        certification.verify_result(cp, res, timings=replay_timings, is_cancelled=is_cancelled)
+    else:
+        certification.verify_live_result(cp, res, timings=replay_timings, deadline=deadline,
+                                         reserve_s=0.5, is_cancelled=is_cancelled)
+    proof = res.get("certification")
     res["timings"]["hub_replay"] = replay_timings
     res["timings"]["final_verification_s"] = round(time.monotonic() - verify_started, 4)
     res["timings"]["total_s"] = round(time.monotonic() - started, 4)
@@ -231,7 +233,7 @@ def _complete(cp, res, started, status, best=None, proof=None):
     return res
 
 
-def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=None):
+def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=None, *, deadline=None, initial=None):
     """Shared production/test aggregation: only independently checked evidence has proof authority."""
     started = started or time.monotonic()
     selection_started = time.monotonic()
@@ -244,19 +246,20 @@ def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=No
     proof_started = time.monotonic()
     timings = res.setdefault("timings", {})
     timings["selection_final_s"] = round(proof_started - selection_started, 6)
-    proof = certification.certify(cp, best["key"] if best else None, duals,
+    proof = certification.certify(cp, best["key"] if best else None, duals, initial=initial,
+                                  deadline=deadline - 0.65 if deadline is not None else None,
                                   is_cancelled=is_cancelled, timings=timings)
     timings["certification_s"] = round(time.monotonic() - proof_started, 4)
     if is_cancelled and is_cancelled():
         return _complete(cp, res, started, "CANCELLED")
     if not best:
         failed = bool(res["attempts"]) and all(a["outcome"] in ("crashed", "error", "timeout", "ipc_error", "resource_limited") for a in res["attempts"])
-        return _complete(cp, res, started, "PROVEN_INFEASIBLE" if proof["infeasible"] else "FAILED" if failed else "UNKNOWN", proof=proof)
+        return _complete(cp, res, started, "PROVEN_INFEASIBLE" if proof["infeasible"] else "FAILED" if failed else "UNKNOWN",
+                         proof=proof, deadline=deadline, is_cancelled=is_cancelled)
     external = [a for a in res["attempts"] if a["solver"] not in ("exact", "cg")]
     res["fallback_activated"] = best["solver"] == "exact" and bool(external) and all(a["outcome"] in ("crashed", "error", "timeout", "ipc_error", "resource_limited", "unknown", "incompatible") or a.get("verified") is False for a in external)
-    if proof["levels_proven"] < len(cp["objectives"]):
-        res["limitations"].append(f"Independently proven objective prefix: {proof['levels_proven']}/{len(cp['objectives'])}; solver OPTIMAL is a separate, trusted-model report")
-    return _complete(cp, res, started, "GLOBAL_OPTIMAL" if proof["levels_proven"] == len(cp["objectives"]) else "FEASIBLE_NOT_PROVEN", best, proof)
+    return _complete(cp, res, started, "FEASIBLE_NOT_PROVEN", best, proof,
+                     deadline=deadline, is_cancelled=is_cancelled)
 
 
 def presolve(cp):
@@ -317,7 +320,8 @@ def _solution_hash(plan):
     return hashlib.sha256(json.dumps(body).encode()).hexdigest()
 
 
-def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=None, is_cancelled=None, workspace=None):
+def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=None, is_cancelled=None, workspace=None,
+        *, deadline=None):
     on_event = on_event or (lambda e: None)
     is_cancelled = is_cancelled or (lambda: False)
     inject = inject or {}
@@ -327,16 +331,19 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
            "mode": mode, "objectives": objs, "attempts": [], "diagnostics": [], "limitations": [],
            "fallback_activated": False, "timings": {}}
 
-    initial = certification.initial_proof(cp, timings=res["timings"])
+    deadline = deadline if deadline is not None else t0 + time_limit + 11
+    if is_cancelled():
+        return _complete(cp, res, t0, "CANCELLED")
+    initial = certification.initial_proof(cp, timings=res["timings"], deadline=deadline, is_cancelled=is_cancelled)
     res["timings"]["first_independent_bound_s"] = round(time.monotonic() - t0, 4)
     if initial["guarantee"] == "independent_infeasibility":
-        return _complete(cp, res, t0, "PROVEN_INFEASIBLE", proof=initial)
+        return _complete(cp, res, t0, "PROVEN_INFEASIBLE", proof=initial, deadline=deadline, is_cancelled=is_cancelled)
     if not cp["parts"]:
         pub = {"units": "0.01mm", "patterns": []}
         report = verifier.verify_plan(cp, pub)
         candidate = {"solver": "constructive", "plan": [], "published": pub, "report": report,
                      "key": tuple(0 for _ in objs)}
-        return finalize(cp, [candidate], res, started=t0)
+        return finalize(cp, [candidate], res, started=t0, deadline=deadline, initial=initial, is_cancelled=is_cancelled)
     on_event({"stage": "PRESOLVE", "message": "Lossless aggregation and infeasibility screening"})
     diags = presolve(cp)
     res["timings"]["presolve_s"] = round(time.monotonic() - t0, 4)
@@ -394,7 +401,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         if proof:
             res["strategy"].update(selected=[], stop_reason="verified_full_proof_before_launch")
             on_event({"stage": "VERIFYING", "message": "Checking the independently proven incumbent"})
-            return _complete(cp, res, t0, "GLOBAL_OPTIMAL", best, proof)
+            return _complete(cp, res, t0, "GLOBAL_OPTIMAL", best, proof, deadline=deadline, is_cancelled=is_cancelled)
     budget = max(0.5, limit - (time.monotonic() - t0))
     ctx = mp.get_context("spawn")
     from worker_resources import capacity
@@ -500,7 +507,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                 checked = certification.evaluate_certificates(cp, initial["certificates"], candidate["key"])
                 for i in range(checked["levels_proven"]):
                     res["timings"].setdefault("prefix_proven_by_s", {}).setdefault(str(i), round(time.monotonic() - t0, 4))
-                full_proof = checked["levels_proven"] == len(objs)
+                full_proof = full_proof or checked["levels_proven"] == len(objs)
         if key in observations:
             o = observations[key]
             o["verified_incumbent_retained"] = inc is not None
@@ -578,7 +585,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         return _complete(cp, res, t0, "CANCELLED")
 
     on_event({"stage": "VERIFYING", "message": "Comparing verified candidates and proof claims"})
-    result = finalize(cp, candidates, res, duals, t0, is_cancelled=is_cancelled)
+    result = finalize(cp, candidates, res, duals, t0, is_cancelled=is_cancelled, deadline=deadline, initial=initial)
     if "exact" in observations:
         o = observations["exact"]
         o["verified_fallback_completed"] = result.get("best_solver") not in (None, "exact") and bool(

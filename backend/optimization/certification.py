@@ -15,6 +15,7 @@ import os
 import json
 from math import ceil
 import time
+from threading import Lock
 
 VERSION = "lo-certifier/1.1"
 OBJECTIVES = ("stock_count", "material_cost", "total_stock_length", "scrap_length", "distinct_patterns", "reusable_remnant")
@@ -24,6 +25,7 @@ MAX_PATTERNS = 512
 MAX_STATES = 5000
 MAX_CERT_BYTES = 1024 * 1024
 PRICING_NODES = 4096
+NECESSARY_FORMATS = ("necessary/v1", "necessary/v2")
 FARLEY_FORMATS = ("farley/v1", "farley/v2", "farley/v3", "farley/v4")
 INTEGER_PRICING_MIN_STOCKS = 32
 INTEGER_PRICING_SECONDS = 0.85
@@ -35,11 +37,18 @@ PURCHASE_DIVISORS = (0, 1, 2, 3)
 PURCHASE_MAX_STOCKS = 32
 PURCHASE_MAX_PARTS = 2000
 _checked_farley = OrderedDict()
+_farley_lock = Lock()
 CHECKED_BOUND_CACHE = 32
 
 
 class Uncertified(Exception):
     pass
+
+
+class ValidationInterrupted(Uncertified):
+    def __init__(self, outcome, reason):
+        super().__init__(reason)
+        self.outcome = outcome
 
 
 def _require(condition):
@@ -93,6 +102,66 @@ def necessary_infeasibility(cp):
                 p["w"] * p["d"] for p in cp["parts"] if p["material"] == material):
             return {"format": "necessary/v1", "canonical_hash": cp["hash"], "rule": "material_capacity", "material": material}
     return None
+
+
+def _threshold_slots(stocks, threshold, max_pieces, checkpoint):
+    available = 0
+    for capacity, bars in stocks:
+        checkpoint()
+        slots = capacity // threshold
+        if slots:
+            if bars is None:
+                return None
+            available += bars * (min(slots, max_pieces) if max_pieces is not None else slots)
+    return available
+
+
+def threshold_infeasibility(cp, checkpoint=lambda: None):
+    """Find a material threshold with too many pieces for the available bars."""
+    by_material, stocks = {}, {}
+    for part in cp["parts"]:
+        widths = by_material.setdefault(part["material"], {})
+        widths[part["w"]] = widths.get(part["w"], 0) + part["d"]
+    for stock in cp["stocks"]:
+        if stock["avail"] != 0:
+            stocks.setdefault(stock["material"], []).append((stock["C"], stock["avail"]))
+    max_pieces = cp["constraints"].get("max_pieces_per_pattern")
+    for material, widths in sorted(by_material.items()):
+        checkpoint()
+        offers = stocks.get(material, ())
+        unlimited = max((c for c, q in offers if q is None), default=0)
+        finite = sorted(((c, q) for c, q in offers if q is not None), reverse=True)
+        demand, count = 0, 0
+        for threshold in sorted(widths, reverse=True):
+            checkpoint()
+            if threshold <= unlimited:
+                break  # Every lower threshold has positive unlimited supply.
+            demand += widths[threshold]
+            while count < len(finite) and finite[count][0] >= threshold:
+                count += 1
+            # Avoid a per-stock timestamp call; the active set fits the canonical 200 types.
+            if max_pieces == 1:
+                available = sum(q for _, q in finite[:count])
+            elif max_pieces is None:
+                available = sum((c // threshold) * q for c, q in finite[:count])
+            else:
+                available = sum(min(max_pieces, c // threshold) * q for c, q in finite[:count])
+            if demand > available:
+                return {"format": "necessary/v2", "canonical_hash": cp["hash"], "rule": "threshold_piece_capacity",
+                        "material": material, "threshold": threshold, "demand": demand, "capacity": available}
+    return None
+
+
+def _check_threshold(cp, certificate, checkpoint):
+    _require(set(certificate) == {"format", "canonical_hash", "rule", "material", "threshold", "demand", "capacity"})
+    _require(certificate["rule"] == "threshold_piece_capacity" and isinstance(certificate["material"], str))
+    material, t, d, u = (certificate[k] for k in ("material", "threshold", "demand", "capacity"))
+    _require(all(integer(v) for v in (t, d, u)) and t > 0 and d > u >= 0)
+    parts = [p for p in cp["parts"] if p["material"] == material]
+    _require(any(p["w"] == t for p in parts))
+    _require(d == sum(p["d"] for p in parts if p["w"] >= t))
+    stocks = ((s["C"], s["avail"]) for s in cp["stocks"] if s["material"] == material and s["avail"] != 0)
+    _require(u == _threshold_slots(stocks, t, cp["constraints"].get("max_pieces_per_pattern"), checkpoint))
 
 
 def relaxation_bounds(cp):
@@ -158,7 +227,7 @@ def _legacy_relaxation_bounds(cp):
     return {o: out[o] for o in cp["objectives"]}
 
 
-def _patterns(cp, deadline):
+def _patterns(cp, deadline, is_cancelled=None):
     """Exhaust all demand-bounded count vectors; re-derive physics without generators."""
     parts, r = cp["parts"], cp["rules"]
     answer = []
@@ -169,8 +238,7 @@ def _patterns(cp, deadline):
         ranges = [range(min(p["d"], (usable + r["k"]) // (p["l"] + r["k"])) + 1)
                   if p["material"] == s["material"] else range(1) for p in parts]
         for counts in product(*ranges):
-            if time.monotonic() > deadline:
-                raise Uncertified("certificate_time_limit")
+            _check_work(deadline, is_cancelled)
             n = sum(counts)
             if not n or n > cp["constraints"].get("max_pieces_per_pattern", n):
                 continue
@@ -206,18 +274,19 @@ def _edges(cp, patterns, state):
         yield child, cost
 
 
-def enumerated_certificate(cp, deadline=None):
+def enumerated_certificate(cp, deadline=None, is_cancelled=None):
     """Untrusted certificate construction. Only check_certificate grants authority."""
     if len(cp["parts"]) > MAX_PARTS or sum(p["d"] for p in cp["parts"]) > MAX_PIECES:
         raise Uncertified("certificate_instance_limit")
-    deadline = deadline or time.monotonic() + 0.75
-    patterns = _patterns(cp, deadline)
+    deadline = deadline if deadline is not None else time.monotonic() + 0.75
+    patterns = _patterns(cp, deadline, is_cancelled)
     table = {}
 
     def visit(state):
+        _check_work(deadline, is_cancelled)
         if state in table:
             return table[state]
-        if len(table) >= MAX_STATES or time.monotonic() > deadline:
+        if len(table) >= MAX_STATES:
             raise Uncertified("certificate_state_or_time_limit")
         table[state] = None
         best = (0,) * len(cp["objectives"]) if not any(state[0]) else None
@@ -241,9 +310,17 @@ def enumerated_certificate(cp, deadline=None):
 
 def _check_work(deadline, is_cancelled):
     if is_cancelled and is_cancelled():
-        raise Uncertified("conditional_cancelled")
-    if time.monotonic() >= deadline:
-        raise Uncertified("conditional_time_limit")
+        raise ValidationInterrupted("CANCELLED", "certificate_cancelled")
+    if deadline is not None and time.monotonic() >= deadline:
+        raise ValidationInterrupted("INCOMPLETE", "certificate_deadline")
+
+
+def _check_conditional(deadline, is_cancelled):
+    try:
+        _check_work(deadline, is_cancelled)
+    except ValidationInterrupted as exc:
+        label = "conditional_cancelled" if exc.outcome == "CANCELLED" else "conditional_time_limit"
+        raise ValidationInterrupted(exc.outcome, label) from None
 
 
 def _stock_prefix_lower(cp, prefix, objective, checkpoint):
@@ -292,17 +369,30 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
     bound on every completion. Strictly decreasing demand makes this induction
     finite. A root None is accepted only if all completions are impossible.
     """
-    validate_snapshot(cp)
-    deadline = deadline or time.monotonic() + 0.75
+    conditional = isinstance(certificate, dict) and certificate.get("format") in ("stock-prefix/v1", "purchase-prefix/v1")
+    control = _check_conditional if conditional else _check_work
+
+    def checkpoint():
+        control(deadline, is_cancelled)
+
     try:
-        _require(certificate["canonical_hash"] == cp["hash"])
+        checkpoint()
+        validate_snapshot(cp)
+        checkpoint()
+        _require(isinstance(certificate, dict) and len(certificate) <= 16 and certificate["canonical_hash"] == cp["hash"])
         kind = certificate["format"]
         if kind == "necessary/v1":
             _require(certificate == necessary_infeasibility(cp) and certificate is not None)
+            checkpoint()
+            return None
+        if kind == "necessary/v2":
+            _check_threshold(cp, certificate, checkpoint)
+            checkpoint()
             return None
         if kind in ("relaxation/v1", "relaxation/v2"):
             _require(isinstance(certificate["bounds"], dict) and all(integer(v) for v in certificate["bounds"].values()))
             _require(certificate["bounds"] == (_legacy_relaxation_bounds(cp) if kind == "relaxation/v1" else relaxation_bounds(cp)))
+            checkpoint()
             return certificate["bounds"]
         if kind == "stock-prefix/v1":
             prefix, objective, value = certificate["prefix"], certificate["objective"], certificate["value"]
@@ -311,7 +401,9 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
                      and objective in CONDITIONAL_OBJECTIVES)
             _require(all(integer(v) and v.bit_length() <= 128 for v in prefix)
                      and 1 <= prefix[0] <= sum(p["d"] for p in cp["parts"]))
-            lower = _stock_prefix_lower(cp, prefix, objective, lambda: _check_work(deadline, is_cancelled))
+            local_deadline = deadline if deadline is not None else time.monotonic() + 0.75
+            lower = _stock_prefix_lower(cp, prefix, objective, lambda: _check_conditional(local_deadline, is_cancelled))
+            _check_conditional(local_deadline, is_cancelled)
             _require(lower is not None and integer(value) and value == lower)
             return value
         if kind == "purchase-prefix/v1":
@@ -331,9 +423,8 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
             target, offset = _purchase_target(cp, objective)
             _require(target is not None)
 
-            def checkpoint():
-                _check_work(deadline, is_cancelled)
-
+            local_deadline = deadline if deadline is not None else time.monotonic() + 0.75
+            checkpoint = lambda: _check_conditional(local_deadline, is_cancelled)
             rows = purchase_cover(cp, divisor, cp["objectives"][0], target, checkpoint)
             lower = purchase_prefix_bound(rows, prefix[0], Fraction(*multiplier), checkpoint) if rows else None
             checkpoint()
@@ -355,27 +446,32 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
                 separated = certificate["separated"]
                 _require(type(separated) is bool)
             cache_key = (cp["hash"], kind, objective, tuple(profits), separated)
-            if cache_key in _checked_farley:
-                value = _checked_farley[cache_key]
-                _checked_farley.move_to_end(cache_key)
-            elif kind == "farley/v4":
-                value = bounds.certify_integer(cp, objective, profits, separated)
-            else:
-                value = bounds.certify(cp, objective, profits, node_limit=PRICING_NODES,
-                                       dynamic=kind != "farley/v1", separated=separated)
+            with _farley_lock:
+                value = _checked_farley.get(cache_key)
+            if value is None:
+                if kind == "farley/v4":
+                    value = bounds.certify_integer(cp, objective, profits, separated, checkpoint)
+                else:
+                    value = bounds.certify(cp, objective, profits, node_limit=PRICING_NODES,
+                                           dynamic=kind != "farley/v1", separated=separated, checkpoint=checkpoint)
             _require(value is not None and integer(certificate["value"]) and value == certificate["value"])
-            _checked_farley[cache_key] = value
-            if len(_checked_farley) > CHECKED_BOUND_CACHE:
-                _checked_farley.popitem(last=False)
+            with _farley_lock:
+                checkpoint()
+                _checked_farley[cache_key] = value
+                _checked_farley.move_to_end(cache_key)
+                if len(_checked_farley) > CHECKED_BOUND_CACHE:
+                    _checked_farley.popitem(last=False)
             return value
         _require(kind == "bellman/v1" and certificate["objectives"] == cp["objectives"])
         _require(len(cp["parts"]) <= MAX_PARTS and sum(p["d"] for p in cp["parts"]) <= MAX_PIECES)
         _require(len(certificate["states"]) <= MAX_STATES and len(json.dumps(certificate)) <= MAX_CERT_BYTES)
-        patterns = _patterns(cp, deadline)
+        local_deadline = deadline if deadline is not None else time.monotonic() + 0.75
+        patterns = _patterns(cp, local_deadline, is_cancelled)
         _require(integer(certificate["pattern_count"]) and certificate["pattern_count"] == len(patterns))
         _require(certificate["root_value"] is None or (len(certificate["root_value"]) == len(cp["objectives"]) and all(integer(v) for v in certificate["root_value"])))
         table = {}
         for r, a, mask, v in certificate["states"]:
+            _check_work(local_deadline, is_cancelled)
             _require(len(r) == len(cp["parts"]) and len(a) == len(cp["stocks"]))
             _require(all(integer(x) for x in [*r, *a, mask]) and mask >= 0)
             _require(all(0 <= x <= p["d"] for x, p in zip(r, cp["parts"])))
@@ -387,8 +483,7 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
         _require(root in table)
         pending, seen = [root], set()
         while pending:
-            if time.monotonic() > deadline:
-                raise Uncertified("certificate_check_time_limit")
+            _check_work(local_deadline, is_cancelled)
             state = pending.pop()
             if state in seen:
                 continue
@@ -405,34 +500,57 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
                 pending.append(child)
         _require(len(seen) == len(table))
         _require(certificate["root_value"] == (list(table[root]) if table[root] is not None else None) or certificate["root_value"] == table[root])
+        _check_work(local_deadline, is_cancelled)
         return table[root]
+    except MemoryError:
+        raise ValidationInterrupted("RESOURCE_LIMITED", "certificate_memory_limit") from None
     except (AssertionError, KeyError, TypeError, ValueError, OverflowError, IndexError):
         raise Uncertified("invalid_certificate") from None
 
 
-def initial_proof(cp, *, timings=None):
+def initial_proof(cp, *, timings=None, deadline=None, is_cancelled=None):
     started = time.monotonic()
+    _check_work(deadline, is_cancelled)
     validate_snapshot(cp)
     if timings is not None:
         timings["canonical_validation_s"] = round(time.monotonic() - started, 6)
-    necessary = necessary_infeasibility(cp)
+    detected_at = time.monotonic()
+    checkpoint = lambda: _check_work(deadline, is_cancelled)
+    checkpoint()
+    necessary = necessary_infeasibility(cp) or threshold_infeasibility(cp, checkpoint)
+    if timings is not None:
+        timings["necessary_generation_s"] = round(time.monotonic() - detected_at, 6)
     if necessary:
-        check_certificate(cp, necessary)
+        replay_at = time.monotonic()
+        check_certificate(cp, necessary, deadline, is_cancelled)
+        if timings is not None:
+            timings["necessary_initial_replay_s"] = round(time.monotonic() - replay_at, 6)
         return {"version": VERSION, "guarantee": "independent_infeasibility", "certificates": [necessary], "levels_proven": 0}
     certificate = {"format": "relaxation/v2", "canonical_hash": cp["hash"], "bounds": relaxation_bounds(cp)}
-    check_certificate(cp, certificate)
+    check_certificate(cp, certificate, deadline, is_cancelled)
     return {"version": VERSION, "guarantee": "unproven", "certificates": [certificate], "levels_proven": 0}
 
 
-def evaluate_certificates(cp, certificates, key=None, deadline=None, is_cancelled=None):
+def evaluate_certificates(cp, certificates, key=None, deadline=None, is_cancelled=None, *, accepted=None):
     """Reconstruct authority from checked evidence; never consume levels_proven."""
+    _check_work(deadline, is_cancelled)
     validate_snapshot(cp)
     _require(isinstance(certificates, list) and 1 <= len(certificates) <= 16)
-    lower, vectors, impossible, conditional = {}, [], False, {}
+    checked = accepted if accepted is not None else []
     for certificate in certificates:
         value = check_certificate(cp, certificate, deadline, is_cancelled)
+        _check_work(deadline, is_cancelled)
+        checked.append((certificate, value))
+    assessment = _assess_checked(cp, checked, key)
+    _check_work(deadline, is_cancelled)
+    return assessment
+
+
+def _assess_checked(cp, checked, key):
+    lower, vectors, impossible, conditional = {}, [], False, {}
+    for certificate, value in checked:
         kind = certificate["format"]
-        if kind == "necessary/v1" or (kind == "bellman/v1" and value is None):
+        if kind in NECESSARY_FORMATS or (kind == "bellman/v1" and value is None):
             impossible = True
         elif kind == "bellman/v1":
             vectors.append(tuple(value))
@@ -496,7 +614,7 @@ def _extend_stock_prefix(cp, certificates, key, assessment, deadline, is_cancell
         if objective not in CONDITIONAL_OBJECTIVES:
             break
         try:
-            value = _stock_prefix_lower(cp, prefix, objective, lambda: _check_work(deadline, is_cancelled))
+            value = _stock_prefix_lower(cp, prefix, objective, lambda: _check_conditional(deadline, is_cancelled))
             previous = assessment["unconditional_bounds"].get(objective)
             if value is None or (previous is not None and value <= previous):
                 break
@@ -521,7 +639,7 @@ def _extend_purchase_prefix(cp, certificates, key, assessment, deadline, is_canc
         return assessment, None
 
     def checkpoint():
-        _check_work(deadline, is_cancelled)
+        _check_conditional(deadline, is_cancelled)
 
     while 0 < assessment["levels_proven"] < len(key) and len(certificates) < 16:
         i = assessment["levels_proven"]
@@ -596,7 +714,7 @@ def _stock_count_profits(cp):
 
 def _integer_pricing_enabled(cp):
     return (sum(s["avail"] != 0 for s in cp["stocks"]) >= INTEGER_PRICING_MIN_STOCKS
-            and os.environ.get("LINEAROPT_FARLEY_V4_WRITE") != "false")
+            and os.environ.get("LINEAROPT_FARLEY_V4_WRITE") == "true")
 
 
 def _farley_candidate(cp, objective, profits, separated, integer_pricing, checkpoint=lambda: None):
@@ -605,7 +723,7 @@ def _farley_candidate(cp, objective, profits, separated, integer_pricing, checkp
         value = bounds.certify_integer(cp, objective, profits, separated, checkpoint)
         certificate = {"format": "farley/v4", "separated": separated}
     else:
-        value = bounds.certify(cp, objective, profits, node_limit=PRICING_NODES, separated=separated)
+        value = bounds.certify(cp, objective, profits, node_limit=PRICING_NODES, separated=separated, checkpoint=checkpoint)
         certificate = {"format": "farley/v3" if separated else "farley/v2"}
     if value is None:
         return None
@@ -640,9 +758,11 @@ def early_stock_proof(cp, initial, key, deadline, is_cancelled):
     return _finish_proof(cp, {**initial, "certificates": certificates}, key, assessment, [])
 
 
-def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *, timings=None):
-    proof = initial_proof(cp)
-    certificates = proof["certificates"]
+def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *, timings=None,
+            deadline=None, initial=None):
+    proof = dict(initial if initial is not None else initial_proof(cp, deadline=deadline, is_cancelled=is_cancelled))
+    certificates = list(proof["certificates"])
+    proof["certificates"] = certificates
     rejected = []
     pricing_started = time.monotonic()
     if proof["guarantee"] != "independent_infeasibility":
@@ -660,6 +780,10 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
 
         integer_pricing = _integer_pricing_enabled(cp)
         pricing_deadline = pricing_started + INTEGER_PRICING_SECONDS
+        if deadline is not None:
+            pricing_deadline = min(pricing_deadline, deadline)
+        elif not integer_pricing:
+            pricing_deadline = None
         interrupted = False
 
         def add_farley(objective, profits, stricter_than=None):
@@ -669,9 +793,10 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
             try:
                 certificate = _farley_candidate(cp, objective, profits, separated and objective == primary,
                                                 integer_pricing, lambda: _check_work(pricing_deadline, is_cancelled))
-            except Uncertified:
+            except (ValidationInterrupted, MemoryError) as exc:
                 interrupted = True
-                rejected.append("integer_pricing_interrupted")
+                rejected.append("integer_pricing_interrupted" if integer_pricing else "legacy_pricing_interrupted")
+                rejected.append(str(exc) if isinstance(exc, ValidationInterrupted) else "certificate_memory_limit")
                 return True
             if certificate is None:
                 return False
@@ -707,23 +832,38 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
             timings["pricing_s"] = round(time.monotonic() - pricing_started, 6)
         if enumerate_small:
             try:
-                certificate = enumerated_certificate(cp)
-                check_certificate(cp, certificate)
+                _check_work(deadline, is_cancelled)
+                certificate = enumerated_certificate(cp, deadline, is_cancelled)
+                check_certificate(cp, certificate, deadline, is_cancelled)
                 certificates.append(certificate)
-            except Uncertified as exc:
-                rejected.append(str(exc))
-    assessment = evaluate_certificates(cp, certificates, key)
+            except (Uncertified, MemoryError) as exc:
+                rejected.append(str(exc) if isinstance(exc, Uncertified) else "certificate_memory_limit")
+    accepted = []
+    try:
+        assessment = evaluate_certificates(cp, certificates, key, deadline, is_cancelled, accepted=accepted)
+    except ValidationInterrupted as exc:
+        rejected.append(str(exc))
+        if not accepted:
+            certificate = certificates[0]
+            # The mandatory initial witness was independently checked at entry.
+            accepted.append((certificate, certificate.get("bounds")))
+        proof["certificates"] = [c for c, _ in accepted]
+        return _finish_proof(cp, proof, key, _assess_checked(cp, accepted, key), rejected)
     extend = _extend_purchase_prefix if cp["objectives"][0] in PURCHASE_PREFIXES else _extend_stock_prefix
-    assessment, error = extend(cp, certificates, key, assessment, time.monotonic() + CONDITIONAL_SECONDS, is_cancelled)
+    conditional_deadline = time.monotonic() + CONDITIONAL_SECONDS
+    if deadline is not None:
+        conditional_deadline = min(conditional_deadline, deadline)
+    assessment, error = extend(cp, certificates, key, assessment, conditional_deadline, is_cancelled)
     if error:
         rejected.append(error)
     return _finish_proof(cp, proof, key, assessment, rejected)
 
 
-def verify_result(cp, result, *, timings=None):
+def verify_result(cp, result, *, timings=None, deadline=None, is_cancelled=None, accepted=None):
     """Second boundary before storage: recheck primal AND the published guarantee."""
     from .verifier import verify_plan
     from .canonical import objective_key
+    _check_work(deadline, is_cancelled)
     status = result.get("status")
     _require(status in ("GLOBAL_OPTIMAL", "FEASIBLE_NOT_PROVEN", "PROVEN_INFEASIBLE", "UNKNOWN", "FAILED", "CANCELLED"))
     key = None
@@ -736,6 +876,7 @@ def verify_result(cp, result, *, timings=None):
         _require(len(vector) == len(cp["objectives"]))
         for i, o in enumerate(cp["objectives"]):
             _require(vector[i].get("key") == o and integer(vector[i].get("value")) and vector[i]["value"] == report["objective_values"][o])
+    _check_work(deadline, is_cancelled)
     proof_started = time.monotonic()
     if timings is not None:
         timings["physical_s"] = round(proof_started - physical_started, 6)
@@ -745,7 +886,7 @@ def verify_result(cp, result, *, timings=None):
     if status in ("GLOBAL_OPTIMAL", "PROVEN_INFEASIBLE") or key is not None:
         _require(isinstance(proof, dict))
     if proof:
-        assessment = evaluate_certificates(cp, proof["certificates"], key)
+        assessment = evaluate_certificates(cp, proof["certificates"], key, deadline, is_cancelled, accepted=accepted)
         reported = proof.get("conditional_bounds", [])
         _require(isinstance(reported, list) and all(isinstance(r, dict) and integer(r.get("lower"))
                  and isinstance(r.get("prefix"), list) and all(integer(v) for v in r["prefix"]) for r in reported))
@@ -771,6 +912,68 @@ def verify_result(cp, result, *, timings=None):
             _require(key is not None and assessment["levels_proven"] == len(cp["objectives"]) and not assessment["infeasible"])
         if status == "PROVEN_INFEASIBLE":
             _require(key is None and assessment["infeasible"])
+    _check_work(deadline, is_cancelled)
     if timings is not None:
         timings["certificate_s"] = round(time.monotonic() - proof_started, 6)
     return True
+
+
+def set_primal_proof(cp, result, values, proof):
+    """Rebuild every dependent product field from the verified primal and proof."""
+    from .canonical import objective_key
+
+    key = objective_key(cp["objectives"], values)
+    levels = proof["levels_proven"]
+    result["status"] = "GLOBAL_OPTIMAL" if levels == len(key) else "FEASIBLE_NOT_PROVEN"
+    result["certification"] = proof
+    result["proof_basis"] = proof.get("method") or proof["guarantee"]
+    result["objective_vector"] = [{"key": o, "value": values[o], "proven": i < levels}
+                                  for i, o in enumerate(cp["objectives"])]
+    result["certified_bounds"] = {o: v for o, v in proof["unconditional_bounds"].items() if o in cp["objectives"]}
+    result.pop("bounds", None)
+    lower = proof["primary_lower"]
+    if lower is not None:
+        upper = key[0]
+        result["bounds"] = {"objective": cp["objectives"][0], "upper": upper, "lower": lower,
+                            "normalization": "minimization_key",
+                            "gap": 0.0 if upper == lower else (upper - lower) / abs(upper) if upper else None}
+    prefix = "Independently proven objective prefix:"
+    result["limitations"] = [s for s in result.get("limitations", []) if not s.startswith(prefix)]
+    if levels < len(key):
+        result["limitations"].append(f"{prefix} {levels}/{len(key)}; solver OPTIMAL is a separate, trusted-model report")
+
+
+def verify_live_result(cp, result, *, deadline, reserve_s, is_cancelled, timings):
+    """Check normally, or rebuild a consistent receipt after optional interruption."""
+    from .canonical import objective_key
+    from .verifier import verify_plan
+
+    started = time.monotonic()
+    accepted = []
+    soft = deadline - reserve_s if result.get("plan") is not None else deadline
+    try:
+        return verify_result(cp, result, timings=timings, deadline=soft, is_cancelled=is_cancelled, accepted=accepted)
+    except ValidationInterrupted as exc:
+        if exc.outcome == "CANCELLED" or result.get("plan") is None:
+            raise
+        reason = exc.outcome
+    _check_work(deadline, is_cancelled)
+    physical = verify_plan(cp, result["plan"])
+    _require(physical["valid"])
+    values = physical["objective_values"]
+    key = objective_key(cp["objectives"], values)
+    initial = initial_proof(cp, deadline=deadline, is_cancelled=is_cancelled)
+    first = initial["certificates"][0]
+    if not any(c == first for c, _ in accepted):
+        accepted.insert(0, (first, first.get("bounds")))
+    _require(len(accepted) <= 16)
+    proof = {**initial, "certificates": [c for c, _ in accepted]}
+    previous_rejections = result["certification"].get("rejected_evidence", [])
+    _finish_proof(cp, proof, key, _assess_checked(cp, accepted, key),
+                  [*previous_rejections, "optional_replay_" + reason.lower()])
+    result["verification"] = physical
+    result["kpis"].update(values)
+    set_primal_proof(cp, result, values, proof)
+    timings["interrupted_replay_s"] = round(time.monotonic() - started, 6)
+    timings["optional_replay_outcome"] = reason
+    return verify_result(cp, result, timings=timings, deadline=deadline, is_cancelled=is_cancelled)

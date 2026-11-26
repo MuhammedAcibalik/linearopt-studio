@@ -139,11 +139,13 @@ def test_v4_rejects_tampering_even_when_identical_context_already_cached():
 @pytest.mark.parametrize("cancel", [True, False])
 def test_cancelled_or_expired_pricing_keeps_independent_initial_evidence(monkeypatch, cancel):
     cp = canonicalize(ProblemIn(**fixture()))
+    monkeypatch.setenv("LINEAROPT_FARLEY_V4_WRITE", "true")
     monkeypatch.setattr(certification, "INTEGER_PRICING_MIN_STOCKS", 1)
     if not cancel:
         monkeypatch.setattr(certification, "INTEGER_PRICING_SECONDS", 0)
     exact = oracle(fixture())["key"]
-    generated = certification.certify(cp, exact, enumerate_small=False, is_cancelled=lambda: cancel)
+    initial = certification.initial_proof(cp)
+    generated = certification.certify(cp, exact, enumerate_small=False, is_cancelled=lambda: cancel, initial=initial)
     assert generated["certificates"][0] == certification.initial_proof(cp)["certificates"][0]
     assert "integer_pricing_interrupted" in generated["rejected_evidence"]
     assert all(c["format"] != "farley/v4" for c in generated["certificates"])

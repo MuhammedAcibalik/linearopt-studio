@@ -18,10 +18,12 @@ NODE_LIMIT = 200_000
 DP_WORK = 500_000
 
 
-def _binary_knapsack(profits, weights, bounds, unit, capacity, items):
+def _binary_knapsack(profits, weights, bounds, unit, capacity, items, checkpoint):
     """Exact 0–1 DP over binary demand groups, with vectorized integer updates."""
     import numpy as np
 
+    if checkpoint:
+        checkpoint()
     values = np.zeros(capacity + 1, dtype=np.int64)
     layers = []
     for i in items:
@@ -29,6 +31,8 @@ def _binary_knapsack(profits, weights, bounds, unit, capacity, items):
         remaining = min(bounds[i], capacity // weight)
         group = 1
         while remaining:
+            if checkpoint:
+                checkpoint()
             quantity = min(remaining, group)
             shift = weight * quantity
             candidates = values[:-shift] + profits[i] * quantity
@@ -39,6 +43,8 @@ def _binary_knapsack(profits, weights, bounds, unit, capacity, items):
             group *= 2
     counts, remaining = [0] * len(profits), capacity
     for i, quantity, shift, choices in reversed(layers):
+        if checkpoint:
+            checkpoint()
         cell = remaining - shift
         if cell >= 0 and int(choices[cell // 8]) & (1 << (cell % 8)):
             counts[i] += quantity
@@ -46,13 +52,15 @@ def _binary_knapsack(profits, weights, bounds, unit, capacity, items):
     return int(values[capacity]), True, tuple(counts)
 
 
-def _dynamic_knapsack(profits, weights, bounds, cap, items, *, fast_dp=False):
+def _dynamic_knapsack(profits, weights, bounds, cap, items, *, fast_dp=False, checkpoint=None):
     """Exact bounded-knapsack DP on the weight gcd lattice, O(types * capacity).
 
     Each residue class uses a monotone deque over the previous item layer.
     Separate choice layers make traceback immune to overwritten DP cells. Work
     and storage gates apply BEFORE allocation; big capacities use bounded B&B.
     """
+    if checkpoint:
+        checkpoint()
     unit = reduce(gcd, (weights[i] for i in items))
     capacity = cap // unit
     first = items[0]
@@ -68,6 +76,8 @@ def _dynamic_knapsack(profits, weights, bounds, cap, items, *, fast_dp=False):
         for i in items:
             left, group = min(bounds[i], cap // weights[i]), 1
             while left:
+                if checkpoint:
+                    checkpoint()
                 q = min(group, left)
                 w = q * (weights[i] // unit)
                 layers.append((i, q, w, bits))
@@ -78,6 +88,8 @@ def _dynamic_knapsack(profits, weights, bounds, cap, items, *, fast_dp=False):
         value = target * unit * profits[first] // weights[first]
         vector = [0] * len(profits)
         for i, q, w, previous in reversed(layers):
+            if checkpoint:
+                checkpoint()
             if not ((previous >> target) & 1):
                 vector[i] += q
                 target -= w
@@ -85,17 +97,23 @@ def _dynamic_knapsack(profits, weights, bounds, cap, items, *, fast_dp=False):
     if capacity > 20000 or capacity * len(items) > DP_WORK:
         return None
     if fast_dp and max(profits[i] for i in items) * (cap // min(weights[i] for i in items)) < 2**63:
-        return _binary_knapsack(profits, weights, bounds, unit, capacity, items)
+        return _binary_knapsack(profits, weights, bounds, unit, capacity, items, checkpoint)
     dp = [0] * (capacity + 1)  # at-most capacity; unused space is allowed
     layers = []
     for i in items:
+        if checkpoint:
+            checkpoint()
         w, p = weights[i] // unit, profits[i]
         b = min(bounds[i], capacity // w)
         nxt = [0] * (capacity + 1)
         choices = array("I", [0]) * (capacity + 1)
         for residue in range(min(w, capacity + 1)):
+            if checkpoint and residue % 128 == 0:
+                checkpoint()
             window = deque()
             for q, c in enumerate(range(residue, capacity + 1, w)):
+                if checkpoint and q and q % 128 == 0:
+                    checkpoint()
                 value = dp[c] - q * p
                 while window and window[-1][1] <= value:
                     window.pop()
@@ -114,8 +132,11 @@ def _dynamic_knapsack(profits, weights, bounds, cap, items, *, fast_dp=False):
     return dp[capacity], True, tuple(vector)
 
 
-def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT, dynamic=True, *, fast_dp=False, fast_search=False):
+def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT, dynamic=True, *, fast_dp=False,
+                   fast_search=False, checkpoint=None):
     """Return an integer upper bound, its exactness flag and a feasible pattern."""
+    if checkpoint:
+        checkpoint()
     items = [i for i in range(len(profits)) if profits[i] > 0 and bounds[i] > 0 and weights[i] <= cap]
     if fast_search:
         def compare(a, b):
@@ -126,13 +147,15 @@ def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT, dynamic
         items.sort(key=lambda i: Fraction(profits[i], weights[i]), reverse=True)
     use_dp = dynamic and bool(items) and node_limit >= 4096 and cap // reduce(gcd, (weights[i] for i in items)) <= min(20000, DP_WORK // len(items))
     if dynamic and items and node_limit >= 4096 and all(profits[i] * weights[items[0]] == profits[items[0]] * weights[i] for i in items):
-        result = _dynamic_knapsack(profits, weights, bounds, cap, items)
+        result = _dynamic_knapsack(profits, weights, bounds, cap, items, checkpoint=checkpoint)
         if result is not None:
             return result
 
     def frac_ub(k, c):
         v = Fraction(0)
-        for i in items[k:]:
+        for n, i in enumerate(items[k:]):
+            if checkpoint and n % 64 == 0:
+                checkpoint()
             q = min(Fraction(bounds[i]), Fraction(c, weights[i]))
             v += q * profits[i]
             c -= q * weights[i]
@@ -161,11 +184,13 @@ def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT, dynamic
     best, nodes, best_vec = 0, 0, ()
     stack = [(0, cap, 0, (), None)]
     while stack:
+        if checkpoint and nodes % 64 == 0:
+            checkpoint()
         k, c, val, chosen, quantity = stack.pop()
         nodes += 1
         if nodes > (min(512, node_limit) if use_dp else node_limit):
             if use_dp:
-                return _dynamic_knapsack(profits, weights, bounds, cap, items, fast_dp=fast_dp)
+                return _dynamic_knapsack(profits, weights, bounds, cap, items, fast_dp=fast_dp, checkpoint=checkpoint)
             if fast_search:
                 numerator, denominator = fraction_at(0, cap)
                 upper = numerator // denominator
@@ -194,6 +219,8 @@ def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT, dynamic
         if q > 0:
             stack.append((k, c, val, chosen, q - 1))
         stack.append((k + 1, c - q * weights[i], val + q * profits[i], chosen + (q,), None))
+    if checkpoint:
+        checkpoint()
     return best, True, _vec(items, best_vec, len(profits))
 
 
@@ -279,8 +306,10 @@ def purchase_prefix_bound(rows, fixed, multiplier, checkpoint):
     return ceil(total)
 
 
-def certify(cp, kind, profits, node_limit=NODE_LIMIT, dynamic=True, separated=False):
+def certify(cp, kind, profits, node_limit=NODE_LIMIT, dynamic=True, separated=False, *, checkpoint=None):
     """Valid integer lower bound on objective `kind` (stock_count | total_stock_length | material_cost) or None."""
+    if checkpoint:
+        checkpoint()
     parts, stocks = cp["parts"], cp["stocks"]
     if kind not in ("stock_count", "total_stock_length", "material_cost") or not isinstance(profits, (list, tuple)) or \
             len(profits) != len(parts) or any(type(p) is not int or p < 0 or p.bit_length() > 1024 for p in profits):
@@ -289,14 +318,16 @@ def certify(cp, kind, profits, node_limit=NODE_LIMIT, dynamic=True, separated=Fa
     if num == 0:
         return None
     if separated:
-        return _separated_bound(cp, kind, profits, node_limit, dynamic)
+        return _separated_bound(cp, kind, profits, node_limit, dynamic, checkpoint)
     costs = bar_costs(cp, kind)
     ratio = None
     for s_idx, s in enumerate(stocks):
+        if checkpoint:
+            checkpoint()
         if s["avail"] == 0:
             continue
         pr = [profits[i] if parts[i]["material"] == s["material"] else 0 for i in range(len(parts))]
-        z, _, _ = knapsack_upper(pr, [p["w"] for p in parts], [p["d"] for p in parts], s["C"], node_limit=node_limit, dynamic=dynamic)
+        z, _, _ = knapsack_upper(pr, [p["w"] for p in parts], [p["d"] for p in parts], s["C"], node_limit=node_limit, dynamic=dynamic, checkpoint=checkpoint)
         if z == 0:
             continue
         if costs[s_idx] <= 0:
@@ -308,7 +339,7 @@ def certify(cp, kind, profits, node_limit=NODE_LIMIT, dynamic=True, separated=Fa
     return ceil(Fraction(num) / ratio)
 
 
-def _separated_bound(cp, kind, profits, node_limit, dynamic):
+def _separated_bound(cp, kind, profits, node_limit, dynamic, checkpoint):
     """Fractional cover by material with per-stock checked pricing capacities.
 
     For each material, the real plan buys x_s bars and must cover dual demand:
@@ -325,12 +356,16 @@ def _separated_bound(cp, kind, profits, node_limit, dynamic):
     total = 0
     max_pieces = cp["constraints"].get("max_pieces_per_pattern")
     for material, items in by_material.items():
+        if checkpoint:
+            checkpoint()
         remaining = sum(q * p for _, q, p in items)
         weight, demand, profit = zip(*items)
         constant = len(set(profit)) == 1
         shortest = sorted(zip(weight, demand)) if constant else []
         prices, offers = {}, []
         for stock, cost in zip(cp["stocks"], costs):
+            if checkpoint:
+                checkpoint()
             if stock["material"] != material or stock["avail"] == 0:
                 continue
             capacity = stock["C"]
@@ -349,7 +384,7 @@ def _separated_bound(cp, kind, profits, node_limit, dynamic):
                     prices[capacity] = unit_count * profit[0]
                 else:
                     prices[capacity], _, _ = knapsack_upper(profit, weight, demand, capacity,
-                                                            node_limit=node_limit, dynamic=dynamic)
+                                                            node_limit=node_limit, dynamic=dynamic, checkpoint=checkpoint)
             z = prices[capacity]
             if not constant and max_pieces is not None and z:
                 # Ignore widths for a separate profit ceiling, retaining the
@@ -364,16 +399,18 @@ def _separated_bound(cp, kind, profits, node_limit, dynamic):
                 z = min(z, count_bound)
             if z:
                 offers.append((Fraction(cost, z), z, stock["avail"]))
-        value = _fractional_cover(remaining, offers)
+        value = _fractional_cover(remaining, offers, checkpoint)
         if value is None:
             return None
         total += value
     return total
 
 
-def _fractional_cover(remaining, offers):
+def _fractional_cover(remaining, offers, checkpoint=None):
     value = Fraction(0)
     for rate, ceiling, available in sorted(offers, key=lambda offer: offer[0]):
+        if checkpoint:
+            checkpoint()
         take = remaining if available is None else min(remaining, ceiling * available)
         value += take * rate
         remaining -= take
@@ -388,13 +425,15 @@ V4_DP_CELLS = 250_000
 V4_BITSET_WORK = 32_000_000
 
 
-def _shared_prices(items, capacities, slots):
+def _shared_prices(items, capacities, slots, checkpoint):
     """Exact at-most-capacity queries on one gcd lattice, or decline before allocation."""
+    checkpoint()
     width = capacities[-1]
     if width > 200_000:
         return None
     groups = []
     for weight, limit, profit in items:
+        checkpoint()
         left, take = min(limit, width // weight, slots), 1
         while left:
             count = min(left, take)
@@ -408,19 +447,24 @@ def _shared_prices(items, capacities, slots):
         bits = 1
         mask = (1 << (width + 1)) - 1
         for weight, _, _ in groups:
+            checkpoint()
             bits = (bits | (bits << weight)) & mask
         return {cap: ((bits & ((1 << (cap + 1)) - 1)).bit_length() - 1) * ref_profit // ref_weight
                 for cap in capacities}
     layers = slots + 1 if binding else 1
     if width > 20_000 or (width + 1) * layers * max(1, len(groups)) > V4_DP_CELLS:
         return None
+    checkpoint()
     values = [[0] * (width + 1) for _ in range(layers)]
     for weight, count, profit in groups:
+        checkpoint()
         if not binding:
             count = 0
         for n in range(layers - 1, count - 1, -1):
             current, previous = values[n], values[n - count]
             for cap in range(width, weight - 1, -1):
+                if cap % 128 == 0:
+                    checkpoint()
                 current[cap] = max(current[cap], previous[cap - weight] + profit)
     return {cap: values[-1][cap] for cap in capacities}
 
@@ -451,7 +495,7 @@ def pricing_ceilings(items, capacities, slots=None, checkpoint=lambda: None):
     slots = max_count if slots is None else min(slots, max_count)
     if not slots:
         return dict.fromkeys(capacities, (0, True))
-    shared = _shared_prices(items, normalized, slots)
+    shared = _shared_prices(items, normalized, slots, checkpoint)
     if shared is not None:
         checkpoint()
         return {cap: (shared[cap // unit], True) for cap in capacities}
@@ -464,7 +508,7 @@ def pricing_ceilings(items, capacities, slots=None, checkpoint=lambda: None):
         # The deterministic fallback is an upper bound even if the integer
         # search reaches its node limit. Never label an incomplete search exact.
         value, exact, _ = knapsack_upper(profits, weights, bounds, cap, node_limit=node_limit,
-                                        fast_search=True, dynamic=False)
+                                        fast_search=True, dynamic=False, checkpoint=checkpoint)
         if slots < min(demand, cap // minimum):
             left, cardinality = slots, 0
             for profit, weight, limit in by_profit:
@@ -497,6 +541,7 @@ def certify_integer(cp, kind, profits, separated, checkpoint=lambda: None):
         return None
     total, demand, max_ratio = 0, 0, None
     for material, group in items.items():
+        checkpoint()
         stock = offers[material]
         cover = sum(q * p for _, q, p in group)
         ceilings = pricing_ceilings(group, [cap for cap, _, _ in stock],
@@ -505,7 +550,7 @@ def certify_integer(cp, kind, profits, separated, checkpoint=lambda: None):
         if not usable:
             return None
         if separated:
-            value = _fractional_cover(cover, [(Fraction(cost, price), price, avail) for price, avail, cost in usable])
+            value = _fractional_cover(cover, [(Fraction(cost, price), price, avail) for price, avail, cost in usable], checkpoint)
             if value is None:
                 return None
             total += value
@@ -515,6 +560,7 @@ def certify_integer(cp, kind, profits, separated, checkpoint=lambda: None):
             ratio = max(Fraction(price, cost) for price, _, cost in usable)
             max_ratio = ratio if max_ratio is None else max(max_ratio, ratio)
             demand += cover
+    checkpoint()
     return total if separated else ceil(Fraction(demand) / max_ratio)
 
 
