@@ -13,14 +13,13 @@ from execution_process import EXECUTION_GRACE_S, MAX_EVENT_BYTES, MAX_RESULT_BYT
 from worker_resources import HUB_MEMORY_MB
 
 
-def bootstrap(payload):
+def bootstrap(payload, cancelled=None):
     arm_parent_death(payload["parent_pid"], whole_group=True)
     # A soft Hub limit leaves the unchanged solver hard limits settable in children.
     _, inherited_hard = resource.getrlimit(resource.RLIMIT_AS)
     resource.setrlimit(resource.RLIMIT_AS, (HUB_MEMORY_MB * 1024 * 1024, inherited_hard))
     channel = socket.socket(fileno=payload["socket_fd"])
     channel.settimeout(0.1)
-    cancelled = threading.Event()
 
     def watchdog():
         deadline = time.monotonic() + payload["watchdog_s"]
@@ -29,7 +28,7 @@ def bootstrap(payload):
                 message = channel.recv(64)
                 if message == b"P":
                     deadline = time.monotonic() + payload["watchdog_s"]
-                elif message == b"C":
+                elif message == b"C" and cancelled is not None:
                     cancelled.set()
             except socket.timeout:
                 pass
@@ -48,14 +47,16 @@ def bootstrap(payload):
         except (BlockingIOError, OSError):
             pass  # Progress is bounded and droppable; execution authority stays with the parent.
 
-    return event, cancelled.is_set
+    return event
 
 
 def main():
     entered = time.monotonic()
     input_path, output_path = map(Path, sys.argv[1:])
     payload = json.loads(input_path.read_text())
-    event, is_cancelled = bootstrap(payload)
+    cancelled = threading.Event()
+    event = bootstrap(payload, cancelled)
+    is_cancelled = cancelled.is_set
     from optimization import certification, hub, verifier
     deadline = payload.get("execution_created_s", entered) + payload["time_limit_s"] + EXECUTION_GRACE_S
     try:
