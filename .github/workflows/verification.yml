@@ -419,8 +419,15 @@ jobs:
       - name: Run complete Exact research inventory without network access
         run: |
           evidence="$RUNNER_TEMP/exact-research"
+          available_cpus=$(docker info --format '{{.NCPU}}')
+          if [[ ! "$available_cpus" =~ ^[1-9][0-9]*$ ]] || (( available_cpus < 2 )); then
+            echo '::error::The Exact research suite requires at least two Docker CPUs'
+            exit 1
+          fi
+          research_cpus=$((available_cpus < 4 ? available_cpus : 4))
+          printf '%s\n' "$research_cpus" > "$evidence/receipts/cpu-quota.txt"
           docker run --rm --init --user "$(id -u):$(id -g)" --network none \
-            --cpus 4 --memory 9g --memory-swap 9g \
+            --cpus "$research_cpus" --memory 9g --memory-swap 9g \
             -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 -e NUMEXPR_NUM_THREADS=1 \
             -e PYTHONPATH=.:scripts -e PYTHONDONTWRITEBYTECODE=1 \
             -v "$GITHUB_WORKSPACE/backend:/backend:ro" -v "$evidence/wheels:/wheels:ro" \
