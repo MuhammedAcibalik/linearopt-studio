@@ -22,8 +22,8 @@ def bounded_fill(w,d,C,slots,order,end,*,memory=h.DP_BYTES,stats=None,ascending=
     ids=[i for i in order if d[i] and w[i]<=C]
     if not ids or slots<=0:return ()
     smallest=min(w[i] for i in ids)
-    if slots>=min(sum(d[i] for i in ids),C//smallest):
-        return h.fill(w,d,C,slots,order,end,memory=memory,stats=stats,coarse=True,ascending=ascending)
+    if slots>=C//smallest or slots>=sum(d[i] for i in ids):
+        return h.fill(w,d,C,slots,ids,end,memory=memory,stats=stats,coarse=True,ascending=ascending)
     g=gcd(*(w[i] for i in ids));cap=C//g;slots=min(slots,C//smallest)
     unit=256+(cap+1)//4
     def fallback():
@@ -78,13 +78,33 @@ def forced_singleton_supply(cp,ids,js):
     and required quantity equals those offers, all such bars are mandatory.
     Return the widest safe forced set; no inference for other cases.
     """
-    st=cp['stocks'];ps=cp['parts'];counts=Counter()
-    for i in ids:counts[ps[i]['w']]+=ps[i]['d']
-    demand=0;best=None
-    for threshold,q in sorted(counts.items(),reverse=True):
-        demand+=q;offers=[j for j in js if st[j]['C']>=threshold]
-        if offers and all(st[j]['avail'] is not None and st[j]['C']<2*threshold for j in offers) and sum(st[j]['avail'] for j in offers)==demand:
-            best=(threshold,frozenset(offers))
+    if not ids or not js:
+        return None
+    stocks, parts = cp['stocks'], cp['parts']
+    largest = max(stocks[j]['C'] for j in js)
+    if largest >= 2 * max(parts[i]['w'] for i in ids):
+        return None
+
+    counts = Counter()
+    for i in ids:
+        counts[parts[i]['w']] += parts[i]['d']
+    ordered = sorted(js, key=lambda j: -stocks[j]['C'])
+    demand = supply = position = 0
+    best = None
+    for threshold, quantity in sorted(counts.items(), reverse=True):
+        # This offer remains eligible below the threshold, so the one-piece
+        # condition cannot become true again.
+        if largest >= 2 * threshold:
+            break
+        demand += quantity
+        while position < len(ordered) and stocks[ordered[position]]['C'] >= threshold:
+            available = stocks[ordered[position]]['avail']
+            if available is None:
+                return best
+            supply += available
+            position += 1
+        if position and supply == demand:
+            best = threshold, frozenset(ordered[:position])
     return best
 
 def construct(cp,ids,js,seed,end,stats):
@@ -95,6 +115,9 @@ def construct(cp,ids,js,seed,end,stats):
     w=[p['w'] for p in cp['parts']];R=[0]*len(w)
     for i in ids:R[i]=cp['parts'][i]['d']
     total=sum(R);initial=R.copy();active=list(ids);rows=Counter();rng=Random(seed)
+    order_variant = seed % 4
+    if order_variant == 0:
+        active.sort(key=lambda i: (-w[i], i))
     maxp=cp['constraints'].get('max_pieces_per_pattern',total);asc=sorted((w[i],i) for i in ids)
     ordered=stock_order(cp,js,seed);remaining=[s['avail'] for s in cp['stocks']]
     forced=forced_singleton_supply(cp,ids,js)
@@ -102,15 +125,25 @@ def construct(cp,ids,js,seed,end,stats):
         threshold,required=forced
         ordered=sorted(required,key=lambda j:((-1 if seed%2==0 else 1)*cp['stocks'][j]['C'],j))+[j for j in ordered if j not in required]
         stats['forced_supply_attempts']=stats.get('forced_supply_attempts',0)+1
-    for pos,j in enumerate(ordered):
-        C=cp['stocks'][j]['C'];later=max((cp['stocks'][k]['C'] for k in ordered[pos+1:] if remaining[k]!=0),default=0)
+    # Later offers have not yet been consumed by this construction.
+    later_capacities = [0] * len(ordered)
+    largest_later = 0
+    for pos in range(len(ordered) - 1, -1, -1):
+        later_capacities[pos] = largest_later
+        j = ordered[pos]
+        if remaining[j] != 0:
+            largest_later = max(largest_later, cp['stocks'][j]['C'])
+    for j,later in zip(ordered,later_capacities):
+        C=cp['stocks'][j]['C']
         while total and remaining[j]!=0:
             h.checkpoint(end);order=[i for i in active if w[i]<=C]
             if not order:break
-            if seed%4==0:order.sort(key=lambda i:(-w[i],i))
-            elif seed%4==1:order.sort(key=lambda i:(-R[i],-w[i],i))
-            elif seed%4==2:rng.shuffle(order)
-            else:order.sort(key=lambda i:(-Fraction(R[i],initial[i]),i))
+            if order_variant == 1:
+                order.sort(key=lambda i: (-R[i], -w[i], i))
+            elif order_variant == 2:
+                rng.shuffle(order)
+            elif order_variant == 3:
+                order.sort(key=lambda i: (-Fraction(R[i], initial[i]), i))
             anchor=next((i for i in order if forced is not None and j in forced[1] and w[i]>=forced[0]),None)
             if forced is not None and j in forced[1] and anchor is None:break
             if anchor is None:anchor=next((i for i in order if later and w[i]>later),None)
@@ -133,15 +166,16 @@ def construct(cp,ids,js,seed,end,stats):
     return rows if not total else None
 
 
-def search(cp,end,best=None, *, verify_candidate=None):
+def search(cp,end,best=None, *, verify_candidate=None, prioritize_unit_cost=False):
     key=None if best is None else objective_key(cp['objectives'],best.values);stats={};reason='search_time_limit';g=h.groups(cp)
     if any(not js for _,js in g):return best,{'stop_reason':'no_compatible_stock_offer'}
     seed=0;stale=0
     try:
         while time.monotonic()<end:
             rows=Counter();ok=True
+            trial_seed = seed ^ 1 if prioritize_unit_cost and seed < 2 else seed
             for ids,js in g:
-                a=construct(cp,ids,js,seed,end,stats)
+                a=construct(cp,ids,js,trial_seed,end,stats)
                 if a is None:ok=False;break
                 rows.update(a)
             seed+=1;stats['attempts']=seed

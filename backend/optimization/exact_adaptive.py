@@ -63,7 +63,8 @@ def fill(w, demand, capacity, slots, order, end, *, memory=DP_BYTES, stats=None,
     def fallback():
         if stats is not None: stats['greedy_fills'] = stats.get('greedy_fills',0)+1
         return _greedy(w,demand,capacity,slots,ids,end)
-    if unit > DP_LATTICE_BYTES or 8*unit > memory or slots < min(sum(demand[i] for i in ids),capacity//smallest):
+    if unit > DP_LATTICE_BYTES or 8*unit > memory or (
+            slots < capacity // smallest and slots < sum(demand[i] for i in ids)):
         return fallback()
     top=cap+1; mask=(1<<top)-1; bits=1;trace=[];full=False
     for i in ids:

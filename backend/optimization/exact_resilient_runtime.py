@@ -7,6 +7,7 @@ from . import exact_adaptive_runtime as previous, exact_resilient as new, exact_
 from .canonical import objective_key
 
 ENGINE_VERSION='lo-exact-resilient-runtime/0.1.0-research'
+SHORT_COST_BUDGET_S = .15
 
 
 def route(cp):
@@ -34,11 +35,19 @@ def solve(cp,time_limit,incumbent=None):
         now=time.monotonic()
         return previous._solve_snapshot(local,now,end,max(0,end-now),incumbent)
     best=None;metrics={};reason='search_time_limit';search_end=end-min(.25,time_limit*.1)
+    # Start with the batched unit-cost construction when only a fraction of a
+    # second remains and there is no incumbent to improve.
+    short_cost_start = (
+        incumbent is None
+        and local['objectives'][0] == 'material_cost'
+        and len(local['stocks']) > 1
+        and time_limit <= SHORT_COST_BUDGET_S
+    )
     try:
         if incumbent is not None:
             try:best=guard.check(local,incumbent,search_end,publication=True)
             except guard.PlanStop:pass
-        if time.monotonic()<search_end:
+        if not short_cost_start and time.monotonic()<search_end:
             b=previous.solve(local,min(.25,max(0,(search_end-time.monotonic())*.1)),None if best is None else best.plan)
             metrics['previous_stop']=b.get('stop_reason')
             if b.get('plan') is not None:
@@ -54,7 +63,11 @@ def solve(cp,time_limit,incumbent=None):
             # assignment; no additional heuristic search can improve it.
             reason='unique_remnant_face'
         if not unique_extremal and time.monotonic()<search_end:
-            best,metrics['resilient']=new.search(local,search_end-min(.5,time_limit*.1),best);reason=metrics['resilient']['stop_reason']
+            best,metrics['resilient']=new.search(
+                local, search_end-min(.5,time_limit*.1), best,
+                prioritize_unit_cost=short_cost_start,
+            )
+            reason=metrics['resilient']['stop_reason']
         if not unique_extremal and best is not None and time.monotonic()<search_end:
             best,metrics['reassignment']=new.reassign(local,best,search_end)
         if not unique_extremal and best is not None and 'distinct_patterns' in local['objectives'] and time.monotonic()<search_end:

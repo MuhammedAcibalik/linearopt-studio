@@ -78,7 +78,7 @@ def test_invalid_and_incumbent_preserved(monkeypatch):
     for j in range(40):
         a=[0]*40;a[j]=1;plan.append((0,tuple(a),2))
     monkeypatch.setattr(h,'solve',lambda *args:{'status':'unknown'})
-    monkeypatch.setattr(i,'search',lambda *args:(_ for _ in ()).throw(MemoryError()))
+    monkeypatch.setattr(i,'search',lambda *args, **kwargs:(_ for _ in ()).throw(MemoryError()))
     result=runtime.solve(cp,1,plan);assert result['plan'];assert verify(cp,result['plan'])==verify(cp,plan);assert result['levels_proven']==0
 
 @pytest.mark.parametrize('seed',range(80))
@@ -132,3 +132,57 @@ def test_forced_supply_uses_mandatory_residual_capacity():
     rows=i.construct(cp,[0,1],[0,1],0,time.monotonic()+1,{})
     assert rows is not None
     v=verify(cp,i.h._dense(rows,2,time.monotonic()+1));assert v['stock_count']==4 and v['material_cost']==2000
+
+
+@pytest.mark.parametrize(
+    ("offers", "expected"),
+    [
+        (((10, 1, 5), (6, None, 1)), (700, frozenset({0}))),
+        (((10, 1, 5), (7, None, 1)), None),
+        (((14, 1, 5), (6, 2, 1)), None),
+        (((10, 1, 5), (7, 1, 1)), (600, frozenset({0, 1}))),
+    ],
+)
+def test_forced_supply_preserves_witness_at_monotone_boundaries(offers, expected):
+    cp = make_problem([7, 6, 5], [1, 1, 1], stocks=offers)
+    assert i.forced_singleton_supply(cp, [0, 1, 2], [0, 1]) == expected
+
+
+@pytest.mark.parametrize(
+    ("budget", "primary", "with_incumbent", "expected"),
+    [
+        (.08, "material_cost", False, [1, 0]),
+        (.25, "material_cost", False, ["portfolio", 0, 1]),
+        (.08, "material_cost", True, ["portfolio", 0, 1]),
+        (.08, "total_stock_length", False, ["portfolio", 0, 1]),
+    ],
+)
+def test_short_cost_runtime_prioritizes_unit_cost(monkeypatch, budget, primary, with_incumbent, expected):
+    cp = make_problem(
+        list(range(1, 41)), [1] * 40,
+        stocks=((60, None, 2), (50, None, 1)), objectives=[primary, "stock_count"],
+    )
+    assert runtime.route(cp)
+    plan = [(0, tuple(int(k == j) for k in range(40)), 1) for j in range(40)]
+    events = []
+    monkeypatch.setattr(time, "monotonic", lambda: 10.0)
+
+    def portfolio(*args):
+        events.append("portfolio")
+        return {"stop_reason": "no_plan"}
+
+    def construct(cp, ids, offers, seed, end, stats):
+        if len([event for event in events if isinstance(event, int)]) == 2:
+            raise i.mult.SearchStop("search_time_limit")
+        events.append(seed)
+        return Counter({(0, ((part_id, 1),)): 1 for part_id in ids})
+
+    monkeypatch.setattr(h, "solve", portfolio)
+    monkeypatch.setattr(i, "construct", construct)
+    monkeypatch.setattr(i, "reassign", lambda cp, best, end: (best, {}))
+
+    result = runtime.solve(cp, budget, plan if with_incumbent else None)
+    assert events == expected
+    assert result["status"] == "feasible"
+    assert result["levels_proven"] == 0
+    assert verify(cp, result["plan"]) == verify(cp, plan)
