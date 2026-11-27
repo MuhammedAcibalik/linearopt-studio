@@ -16,6 +16,8 @@ limit, watched/fenced by the TASK 002 durable worker.
 
 OR-Tools and HiGHS bundle conflicting native symbols, which is a further reason they never share a process.
 
+The TASK 015O historical Python 3.13.5 diagnostic reproduced a same-process native symbol conflict when loading both packages. Separate fresh-process memory controls ran for each adapter. The local resource acceptance and unresolved historical RSS difference are recorded in [TASK 015O](TASK_015O_RESOURCE_RELEASE_VERIFICATION.md).
+
 ## Orchestration
 1. Canonicalize → presolve (part fits no stock / capacity relaxation ⇒ PROVEN_INFEASIBLE with diagnostic).
 2. Constructive incumbent (verified) = time to first feasible.
