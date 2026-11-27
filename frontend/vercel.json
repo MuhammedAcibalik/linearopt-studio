@@ -27,7 +27,8 @@
       "feat/task-015m-industrial-scalability": false,
       "feat/task-015n-mathematical-infeasibility-release-qualification": false,
       "codex/task-015n-performance-followup": false,
-      "codex/task-015o-resource-release-verification": false
+      "codex/task-015o-resource-release-verification": false,
+      "codex/task-015p-controlled-resource-qualification": false
     }
   },
   "rewrites": [
