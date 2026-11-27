@@ -28,6 +28,18 @@ Yetkili yayında önce v2 ve v4 okuyabilen bütün tüketiciler nitelendirilir. 
 
 Kanıtlar ve ölçümler `LinearOpt_TASK015N_Release_Qualification.zip` paketindedir. Eşlenmiş ölçümdeki başlatma değişkenliği, tarihsel RSS bulgusu, canlı Clerk, cgroup v2 delegasyonu, korumalı staging, uzak CI ve etkin Vercel ayarı ayrı kapılardır.
 
+## ADR 015N-04 — Kısa maliyet önceliğinde ilk doğrulanmış plan
+
+015N takip ölçümünde yalıtılmış Exact sürecinin başlatılması, bir saniyelik iş bütçesi içinde çözüm için yalnızca 81 ms bırakabiliyordu. Orijinal `stocks200cost` girdisinde bu süreyle 12 Exact koşusu da plan üretemedi. Çubuk toplama ve aday hazırlama döngülerindeki eşdeğer iş azaltımı tek başına bu açığı kapatmadı.
+
+İzole Exact araştırma rotasında, doğrulanacak başlangıç planı bulunmadığında, birden fazla stok türü ve maliyet birinci hedefi olduğunda, en çok 150 ms solver bütçesi için birim maliyete göre toplu yerleştirme denemesi öne alınır. Kısa ön portföy denemesi bu durumda atlanır. Aday bulunmazsa önceki portföy kalan arama süresinde yine denenebilir. Süre ayırımı, fiziksel denetim ve yayınlanabilir plan kontrolü uygulamaya devam eder.
+
+Eşik taraması kümülatif talep ve erişilebilir stok adedini kullanır. En büyük çubuk kapasitesi iki eşik genişliğini taşıyabiliyorsa alt eşiklerin tamamında tek parça varsayımı geçersiz kalır. Bir sınırsız stok eşikte erişilebilir olduğunda alt eşiklerde de erişilebilirdir. Bu iki koşul kalan taramayı güvenle bitirir. Her teklifin sağındaki en büyük kullanılabilir kapasite bir kez hesaplanır. Parça sınırı fiziksel kapasiteye göre zaten bağlayıcı olmadığında toplam talep hesaplanmaz. Makbuz biçimleri ve kanıt otoritesi önceki ADR’lerle devam eder.
+
+Sabit 4 CPU ve 9 GiB altında gerçek yerel API, Worker ve MongoDB yolu sentetik kimlik ve kanonik sentetik girdiyle test edildi. Bir saniyede 015N 5/8 ve takip adayı 8/8 doğrulanmış plan üretti. Tüm planlar `FEASIBLE_NOT_PROVEN` statüsünde kaldı. 5, 30 ve 120 saniye bütçelerinde tarihsel amaç vektörü ve 990.673 sertifikalı birincil alt sınır korundu. Orijinal eşiklerle 16 asıl ve 10 uzun kuyruk kaynak çifti geçti. İki kolda da Exact K kullanan 015M karşılaştırmasında 12/12 çift aynı amaç vektörüyle kaynak sınırlarını geçti.
+
+Ham ölçümler, ilk başarısız koşular ve kabul matrisi `LinearOpt_TASK015N_Performance_Followup.zip` paketindedir. Son ölçümler tarihsel 3,96484375 MiB RSS anomalisinin nedenini açıklamıyor. Dış kapılar kapanana ve tarihsel bulgu için yetkili karar verilene kadar üretim BLOCKED.
+
 - [Kanonik optimizasyon sözleşmesi](CANONICAL_OPTIMIZATION_MODEL.md)
 - [015M kanıt ve geri dönüş kararı](TASK_015M_INDUSTRIAL_SCALABILITY.md)
 - [Staging yayın şartları](STAGING_RELEASE_GATES.md)
