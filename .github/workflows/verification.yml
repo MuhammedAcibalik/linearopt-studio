@@ -207,7 +207,7 @@ jobs:
                     "remaining_descendants", "unrelated_container_healthy", "privileged", "boundary")
           print("::notice title=Kernel OOM evidence::" + json.dumps({k: result[k] for k in fields}, sort_keys=True))
           PYTHON
-      - name: Test authorization, integrity, workers and mathematical certification
+      - name: Test isolated structural Exact, authorization, integrity, workers and mathematical certification
         run: |
           bash backend/scripts/ci_backend.sh 2>&1 | tee "$RUNNER_TEMP/backend-execution.log"
       - name: Qualify the full Exact research portfolio when requested

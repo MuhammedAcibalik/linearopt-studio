@@ -63,16 +63,38 @@ fi
         -q --tb=short -p no:cacheprovider --junitxml="$RUNNER_TEMP/exact-full-portfolio.xml"
     fi
     /tmp/linearopt-ci-python/bin/python scripts/export_openapi.py --check
+    # Keep the time-budgeted structural Exact suite in a fresh interpreter.
+    # Preserve its constraints and include its independent receipt in the full gate.
+    test_status=0
+    /tmp/linearopt-ci-python/bin/python -m pytest tests/test_exact_structural.py \
+      -q --tb=short -o cache_dir=/tmp/linearopt-pytest-cache \
+      -o junit_suite_name=exact-structural --junitxml="$RUNNER_TEMP/backend-structural.xml" || test_status=$?
     WORKER_EVIDENCE_PATH="$RUNNER_TEMP/worker-measurements.json" \
     MATH_ORACLE_EVIDENCE_PATH="$RUNNER_TEMP/math-oracle.json" \
     /tmp/linearopt-ci-python/bin/python -m pytest tests/test_authorization.py tests/test_data_integrity.py \
       tests/test_optimization.py tests/test_solver_integration.py tests/test_sparse_plan.py tests/test_integer_pricing.py tests/test_infeasibility_replay.py tests/test_worker_reliability.py tests/test_mathematical_oracle.py \
-      tests/test_proof_adversarial.py tests/test_performance_algorithms.py tests/test_exact_multiplicity.py tests/test_exact_structural.py tests/test_exact_wide.py tests/test_exact_fill_core.py tests/test_exact_runtime.py tests/test_exact_resource_efficiency.py tests/test_exact_universe.py \
+      tests/test_proof_adversarial.py tests/test_performance_algorithms.py tests/test_exact_multiplicity.py tests/test_exact_wide.py tests/test_exact_fill_core.py tests/test_exact_runtime.py tests/test_exact_resource_efficiency.py tests/test_exact_universe.py \
       tests/test_operational_integrity.py tests/test_operational_security.py tests/test_disaster_recovery.py \
       tests/test_organization_entitlements.py tests/test_staging_gates.py tests/test_soak_reliability.py \
       tests/test_managed_jobs.py tests/test_large_job_http.py tests/test_cloud_run_wire.py \
       -q --tb=short -o cache_dir=/tmp/linearopt-pytest-cache \
-      --junitxml="$RUNNER_TEMP/backend-results.xml"
+      --junitxml="$RUNNER_TEMP/backend-other.xml" || test_status=$?
+    /tmp/linearopt-ci-python/bin/python - << "PYTHON"
+import os
+from pathlib import Path
+from xml.etree import ElementTree
+
+directory = Path(os.environ["RUNNER_TEMP"])
+report = ElementTree.Element("testsuites")
+for filename in ("backend-structural.xml", "backend-other.xml"):
+    root = ElementTree.parse(directory / filename).getroot()
+    suites = root.findall("testsuite")
+    if root.tag != "testsuites" or not any(suite.find("testcase") is not None for suite in suites):
+        raise SystemExit(f"Incomplete backend test receipt: {filename}")
+    report.extend(suites)
+ElementTree.ElementTree(report).write(directory / "backend-results.xml", encoding="utf-8", xml_declaration=True)
+PYTHON
+    if [ "$test_status" -ne 0 ]; then exit "$test_status"; fi
     if [ "${RUN_PERF_BENCHMARK:-0}" = 1 ]; then
       /tmp/linearopt-ci-python/bin/python scripts/benchmark_industrial.py \
         --output "$RUNNER_TEMP/industrial-performance.json" --label hosted-committed-code \
