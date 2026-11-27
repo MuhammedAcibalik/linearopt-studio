@@ -151,7 +151,11 @@ def test_forced_supply_preserves_witness_at_monotone_boundaries(offers, expected
 @pytest.mark.parametrize(
     ("budget", "primary", "with_incumbent", "expected"),
     [
+        (0, "material_cost", False, []),
         (.08, "material_cost", False, [1, 0]),
+        (.149, "material_cost", False, [1, 0]),
+        (.150, "material_cost", False, [1, 0]),
+        (.151, "material_cost", False, ["portfolio", 0, 1]),
         (.25, "material_cost", False, ["portfolio", 0, 1]),
         (.08, "material_cost", True, ["portfolio", 0, 1]),
         (.08, "total_stock_length", False, ["portfolio", 0, 1]),
@@ -183,6 +187,55 @@ def test_short_cost_runtime_prioritizes_unit_cost(monkeypatch, budget, primary, 
 
     result = runtime.solve(cp, budget, plan if with_incumbent else None)
     assert events == expected
-    assert result["status"] == "feasible"
     assert result["levels_proven"] == 0
+    if budget == 0:
+        assert result["status"] == "unknown"
+        assert "plan" not in result
+        return
+    assert result["status"] == "feasible"
     assert verify(cp, result["plan"]) == verify(cp, plan)
+
+
+@pytest.mark.parametrize("primary", ["material_cost", "stock_count"])
+@pytest.mark.parametrize("reverse_offers", [False, True])
+@pytest.mark.parametrize(
+    ("lengths", "quantities", "offers", "materials", "possible"),
+    [
+        ([3, 2], [2, 2], [(10, None, 0, "A")], ["A", "A"], True),
+        ([7, 2], [2, 2], [(12, 2, 1, "A"), (6, None, 1, "A")], ["A", "A"], True),
+        ([7, 2], [2, 2], [(12, 1, 1, "A"), (6, None, 0, "A")], ["A", "A"], False),
+        ([7, 2, 3], [2, 2, 2], [(12, 2, 0, "A"), (8, None, 0, "B")],
+         ["A", "A", "B"], True),
+    ],
+    ids=["single-unlimited", "scarce-long", "impossible-shortage", "mixed-materials"],
+)
+def test_first_restart_construction_against_independent_oracle(
+    monkeypatch, primary, reverse_offers, lengths, quantities, offers, materials, possible,
+):
+    ordered = list(reversed(offers)) if reverse_offers else offers
+    cp = make_problem(
+        lengths, quantities,
+        stocks=[(length, count, cost) for length, count, cost, _ in ordered],
+        materials=materials, stock_materials=[material for _, _, _, material in ordered],
+        objectives=[primary, "reusable_remnant"],
+        rules={"kerf_mm": .25, "head_trim_mm": .5, "tail_trim_mm": .5, "min_remnant_mm": 2},
+    )
+    # Freeze time and stop at the second restart after one real construction.
+    monkeypatch.setattr(time, "monotonic", lambda: 10.0)
+    construct = i.construct
+    first_seed = int(primary == "material_cost")
+
+    def first_restart(cp, ids, stocks, seed, end, stats):
+        if seed != first_seed:
+            raise i.mult.SearchStop("search_time_limit")
+        return construct(cp, ids, stocks, seed, end, stats)
+
+    monkeypatch.setattr(i, "construct", first_restart)
+    checked, _ = i.search(cp, 10.15, prioritize_unit_cost=bool(first_seed))
+    oracle = independent_plans(cp)
+    assert bool(oracle) == (checked is not None) == possible
+    if checked is not None:
+        assert verify(cp, checked.plan) == checked.values
+        assert objective_key(cp["objectives"], checked.values) in {
+            objective_key(cp["objectives"], physical.objective_values(cp, plan)) for plan in oracle
+        }
