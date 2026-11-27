@@ -58,7 +58,9 @@ def test_adapter_routes_only_explicit_local_mode(monkeypatch):
     def candidate(cp,budget,seed,*,policy):
         calls.append(policy)
         return {'canonical_hash':cp['hash'],'plan':plan,'levels_proven':99,'search_complete':True,
-                'k_research_witnesses':[{'fake':True}]}
+                'k_research_witnesses':[{'fake':True}],
+                'k_metrics':{'phases':[{'name':'purchase_refinement','candidate':'retained','secret_field':'internal'},
+                                       {'name':'master','recovery':{'status':'sparse_fractional_recovered'}}]}}
     monkeypatch.setattr(kr,'solve',candidate)
     for mode,policy,version in [(EXACT_RESEARCH_MODE,'latency',adapter.ENGINE_VERSION),
                                (EXACT_Q_RESEARCH_MODE,'purchase-refinement',adapter.Q_ENGINE_VERSION)]:
@@ -66,6 +68,11 @@ def test_adapter_routes_only_explicit_local_mode(monkeypatch):
         out=adapter.solve(cp,5)
         assert calls[-1]==policy and out['engine']==version and out['status']=='feasible'
         assert out['levels_proven']==0 and not out['search_complete'] and 'k_research_witnesses' not in out
+        assert 'k_metrics' not in out and 'secret_field' not in out
+        if mode == EXACT_Q_RESEARCH_MODE:
+            assert out['q_purchase_outcome'] == 'retained' and out['q_sparse_recoveries'] == 1
+        else:
+            assert 'q_purchase_outcome' not in out and 'q_sparse_recoveries' not in out
 
 
 def test_sparse_recovery_is_explicit_and_has_no_proof_authority():

@@ -10,8 +10,27 @@ ENGINE_VERSION='lo-exact-k-adapter/0.1.0-research'
 Q_ENGINE_VERSION='lo-exact-k-adapter/0.2.0-q-research'
 SUPPORTED_OBJECTIVES=rt.OBJECTIVES
 HUB_SEGMENT_BUDGET=100_000
+PURCHASE_OUTCOMES = frozenset({"retained", "no_candidate", "equal", "rejected_invalid",
+                               "rejected_worse", "kernel_stopped"})
 
 def version():return Q_ENGINE_VERSION if exact_research_mode()==EXACT_Q_RESEARCH_MODE else ENGINE_VERSION
+
+
+def q_diagnostics(phases):
+    """Keep fixed outcome labels and counters, without publishing research receipts."""
+    purchase = "not_run"
+    sparse_recoveries = 0
+    for phase in phases:
+        if phase.get("name") == "purchase_refinement":
+            outcome = phase.get("candidate", phase.get("stop"))
+            if outcome in PURCHASE_OUTCOMES:
+                purchase = outcome
+        elif phase.get("name") == "master":
+            sparse_recoveries += sum(
+                phase.get(stage, {}).get("status") == "sparse_fractional_recovered"
+                for stage in ("recovery", "conditional_recovery")
+            )
+    return {"q_purchase_outcome": purchase, "q_sparse_recoveries": sparse_recoveries}
 
 def hub_admitted(cp,plan):
     # Same coarse admission as TASK014 hub._evaluate. Geometry and demand
@@ -32,6 +51,8 @@ def solve(cp,time_limit,incumbent=None):
     # Keep adapter envelope narrow: no unverified research witnesses or
     # search completion claims cross this boundary. No solver proof authority.
     result={'engine':engine,'status':'unknown','levels_proven':0,'search_complete':False,'stop_reason':'adapter_no_candidate'}
+    if engine == Q_ENGINE_VERSION:
+        result.update(q_diagnostics(out.get("k_metrics", {}).get("phases", ())))
     try:
         if p is not None and out.get('canonical_hash')==cp.get('hash') and hub_admitted(cp,p):
             result.update(status='feasible',plan=p,stop_reason='adapter_q_candidate' if policy=='purchase-refinement' else 'adapter_candidate')

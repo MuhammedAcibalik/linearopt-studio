@@ -4,6 +4,7 @@ from copy import deepcopy
 import json
 import os
 from pathlib import Path
+from random import Random
 import time
 
 from bson.int64 import Int64
@@ -12,8 +13,8 @@ import pytest
 
 from optimization import certification, exact_engine, hub, verifier
 from optimization.canonical import ProblemIn, canonicalize, objective_key
-from optimization.exact_k_hub_adapter import ENGINE_VERSION
-from optimization.solver_process import EXACT_RESEARCH_ENV, EXACT_RESEARCH_MODE, MAX_REPLY_BYTES, ReplyTooLarge, SolverMailbox
+from optimization.exact_k_hub_adapter import ENGINE_VERSION, Q_ENGINE_VERSION
+from optimization.solver_process import EXACT_Q_RESEARCH_MODE, EXACT_RESEARCH_ENV, EXACT_RESEARCH_MODE, MAX_REPLY_BYTES, ReplyTooLarge, SolverMailbox
 from recovery_integrity import verify_stored_result
 from test_authorization import SMALL, api, mongo_store
 from test_worker_reliability import expire, process, seed, start_api_process, stop_worker, store, wait_for, wait_for_admission_release
@@ -169,7 +170,8 @@ def test_worker_operator_flag_with_real_portfolio_api_and_mongo(api, store, solv
     try:
         with httpx.Client(base_url=endpoint, timeout=10) as http:
             for run, env, version in [("default", {}, exact_engine.ENGINE_VERSION),
-                                      ("candidate", OPT_IN, ENGINE_VERSION)]:
+                                      ("candidate", OPT_IN, ENGINE_VERSION),
+                                      ("q", {EXACT_RESEARCH_ENV: EXACT_Q_RESEARCH_MODE}, Q_ENGINE_VERSION)]:
                 headers = {**api.headers(), "Idempotency-Key": "task-015l-" + run}
                 body = {"name": "Synthetic exact portfolio", "problem": PORTFOLIO, "mode": "portfolio",
                         "solvers": list(solvers), "time_limit_s": 5,
@@ -188,8 +190,12 @@ def test_worker_operator_flag_with_real_portfolio_api_and_mongo(api, store, solv
                 result = doc["result"]
                 exact = assert_exact_attempt(result, version)
                 assert exact["verified"]
-                if run == "candidate":
+                if run != "default":
                     assert exact["solver_reported_levels"] == 0
+                if run == "q":
+                    assert exact["process_diagnostics"]["search"]["q_purchase_outcome"] == "not_run"
+                    assert exact["process_diagnostics"]["search"]["q_sparse_recoveries"] == 0
+                    assert doc["execution_metrics"]["exact_solver_diagnostics"]["version"] == Q_ENGINE_VERSION
                 assert set(result["strategy"]["selected"]) == set(solvers)
                 assert result["strategy"]["parallel_limit"] <= 4
                 if result["strategy"]["parallel_limit"] == 4:
@@ -215,13 +221,65 @@ def test_worker_operator_flag_with_real_portfolio_api_and_mongo(api, store, solv
                 wait_for_admission_release(store, doc)
                 stop_worker(worker)
                 worker = None
-        assert runs["default"]["hash"] == runs["candidate"]["hash"]
-        assert runs["default"]["result"]["objective_vector"] == runs["candidate"]["result"]["objective_vector"]
+        for candidate in ("candidate", "q"):
+            assert runs["default"]["hash"] == runs[candidate]["hash"]
+            assert runs["default"]["result"]["objective_vector"] == runs[candidate]["result"]["objective_vector"]
     finally:
         receipt("worker-portfolio-full" if full else "worker-portfolio-bounded", runs)
         if worker is not None:
             stop_worker(worker)
         stop_worker(server)
+
+
+def test_q_worker_retains_verified_purchase_refinement(api, store):
+    rng = Random(150_901)
+    problem = {
+        "stocks": [{"code": "MAX", "length_mm": 1200, "unit_cost": 15}] + [
+            {"code": f"S{i:02}", "length_mm": rng.randint(450, 1199), "unit_cost": rng.randint(1, 13),
+             "quantity": rng.randint(30, 350) if i % 3 else None}
+            for i in range(40)
+        ],
+        "parts": [{"code": f"P{i:02}", "length_mm": 10 * (i + 1) + rng.randint(3, 11),
+                   "quantity": 25 + i % 11} for i in range(40)],
+        "objectives": ["stock_count", "total_stock_length", "material_cost"],
+        "rules": {"kerf_mm": 2, "head_trim_mm": 4, "tail_trim_mm": 3, "min_remnant_mm": 40},
+    }
+    api.db.organizations.update_one({"id": "A"}, {"$set": {"plan": "business"}})
+    server, endpoint = start_api_process(api)
+    compared = {}
+    try:
+        with httpx.Client(base_url=endpoint, timeout=10, headers=api.headers()) as http:
+            for mode, version in ((EXACT_RESEARCH_MODE, ENGINE_VERSION),
+                                  (EXACT_Q_RESEARCH_MODE, Q_ENGINE_VERSION)):
+                posted = http.post("/api/jobs", json={
+                    "name": "Synthetic fixed-content purchase refinement", "time_limit_s": 12,
+                    "mode": "exact", "solvers": ["exact"], "problem": problem,
+                })
+                assert posted.status_code == 201, posted.text
+                job_id = posted.json()["id"]
+                worker = process(api, "worker", {"org_id": "A", "id": job_id},
+                                 execution_env={EXACT_RESEARCH_ENV: mode})
+                try:
+                    assert worker.stdout.readline().strip() == "READY"
+                    doc = wait_for(store, job_id, lambda job: job["state"] in ("COMPLETED", "FAILED"), timeout=25)
+                    assert doc["state"] == "COMPLETED", doc.get("failure_code")
+                    result = doc["result"]
+                    exact = assert_exact_attempt(result, version)
+                    assert exact["solver_reported_levels"] == 0
+                    assert result["status"] == "FEASIBLE_NOT_PROVEN"
+                    if mode == EXACT_Q_RESEARCH_MODE:
+                        assert exact["process_diagnostics"]["search"]["q_purchase_outcome"] == "retained"
+                    compared[mode] = (verified(doc["canonical"], result), result["certified_bounds"])
+                    assert doc["execution_metrics"]["orphans_remaining"] == 0
+                    wait_for_admission_release(store, doc)
+                finally:
+                    stop_worker(worker)
+    finally:
+        stop_worker(server)
+    old_key, old_bounds = compared[EXACT_RESEARCH_MODE]
+    new_key, new_bounds = compared[EXACT_Q_RESEARCH_MODE]
+    assert new_key[0] == old_key[0] and new_key < old_key
+    assert new_bounds == old_bounds
 
 
 def test_opt_in_worker_reserves_and_runs_for_archived_objective_family(api, store, monkeypatch):
