@@ -1,0 +1,250 @@
+{
+  "scope": "synthetic fixed-pattern kernel; not end-to-end or global proof",
+  "python": "3.13.5",
+  "platform": "Linux",
+  "affinity": [
+    0
+  ],
+  "cgroup_limits": {
+    "cpu.max": "400000 100000",
+    "memory.max": "4294967296",
+    "memory.swap.max": "max"
+  },
+  "whole_process_ru_maxrss_kib": 145880,
+  "repeats": 12,
+  "cases": [
+    {
+      "name": "finite-split",
+      "canonical_hash": "d3c669b0d9876ed5129323ed3781c3e4f45ea900f9602f11dcba1814911ce9ca",
+      "part_types": 1,
+      "stock_types": 3,
+      "pieces": 1000000,
+      "objectives": [
+        "stock_count",
+        "total_stock_length",
+        "material_cost"
+      ],
+      "before": [
+        1000000,
+        12000000000,
+        1000000000
+      ],
+      "keys": {
+        "legacy": [
+          1000000,
+          8000000000,
+          400000000
+        ],
+        "candidate": [
+          1000000,
+          7999994000,
+          399999100
+        ]
+      },
+      "median_wall_s": {
+        "legacy": 1.1496499979557484e-05,
+        "candidate": 2.1386500009157317e-05
+      },
+      "median_cpu_s": {
+        "legacy": 1.1431999999977904e-05,
+        "candidate": 2.137650000000324e-05
+      },
+      "independent_lp": {
+        "scipy": "1.17.0",
+        "edges": 3,
+        "key": [
+          1000000,
+          7999994000,
+          399999100
+        ],
+        "wall_s": 0.01652648900000031
+      }
+    },
+    {
+      "name": "cost-prefix",
+      "canonical_hash": "31c889f343953693a54b959c1619ad898a6e2a6d9b85b97f8f628fd10091e16e",
+      "part_types": 1,
+      "stock_types": 3,
+      "pieces": 1000000,
+      "objectives": [
+        "material_cost",
+        "total_stock_length",
+        "stock_count"
+      ],
+      "before": [
+        1000000000,
+        12000000000,
+        1000000
+      ],
+      "keys": {
+        "legacy": [
+          1000000000,
+          12000000000,
+          1000000
+        ],
+        "candidate": [
+          399999100,
+          7999994000,
+          1000000
+        ]
+      },
+      "median_wall_s": {
+        "legacy": 1.1364999750185234e-06,
+        "candidate": 2.2688000001380715e-05
+      },
+      "median_cpu_s": {
+        "legacy": 1.1065000000143321e-06,
+        "candidate": 2.2653500000024973e-05
+      },
+      "independent_lp": {
+        "scipy": "1.17.0",
+        "edges": 3,
+        "key": [
+          399999100,
+          7999994000,
+          1000000
+        ],
+        "wall_s": 0.002885380999998688
+      }
+    },
+    {
+      "name": "already-best",
+      "canonical_hash": "31c889f343953693a54b959c1619ad898a6e2a6d9b85b97f8f628fd10091e16e",
+      "part_types": 1,
+      "stock_types": 3,
+      "pieces": 1000000,
+      "objectives": [
+        "material_cost",
+        "total_stock_length",
+        "stock_count"
+      ],
+      "before": [
+        399999100,
+        7999994000,
+        1000000
+      ],
+      "keys": {
+        "legacy": [
+          399999100,
+          7999994000,
+          1000000
+        ],
+        "candidate": [
+          399999100,
+          7999994000,
+          1000000
+        ]
+      },
+      "median_wall_s": {
+        "legacy": 8.57000003406938e-07,
+        "candidate": 1.4311000001043794e-05
+      },
+      "median_cpu_s": {
+        "legacy": 7.959999999695988e-07,
+        "candidate": 1.4221000000036454e-05
+      },
+      "independent_lp": {
+        "scipy": "1.17.0",
+        "edges": 6,
+        "key": [
+          399999100,
+          7999994000,
+          1000000
+        ],
+        "wall_s": 0.0030974710000464256
+      }
+    },
+    {
+      "name": "wide-80x200",
+      "canonical_hash": "6c2b90b27403b3c6b56fa2aad5eb00b715ec90d3cb285adac321a49349daa5b9",
+      "part_types": 80,
+      "stock_types": 200,
+      "pieces": 200000,
+      "objectives": [
+        "material_cost",
+        "total_stock_length",
+        "stock_count"
+      ],
+      "before": [
+        600000000,
+        4000000000,
+        200000
+      ],
+      "keys": {
+        "legacy": [
+          600000000,
+          4000000000,
+          200000
+        ],
+        "candidate": [
+          20000000,
+          1919186500,
+          200000
+        ]
+      },
+      "median_wall_s": {
+        "legacy": 3.7304999693787977e-06,
+        "candidate": 0.0008274534999941352
+      },
+      "median_cpu_s": {
+        "legacy": 3.1649999999716627e-06,
+        "candidate": 0.0008274815000001157
+      },
+      "independent_lp": {
+        "scipy": "1.17.0",
+        "edges": 13147,
+        "key": [
+          20000000,
+          1919186500,
+          200000
+        ],
+        "wall_s": 0.16626544700000068
+      }
+    },
+    {
+      "name": "wide-1000x200",
+      "canonical_hash": "4bcdd6aa03f4a8fc6b1ba146feefa8fc63ab2b417bfe7c59ffe2b49996470205",
+      "part_types": 1000,
+      "stock_types": 200,
+      "pieces": 1000000,
+      "objectives": [
+        "material_cost",
+        "total_stock_length",
+        "stock_count"
+      ],
+      "before": [
+        3000000000,
+        20000000000,
+        1000000
+      ],
+      "keys": {
+        "legacy": [
+          3000000000,
+          20000000000,
+          1000000
+        ],
+        "candidate": [
+          100000000,
+          7667728900,
+          1000000
+        ]
+      },
+      "median_wall_s": {
+        "legacy": 2.6618999982019886e-05,
+        "candidate": 0.0686469915000032
+      },
+      "median_cpu_s": {
+        "legacy": 2.3429499999894077e-05,
+        "candidate": 0.06864778849999986
+      },
+      "independent_lp": null
+    }
+  ],
+  "isolated_tests": {
+    "passed": 430,
+    "failed": 0,
+    "skipped": 0,
+    "full_checkout_activation": "NOT_EXECUTED"
+  },
+  "base_commit": "792c38188740abe9f276ef991c392a01f2b70794"
+}

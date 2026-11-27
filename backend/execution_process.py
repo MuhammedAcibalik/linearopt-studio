@@ -12,8 +12,8 @@ import time
 
 from worker_resources import marked_processes, process_info, terminate_execution
 import containment
-from optimization.solver_process import (EXACT_RESEARCH_ENV, EXACT_RESEARCH_MODE,
-                                         exact_research_enabled, signal_name)
+from optimization.solver_process import (EXACT_RESEARCH_ENV, exact_research_mode,
+                                         signal_name)
 
 EXECUTION_GRACE_S = 12
 MAX_RESULT_BYTES = 8 * 1024 * 1024
@@ -87,8 +87,9 @@ class Execution:
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8",
                "PYTHONPATH": str(Path(__file__).parent), "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1",
                "MKL_NUM_THREADS": "1", "NUMEXPR_NUM_THREADS": "1", "LINEAROPT_EXECUTION_ID": self.execution_id}
-        if exact_research_enabled():
-            env[EXACT_RESEARCH_ENV] = EXACT_RESEARCH_MODE
+        research_mode = exact_research_mode()
+        if research_mode is not None:
+            env[EXACT_RESEARCH_ENV] = research_mode
         if os.environ.get("LINEAROPT_FARLEY_V4_WRITE") == "true":
             env["LINEAROPT_FARLEY_V4_WRITE"] = "true"
         gate_read = gate_write = None

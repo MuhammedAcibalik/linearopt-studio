@@ -13,15 +13,21 @@ MIB = 1024 * 1024
 CLOCK_TICKS = os.sysconf("SC_CLK_TCK")
 EXACT_RESEARCH_ENV = "LINEAROPT_EXACT_RESEARCH_MODE"
 EXACT_RESEARCH_MODE = "k-close-v1"
+EXACT_Q_RESEARCH_MODE = "k-q-v1"
+
+
+def exact_research_mode():
+    """Return an explicitly allowed local operator mode, never a request value."""
+    mode = os.environ.get(EXACT_RESEARCH_ENV)
+    if (mode in (EXACT_RESEARCH_MODE, EXACT_Q_RESEARCH_MODE)
+            and not os.environ.get("LINEAROPT_MANAGED_ROLE")
+            and not os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_")):
+        return mode
+    return None
 
 
 def exact_research_enabled():
-    """Allow research selection only in an explicitly configured local runtime."""
-    return (
-        os.environ.get(EXACT_RESEARCH_ENV) == EXACT_RESEARCH_MODE
-        and not os.environ.get("LINEAROPT_MANAGED_ROLE")
-        and not os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_")
-    )
+    return exact_research_mode() is not None
 
 
 class ReplyTooLarge(ValueError):

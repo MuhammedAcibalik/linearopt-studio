@@ -5,11 +5,13 @@ The existing Hub must still independently publish/verify/certify every plan.
 import time
 from . import exact_k_runtime as runtime,exact_runtime as rt,exact_plan_guard as guard
 from .canonical import objective_key
+from .solver_process import EXACT_Q_RESEARCH_MODE, exact_research_mode
 ENGINE_VERSION='lo-exact-k-adapter/0.1.0-research'
+Q_ENGINE_VERSION='lo-exact-k-adapter/0.2.0-q-research'
 SUPPORTED_OBJECTIVES=rt.OBJECTIVES
 HUB_SEGMENT_BUDGET=100_000
 
-def version():return ENGINE_VERSION
+def version():return Q_ENGINE_VERSION if exact_research_mode()==EXACT_Q_RESEARCH_MODE else ENGINE_VERSION
 
 def hub_admitted(cp,plan):
     # Same coarse admission as TASK014 hub._evaluate. Geometry and demand
@@ -24,13 +26,15 @@ def hub_admitted(cp,plan):
     return True
 
 def solve(cp,time_limit,incumbent=None):
-    start=time.monotonic();out=runtime.solve(cp,time_limit,incumbent,policy='latency');p=out.get('plan')
+    start=time.monotonic();engine=version()
+    policy='purchase-refinement' if engine==Q_ENGINE_VERSION else 'latency'
+    out=runtime.solve(cp,time_limit,incumbent,policy=policy);p=out.get('plan')
     # Keep adapter envelope narrow: no unverified research witnesses or
     # search completion claims cross this boundary. No solver proof authority.
-    result={'engine':ENGINE_VERSION,'status':'unknown','levels_proven':0,'search_complete':False,'stop_reason':'adapter_no_candidate'}
+    result={'engine':engine,'status':'unknown','levels_proven':0,'search_complete':False,'stop_reason':'adapter_no_candidate'}
     try:
         if p is not None and out.get('canonical_hash')==cp.get('hash') and hub_admitted(cp,p):
-            result.update(status='feasible',plan=p,stop_reason='adapter_candidate')
+            result.update(status='feasible',plan=p,stop_reason='adapter_q_candidate' if policy=='purchase-refinement' else 'adapter_candidate')
             return result
         if incumbent is not None and time.monotonic()<start+time_limit:
             local=rt.snapshot(cp);checked=guard.check(local,incumbent,start+time_limit,publication=True)

@@ -16,7 +16,7 @@
 - No secrets, tokens, .env files, credentials, test authentication artifacts, customer datasets, or database dumps in commits or logs.
 
 ## Development workflow
-- Work on the task's designated development branch. For TASK 015P it is `codex/task-015p-controlled-resource-qualification`, based on the verified 015O branch tip. Leave main unchanged until changes are reviewed and tested via pull request.
+- Work on the task's designated development branch. For TASK 015Q it is `codex/task-015q-exact-k-product-intelligence`, based on the verified 015P commit. Leave main unchanged until changes are reviewed and tested via pull request.
 - Make small, auditable changes and explain what each change fixes. Do not add new commercial modules until critical correctness, security and reliability defects are addressed.
 - Run relevant tests and add negative/regression cases for each fix. Report actual command, pass/fail/skip counts, and environment limitations; do not imply tests ran when they did not.
 - In performance work, compare the same canonical instance, objectives and resource budgets; record time to feasible solution, time to proven optimum, proof gap, peak memory and crash outcomes. Do not make universal speed or optimality claims.
