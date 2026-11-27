@@ -1,0 +1,20 @@
+{
+  "task": "015O",
+  "verified_source_commit": "90dbec2db2a50a35149a54344716696d6dab6b12",
+  "frozen_015n": "661e60002b88240395f01fbdd02e4ad90470baa3",
+  "guarded_015n_head": "3659cf87b5d877372dee34048d36b9480a71f388",
+  "evidence_archive": "LinearOpt_TASK015O_Resource_Release_Verification.zip",
+  "archive_sha256": "c0c969a807d05eb85ba3e8b45132659c3fb08bca54907419a90c0eae6b03e044",
+  "archive_entries": 250,
+  "gates": {
+    "engine_correctness": "PASS",
+    "performance": "FAIL",
+    "memory_root_cause": "BLOCKED",
+    "backend_verification": "PASS",
+    "frontend_verification": "PASS",
+    "github_synchronization": "BLOCKED",
+    "hosted_ci": "NOT_EXECUTED",
+    "staging_readiness": "BLOCKED",
+    "production_readiness": "BLOCKED"
+  }
+}
