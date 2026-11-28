@@ -211,7 +211,7 @@ jobs:
         run: |
           bash backend/scripts/ci_backend.sh 2>&1 | tee "$RUNNER_TEMP/backend-execution.log"
       - name: Qualify the full Exact research portfolio when requested
-        if: inputs.exact_full_portfolio || github.ref == 'refs/heads/codex/task-015t-industrial-scale-intelligence'
+        if: inputs.exact_full_portfolio
         run: bash backend/scripts/ci_backend.sh full-exact-portfolio
       - name: Require the actual complete Development hour when requested
         if: always() && inputs.development_soak
