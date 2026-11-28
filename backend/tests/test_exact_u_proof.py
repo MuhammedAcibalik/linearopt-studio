@@ -166,7 +166,11 @@ def test_verified_improvement_can_stop_automatic_portfolio(local_u,monkeypatch):
     assert result["status"]=="GLOBAL_OPTIMAL" and result["attempts"]
     assert result["strategy"]["stop_reason"]=="verified_full_proof_during_portfolio"
     assert result["objective_vector"][0]["value"]==19000
-    assert all(a["process_diagnostics"]["child_reaped"] for a in result["attempts"])
+    launched = [a for a in result["attempts"] if "process_diagnostics" in a]
+    queued = [a for a in result["attempts"] if "process_diagnostics" not in a]
+    assert launched and all(a["process_diagnostics"]["child_reaped"] for a in launched)
+    assert all(a["outcome"] == "stopped" and a["error"] == "proof_race" for a in queued)
+    assert {a["solver"] for a in result["attempts"]} == set(result["strategy"]["selected"])
     assert certification.verify_result(cp,result)
 
 
