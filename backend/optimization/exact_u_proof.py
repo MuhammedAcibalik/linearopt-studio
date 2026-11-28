@@ -21,8 +21,12 @@ def proposals(cp, witness, key):
     return items
 
 
-def probe(cp, initial, key, witness, deadline, is_cancelled):
-    certificates = [*initial["certificates"], witness]
+def probe(cp, initial, key, witness, deadline, is_cancelled, *, unified=False):
+    certificates = list(initial["certificates"])
+    if witness is not None:
+        certificates.append(witness)
+    elif not unified:
+        return None
     accepted = []
     try:
         assessment = certification.evaluate_certificates(cp, certificates, key, deadline, is_cancelled, accepted=accepted)
@@ -32,4 +36,10 @@ def probe(cp, initial, key, witness, deadline, is_cancelled):
                                                             proposals(cp, witness, key), deadline, is_cancelled)
     if error:
         return None
+    if unified:
+        from .exact_program_proof import enrich
+
+        assessment, error = enrich(cp, certificates, accepted, key, assessment, deadline, is_cancelled)
+        if error:
+            return None
     return certification._finish_proof(cp, {**initial, "certificates": certificates}, key, assessment, [])

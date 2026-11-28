@@ -65,3 +65,5 @@ TASK 015S, yerel `k-s-v1` seçeneğinde tarihsel seçim sırasını koruyan inde
 TASK 015T, açık yerel `k-t-v1` modunda geniş işlerin parça kimliğini koruyan seyrek geri açılımını ve bağımsız satın alma sınırı tanığını ekler. Varsayılan motor ve korunan yayın kapıları yürürlükte. Üretim NO-GO. [Matematiksel kararlar](TASK_015T_INDUSTRIAL_SCALE_INTELLIGENCE.md)
 
 TASK 015U, yerel k-u-v1 modunda affine maliyet ön ekine bağlı çubuk adedi, uzunluk ve malzeme dengesi kanıtları ile tam bağımsız kanıtta erken portföy kapanışı ekler. [Matematiksel karar ve sınırlar](TASK_015U_PROOF_DRIVEN_INTELLIGENCE.md)
+
+TASK 015V–017 program foundation: opt-in `k-unified-v1` candidate with residual/support independent proof extensions, bounded reachability, offline acceptance receipt preflight and commercial scenario model. Default engine preserved. Full product integration, 016/017 qualification and staging remain OPEN. See [Engineering program](PROGRAM_015V_017.md). Production NO-GO.

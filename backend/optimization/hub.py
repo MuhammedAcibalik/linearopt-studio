@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from . import certification, exact_engine, physical, verifier, primal, sparse_plan
 from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
-from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE, EXACT_U_RESEARCH_MODE, exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
+from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE, EXACT_UNIFIED_RESEARCH_MODE, INDUSTRIAL_RESEARCH_MODES, AFFINE_RESEARCH_MODES, exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
                              linux_metrics, own_metrics, private_json, signal_name)
 
 HUB_VERSION = "lo-solver-hub/0.4.0"
@@ -190,7 +190,7 @@ def inspect_evidence(cp, solver, payload):
         evaluation_started = time.monotonic()
         plan = payload["plan"]
         if type(plan) is dict and ((solver == "exact" and exact_research_enabled())
-                                   or (solver == "cg" and exact_research_mode() in (EXACT_T_RESEARCH_MODE, EXACT_U_RESEARCH_MODE))):
+                                   or (solver == "cg" and exact_research_mode() in INDUSTRIAL_RESEARCH_MODES)):
             try:
                 plan = sparse_plan.decode(cp, plan)
             except ValueError:
@@ -245,7 +245,7 @@ def _complete(cp, res, started, status, best=None, proof=None, *, deadline=None,
 
 
 def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=None, *, deadline=None, initial=None,
-             purchase_witness=None, affine_conditions=()):
+             purchase_witness=None, affine_conditions=(), unified=False):
     """Shared production/test aggregation: only independently checked evidence has proof authority."""
     started = started or time.monotonic()
     selection_started = time.monotonic()
@@ -261,7 +261,7 @@ def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=No
     proof = certification.certify(cp, best["key"] if best else None, duals, initial=initial,
                                   deadline=deadline - 0.65 if deadline is not None else None,
                                   is_cancelled=is_cancelled, timings=timings, purchase_witness=purchase_witness,
-                                  affine_conditions=affine_conditions)
+                                  affine_conditions=affine_conditions, unified=unified)
     timings["certification_s"] = round(time.monotonic() - proof_started, 4)
     if is_cancelled and is_cancelled():
         return _complete(cp, res, started, "CANCELLED")
@@ -367,8 +367,9 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     limit = min(time_limit, 10) if mode == "fast" else time_limit
     research_mode = exact_research_mode()
     use_exact_research = research_mode is not None
-    use_u_proof = research_mode == EXACT_U_RESEARCH_MODE
-    industrial_primal = research_mode in (EXACT_T_RESEARCH_MODE, EXACT_U_RESEARCH_MODE)
+    use_unified = research_mode == EXACT_UNIFIED_RESEARCH_MODE
+    use_u_proof = research_mode in AFFINE_RESEARCH_MODES
+    industrial_primal = research_mode in INDUSTRIAL_RESEARCH_MODES
     construct_budget = min(5, time_limit)
     # The older constructive pass can spend almost the full short budget on
     # high-diversity jobs. Give the opt-in solver a share of the same deadline.
@@ -436,10 +437,10 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     proved_candidate = None
 
     def proof_probe(key):
-        if not purchase_witness or time.monotonic() >= t0 + limit or is_cancelled():
+        if (not purchase_witness and not use_unified) or time.monotonic() >= t0 + limit or is_cancelled():
             return None
         started = time.monotonic()
-        proof = exact_u_proof.probe(cp, initial, key, purchase_witness, min(t0 + limit, started + .05), is_cancelled)
+        proof = exact_u_proof.probe(cp, initial, key, purchase_witness, min(t0 + limit, started + .05), is_cancelled, unified=use_unified)
         timings = res["timings"]
         timings["u_affine_probe_s"] = round(timings.get("u_affine_probe_s", 0) + time.monotonic() - started, 6)
         if proof is not None:
@@ -668,7 +669,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     else:
         conditions = exact_u_proof.proposals(cp, purchase_witness, inc_key) if use_u_proof else ()
         result = finalize(cp, candidates, res, duals, t0, is_cancelled=is_cancelled, deadline=deadline, initial=initial,
-                          purchase_witness=purchase_witness, affine_conditions=conditions)
+                          purchase_witness=purchase_witness, affine_conditions=conditions, unified=use_unified)
     if "exact" in observations:
         o = observations["exact"]
         o["verified_fallback_completed"] = result.get("best_solver") not in (None, "exact") and bool(

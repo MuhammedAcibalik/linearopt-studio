@@ -449,9 +449,9 @@ def solve(cp, time_limit, incumbent=None):
     recovery_budget = min(.25, max(.02, time_limit * .05))
     result = _solve(reduced, max(0, time_limit - elapsed - recovery_budget), seed)
     if result.get("plan") is not None:
-        from .solver_process import EXACT_T_RESEARCH_MODE, EXACT_U_RESEARCH_MODE, exact_research_mode
+        from .solver_process import INDUSTRIAL_RESEARCH_MODES, exact_research_mode
 
-        if exact_research_mode() in (EXACT_T_RESEARCH_MODE, EXACT_U_RESEARCH_MODE) and isinstance(incumbent, sparse_plan.SparsePlan):
+        if exact_research_mode() in INDUSTRIAL_RESEARCH_MODES and isinstance(incumbent, sparse_plan.SparsePlan):
             from . import exact_t_sparse
             from .exact_k_budget import Budget, Stop
 

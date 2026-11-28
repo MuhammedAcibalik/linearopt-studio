@@ -1,0 +1,158 @@
+{
+  "schema": "linearopt-program-evidence/v1",
+  "candidate_sha": "15a0036b58176cf2461229ba83c7e4465df13327",
+  "gates": {
+    "v-kernel": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "v-reader": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "v-mode": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "v-ci": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "v-portfolio": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "v-matrix": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "v-architecture": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "a-pricing": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "a-resource": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "b-language": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "b-primal": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "c-branch": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "c-performance": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "d-checker": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "d-lifecycle": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "e-matrix": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "e-ci": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "e-portfolio": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "f-admission": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "f-capacity": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "f-migration": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "g-containment": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "g-identity": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "g-soak": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "g-alert": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "g-restore": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "g-security": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "h-inventory": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "h-workflow": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "h-ui": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "i-economics": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "i-metering": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "i-billing": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "j-pilot": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "j-business": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "k-artifacts": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "k-rollback": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    },
+    "k-review": {
+      "status": "NOT_RUN",
+      "reason": "Template only; replace candidate SHA and add actual exact-revision receipts."
+    }
+  }
+}

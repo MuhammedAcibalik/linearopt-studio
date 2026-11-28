@@ -146,7 +146,9 @@ const Proof = ({ r, financial }: { r: JobResult; financial: boolean }) => {
         <span className="font-medium text-foreground">{t("proof_basis")}:</span>{" "}
         <span data-testid="proof-basis">{r.proof_basis === "fixed_purchase_objective_relaxation" || r.proof_basis === "affine_fixed_cost_inventory"
           ? (lang === "tr" ? "Sabit öncelik altında stok alım sınırı" : "Stock purchase bound under fixed priority")
-          : uiLabel(lang, r.proof_basis || "—")}</span>
+          : r.proof_basis === "residual_fixed_face"
+            ? (lang === "tr" ? "Sabit öncelikte bağımsız fire ve artık sınırı" : "Independent residual bound under fixed priority")
+            : uiLabel(lang, r.proof_basis || "—")}</span>
       </div>
       {r.limitations?.map((l, i) => (
         <div key={i} className="mt-1 text-xs text-[var(--warning)]">

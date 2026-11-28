@@ -430,7 +430,7 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
     bound on every completion. Strictly decreasing demand makes this induction
     finite. A root None is accepted only if all completions are impossible.
     """
-    conditional = isinstance(certificate, dict) and certificate.get("format") in ("stock-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1")
+    conditional = isinstance(certificate, dict) and certificate.get("format") in ("stock-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1", "residual-prefix/v1")
     control = _check_conditional if conditional else _check_work
 
     def checkpoint():
@@ -459,6 +459,11 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
             return _check_affine_purchase(cp, certificate, checkpoint)
         if kind == "affine-purchase-prefix/v1":
             from .affine_prefix import check
+
+            limit = deadline if deadline is not None else time.monotonic() + CONDITIONAL_SECONDS
+            return check(cp, certificate, lambda: _check_conditional(limit, is_cancelled))
+        if kind in ("residual-prefix/v1", "support-cover/v1"):
+            from .residual_support import check
 
             limit = deadline if deadline is not None else time.monotonic() + CONDITIONAL_SECONDS
             return check(cp, certificate, lambda: _check_conditional(limit, is_cancelled))
@@ -622,7 +627,7 @@ def _assess_checked(cp, checked, key):
             impossible = True
         elif kind == "bellman/v1":
             vectors.append(tuple(value))
-        elif kind in ("relaxation/v1", "relaxation/v2", "affine-purchase/v1"):
+        elif kind in ("relaxation/v1", "relaxation/v2", "affine-purchase/v1", "support-cover/v1"):
             for o, v in value.items():
                 lower[o] = max(lower.get(o, v), v)
         elif kind in FARLEY_FORMATS:
@@ -631,14 +636,15 @@ def _assess_checked(cp, checked, key):
             if o == "total_stock_length" and cp["rules"]["rmin"] == 0:
                 v = value - sum(p["l"] * p["d"] for p in cp["parts"])
                 lower["scrap_length"] = max(lower.get("scrap_length", v), v)
-        elif kind in ("stock-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1"):
+        elif kind in ("stock-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1", "residual-prefix/v1"):
             prefix = certificate["prefix"]
             i = len(prefix)
             _require(key is not None and prefix == list(key[:i]))
             if i not in conditional or value > conditional[i][0]:
                 method = {"stock-prefix/v1": "fixed_stock_count_relaxation",
                           "purchase-prefix/v1": "fixed_purchase_objective_relaxation",
-                          "affine-purchase-prefix/v1": "affine_fixed_cost_inventory"}[kind]
+                          "affine-purchase-prefix/v1": "affine_fixed_cost_inventory",
+                          "residual-prefix/v1": "residual_fixed_face"}[kind]
                 conditional[i] = value, method
     _require(not impossible or key is None)
     relaxation = tuple(lower.get(o) for o in cp["objectives"])
@@ -853,7 +859,7 @@ def early_stock_proof(cp, initial, key, deadline, is_cancelled):
 
 
 def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *, timings=None,
-            deadline=None, initial=None, purchase_witness=None, affine_conditions=()):
+            deadline=None, initial=None, purchase_witness=None, affine_conditions=(), unified=False):
     proof = dict(initial if initial is not None else initial_proof(cp, deadline=deadline, is_cancelled=is_cancelled))
     certificates = list(proof["certificates"])
     proof["certificates"] = certificates
@@ -958,9 +964,27 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
                                                   affine_conditions, conditional_deadline, is_cancelled)
         if error:
             rejected.append(error)
+    if unified and key is not None:
+        from .exact_program_proof import enrich
+
+        assessment, error = enrich(cp, certificates, accepted, key, assessment, conditional_deadline, is_cancelled)
+        if error:
+            rejected.append(error)
+    before_extend = len(certificates)
     assessment, error = extend(cp, certificates, key, assessment, conditional_deadline, is_cancelled)
     if error:
         rejected.append(error)
+    if unified and key is not None and len(certificates) != before_extend and assessment["levels_proven"] < len(key):
+        # The older extender may have appended evidence. Rebuild its checked
+        # inputs under the same bounded deadline before proposing more.
+        try:
+            accepted = []
+            assessment = evaluate_certificates(cp, certificates, key, conditional_deadline, is_cancelled, accepted=accepted)
+            assessment, error = enrich(cp, certificates, accepted, key, assessment, conditional_deadline, is_cancelled)
+            if error:
+                rejected.append(error)
+        except (Uncertified, MemoryError) as exc:
+            rejected.append(str(exc) or "supplementary_replay_limit")
     return _finish_proof(cp, proof, key, assessment, rejected)
 
 

@@ -1,0 +1,318 @@
+{
+  "schema": "linearopt-engineering-program/v1",
+  "baseline_sha": "15a0036b58176cf2461229ba83c7e4465df13327",
+  "production_authorized": false,
+  "stages": [
+    {
+      "id": "015V0",
+      "title": "Independent foundations and unified local integration",
+      "depends_on": [],
+      "gates": [
+        {
+          "id": "v-kernel",
+          "scope": "isolated_kernel",
+          "acceptance": "Exhaustive all-feasible-face residual/support oracle; exact reachable-load differential; malformed evidence and fallback. New exact-SHA receipts."
+        },
+        {
+          "id": "v-reader",
+          "scope": "pinned_local",
+          "acceptance": "Actual certifier chain, physical verifier, persistence replay; wrong hash/prefix rejection; historical 23/23."
+        },
+        {
+          "id": "v-mode",
+          "scope": "pinned_local",
+          "acceptance": "Local operator opt-in, reject managed/live identities, old/default modes preserved; automatic early proof and explicit solver/cancel cases."
+        },
+        {
+          "id": "v-ci",
+          "scope": "hosted_exact_sha",
+          "acceptance": "Backend, Exact research and frontend workflows for candidate SHA; report actual skips and failures."
+        }
+      ]
+    },
+    {
+      "id": "015V1",
+      "title": "Unified residual primal and support qualification",
+      "depends_on": [
+        "015V0"
+      ],
+      "gates": [
+        {
+          "id": "v-portfolio",
+          "scope": "local_4cpu_9g",
+          "acceptance": "Full four-solver and Worker, same-source/frozen U comparison, unchanged 26/26 resources and 23/23 replay."
+        },
+        {
+          "id": "v-matrix",
+          "scope": "local_4cpu_9g",
+          "acceptance": "Preregistered historical and held-out AB/BA+A/A; 12/12 short, 6/6 wide, U 3/5 prefix, early-stop retained; accepted methods nonregressive."
+        },
+        {
+          "id": "v-architecture",
+          "scope": "independent_review",
+          "acceptance": "Shared policy, first-open-objective decisions, bounded residual/support moves; negative experiments retained."
+        }
+      ]
+    },
+    {
+      "id": "016A",
+      "title": "General exact pricing and graph kernels",
+      "depends_on": [
+        "015V1"
+      ],
+      "gates": [
+        {
+          "id": "a-pricing",
+          "scope": "pinned_local",
+          "acceptance": "All legal one-bar patterns represented or explicitly relaxed; exact reduced cost and safe fallback, finite stock/zero price/kerf/cardinality tests."
+        },
+        {
+          "id": "a-resource",
+          "scope": "local_4cpu_9g",
+          "acceptance": "Measured normalized states/work/storage, admission before allocation, interruption and independent oracle comparison."
+        }
+      ]
+    },
+    {
+      "id": "016B",
+      "title": "Compressed arc-flow candidate",
+      "depends_on": [
+        "016A"
+      ],
+      "gates": [
+        {
+          "id": "b-language",
+          "scope": "pinned_local",
+          "acceptance": "Graph path-language equivalence or sound relaxation, original code and finite inventory lift, exhaustive small proof."
+        },
+        {
+          "id": "b-primal",
+          "scope": "local_4cpu_9g",
+          "acceptance": "Independent physical replay, frozen held-out graph/primal quality, resource and fallback results; no unjustified activation."
+        }
+      ]
+    },
+    {
+      "id": "016C",
+      "title": "Branch-and-price integer master",
+      "depends_on": [
+        "016A"
+      ],
+      "gates": [
+        {
+          "id": "c-branch",
+          "scope": "pinned_local",
+          "acceptance": "Complete branch partition, enforce every restriction in pricing, exact dual bounds, open-node accounting and adversarial oracle."
+        },
+        {
+          "id": "c-performance",
+          "scope": "local_4cpu_9g",
+          "acceptance": "Matched primal/gap/proof/work and memory against current portfolio, unsuccessful alternatives documented."
+        }
+      ]
+    },
+    {
+      "id": "016D",
+      "title": "Independent proof graph and lifecycle",
+      "depends_on": [
+        "016B",
+        "016C"
+      ],
+      "gates": [
+        {
+          "id": "d-checker",
+          "scope": "pinned_local",
+          "acceptance": "Independent graph/node/pricing checker, malformed/omitted/cyclic states, conditional prefix, bounded replay, 23/23 historical."
+        },
+        {
+          "id": "d-lifecycle",
+          "scope": "independent_review",
+          "acceptance": "Reader/writer version, rollback retaining reader, canonical/publication/authorization and offline replay compatibility."
+        }
+      ]
+    },
+    {
+      "id": "016E",
+      "title": "Engine release candidate",
+      "depends_on": [
+        "016D"
+      ],
+      "gates": [
+        {
+          "id": "e-matrix",
+          "scope": "local_4cpu_9g",
+          "acceptance": "Predeclared full historical and held-out matrix; short/wide/014/held-200 and lex/proof/resource guard, all failures preserved."
+        },
+        {
+          "id": "e-ci",
+          "scope": "hosted_exact_sha",
+          "acceptance": "Exact candidate backend, research, frontend CI with actual counts and skips."
+        },
+        {
+          "id": "e-portfolio",
+          "scope": "local_4cpu_9g",
+          "acceptance": "Actual four solver Worker portfolio and independent physical/certification replay, controlled 26/26."
+        }
+      ]
+    },
+    {
+      "id": "017A",
+      "title": "Transactional tenant admission and capacity",
+      "depends_on": [
+        "015V1",
+        "016E"
+      ],
+      "gates": [
+        {
+          "id": "f-admission",
+          "scope": "isolated_mongo_topology",
+          "acceptance": "Atomic tenant/global/provider reservation with fencing/idempotency, \u2265100 contention races, ambiguous dispatch/commit and no oversubscription."
+        },
+        {
+          "id": "f-capacity",
+          "scope": "local_4cpu_9g",
+          "acceptance": "Measured CPU/memory reservation capacity and fairness, plan caps 1/2/4/16 at sufficient resources, actual backpressure and retry cleanup."
+        },
+        {
+          "id": "f-migration",
+          "scope": "independent_review",
+          "acceptance": "Standalone CAS compatibility or approved replica-set migration/rollback, provider identity and terminal reconciliation design."
+        }
+      ]
+    },
+    {
+      "id": "017B",
+      "title": "Security, SRE and durability",
+      "depends_on": [
+        "017A"
+      ],
+      "gates": [
+        {
+          "id": "g-containment",
+          "scope": "protected_staging",
+          "acceptance": "Real non-root delegated per-job cgroup v2, OOM/fencing/cancel/timeout/crash/cleanup."
+        },
+        {
+          "id": "g-identity",
+          "scope": "protected_staging",
+          "acceptance": "Authorized real Clerk Development 17+4 journeys; tenant, financial and privileged negative tests; cleanup."
+        },
+        {
+          "id": "g-soak",
+          "scope": "protected_staging",
+          "acceptance": "Full 3600 s hard-runtime soak \u22653 tenants, real Mongo, queue/load/fault receipts."
+        },
+        {
+          "id": "g-alert",
+          "scope": "protected_staging",
+          "acceptance": "Real protected collector, executable rules and external alert receiver."
+        },
+        {
+          "id": "g-restore",
+          "scope": "protected_staging",
+          "acceptance": "Provisioned authorized offsite/KMS backup and restore at representative volume, RPO \u22641h/RTO \u226430m, rollback."
+        },
+        {
+          "id": "g-security",
+          "scope": "independent_review",
+          "acceptance": "Threat model, SBOM, dependency/license/vulnerability review, secrets and authorization audit."
+        }
+      ]
+    },
+    {
+      "id": "017C",
+      "title": "Commercial workflows and accessible UX",
+      "depends_on": [
+        "017B"
+      ],
+      "gates": [
+        {
+          "id": "h-inventory",
+          "scope": "isolated_mongo_topology",
+          "acceptance": "Immutable movements/reservations, revision and idempotency, stock/remnant lineage, no negative stock or duplicate consumption; race and role tests."
+        },
+        {
+          "id": "h-workflow",
+          "scope": "pinned_local",
+          "acceptance": "Actual order/project/import preview, safe XLSX/CSV, authenticated export/financial redaction, verified plan handoff and migrations."
+        },
+        {
+          "id": "h-ui",
+          "scope": "hosted_exact_sha",
+          "acceptance": "TR/EN real UI workflows, typecheck/lint/build, existing and new routes, Chromium/Firefox responsive and axe, keyboard/error/empty states."
+        }
+      ]
+    },
+    {
+      "id": "017D",
+      "title": "Unit economics and billing sandbox",
+      "depends_on": [
+        "017A",
+        "017C"
+      ],
+      "gates": [
+        {
+          "id": "i-economics",
+          "scope": "independent_review",
+          "acceptance": "Measured all-attempt CPU/GiB-seconds per delivered job, actual rate and fixed-cost sensitivity, margin and quota model; owner-approved price decision."
+        },
+        {
+          "id": "i-metering",
+          "scope": "isolated_mongo_topology",
+          "acceptance": "Idempotent meter/entitlement state, duplicate/out-of-order events and failed/retried usage; no request-controlled plan."
+        },
+        {
+          "id": "i-billing",
+          "scope": "authorized_sandbox",
+          "acceptance": "Provider sandbox only after authorization: signed webhooks, replay, renewal/refund/grace/reconciliation, no live payments."
+        }
+      ]
+    },
+    {
+      "id": "017E",
+      "title": "Pilot and commercial acceptance",
+      "depends_on": [
+        "017C",
+        "017D",
+        "016E"
+      ],
+      "gates": [
+        {
+          "id": "j-pilot",
+          "scope": "authorized_pilot",
+          "acceptance": "Approved user/data scope, real or explicitly synthetic operator journeys, measured matched value and support feedback; no fabricated customers."
+        },
+        {
+          "id": "j-business",
+          "scope": "independent_review",
+          "acceptance": "Supported scope, approved commercial terms and price, privacy/legal/tax review, measured SLO/operating cost, incident/support plan."
+        }
+      ]
+    },
+    {
+      "id": "017F",
+      "title": "Release readiness and handoff",
+      "depends_on": [
+        "017B",
+        "017E"
+      ],
+      "gates": [
+        {
+          "id": "k-artifacts",
+          "scope": "hosted_exact_sha",
+          "acceptance": "Immutable candidate source/OCI/SBOM/OpenAPI/UI and full hosted checks; exact manifest and known failures."
+        },
+        {
+          "id": "k-rollback",
+          "scope": "protected_staging",
+          "acceptance": "Actual restore and rollback rehearsal; old/new reader compatibility; measured operations and incident runbook."
+        },
+        {
+          "id": "k-review",
+          "scope": "independent_review",
+          "acceptance": "All prior evidence reviewed; separate engine acceptance, commercial readiness and owner authorization. No automatic deployment."
+        }
+      ]
+    }
+  ]
+}

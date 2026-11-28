@@ -16,7 +16,7 @@
 - No secrets, tokens, .env files, credentials, test authentication artifacts, customer datasets, or database dumps in commits or logs.
 
 ## Development workflow
-- Work on the task's designated development branch. For TASK 015U it is `codex/task-015u-proof-driven-intelligence`, based on the frozen 015T commit `e9cdfdb633d81275ab2fc95c2f0e2fc91fab37a6`. Leave main unchanged until changes are reviewed and tested via pull request.
+- Work on the task's designated development branch. For the 015V–017 engineering program it is `codex/task-017-engineering-program`, based on the frozen 015U commit `15a0036b58176cf2461229ba83c7e4465df13327`. See `docs/PROGRAM_015V_017.md` and the acceptance registry in `docs/program/`. Stage-specific branches must preserve the prior accepted source and deployment guards. Leave main unchanged until changes are reviewed and tested via pull request.
 - Make small, auditable changes and explain what each change fixes. Do not add new commercial modules until critical correctness, security and reliability defects are addressed.
 - Run relevant tests and add negative/regression cases for each fix. Report actual command, pass/fail/skip counts, and environment limitations; do not imply tests ran when they did not.
 - In performance work, compare the same canonical instance, objectives and resource budgets; record time to feasible solution, time to proven optimum, proof gap, peak memory and crash outcomes. Do not make universal speed or optimality claims.
