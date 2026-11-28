@@ -98,7 +98,8 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
         diagnostics["search"] = {k: res[k] for k in (
             "nodes", "max_search_depth", "search_depth_limit", "patterns_generated", "pattern_generation_s",
             "memo_entries", "memo_limit", "bound_cache_hits", "bound_cache_misses",
-            "q_purchase_outcome", "q_sparse_recoveries") if k in res}
+            "q_purchase_outcome", "q_sparse_recoveries", "r_route", "r_decision",
+            "r_candidate", "r_compact_recovered") if k in res}
         diagnostics.update(solve_s=solve_s, process_setup_s=round(solving - started, 6),
                            mailbox_write_started_ns=time.monotonic_ns())
         if serialization_s is not None:

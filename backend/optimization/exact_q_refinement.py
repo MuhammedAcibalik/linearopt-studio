@@ -130,7 +130,15 @@ def purchase_candidate(cp, checked, deadline):
     return result
 
 
-def recover_sparse_fractional(cp, sol, budget, repair):
+def _dense_row(width, stock, sparse, repetitions, budget):
+    budget.tick(width)
+    counts = [0] * width
+    for index, count in sparse:
+        counts[index] = count
+    return stock, tuple(counts), repetitions
+
+
+def recover_sparse_fractional(cp, sol, budget, repair, *, defer_dense=False):
     """Round a sparse rational basis down, repair residual, check full plan.
 
     `repair` is the existing deadline-aware constructive solver (or an
@@ -194,15 +202,17 @@ def recover_sparse_fractional(cp, sol, budget, repair):
                 continue
             if len(rows) >= guard.MAX_ROWS or (len(rows)+1)*n > guard.MAX_DENSE_CELLS:
                 return fail('publication_admission')
-            budget.tick(n+len(sparse))
-            dense = [0]*n
+            budget.tick(len(sparse) + (0 if defer_dense else n))
+            dense = None if defer_dense else [0]*n
             for i, count in sparse:
-                dense[i] = count
+                if dense is not None:
+                    dense[i] = count
                 remaining[i] -= q*count
             if avail[j] is not None:
                 avail[j] -= q
-            rows.append((j, tuple(dense), q))
+            rows.append((j, sparse if dense is None else tuple(dense), q))
         residual_pieces = sum(remaining)
+        tail = ()
         if residual_pieces:
             budget.tick(n+m)
             sub = {**cp, 'parts': [dict(p, d=r) for p, r in zip(parts, remaining)],
@@ -219,7 +229,9 @@ def recover_sparse_fractional(cp, sol, budget, repair):
                 return fail('sparse_residual_unrepaired')
             if len(rows)+len(tail) > guard.MAX_ROWS or (len(rows)+len(tail))*n > guard.MAX_DENSE_CELLS:
                 return fail('publication_admission')
-            rows.extend(tail)
+        if defer_dense:
+            rows = [_dense_row(n, j, sparse, q, budget) for j, sparse, q in rows]
+        rows.extend(tail)
         budget.tick(len(rows)*n+1)
         checked = guard.check(cp, rows, budget.end, publication=True)
         if checked is None:

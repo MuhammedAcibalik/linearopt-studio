@@ -47,7 +47,7 @@ def price(cp,j,profits,budget):
         if best[2]>>idx&1:a[i]=a.get(i,0)+q
     return tuple(sorted(a.items())),best[:2]
 
-def master(cp,kind,budget,fixed_count=None):
+def master(cp,kind,budget,fixed_count=None,*,sparse_output=False):
     if kind not in ('stock_count','material_cost','total_stock_length'):raise ValueError('unsupported objective')
     n=len(cp['parts']);active=[j for j,s in enumerate(cp['stocks']) if s['avail']!=0];finite=[j for j in active if cp['stocks'][j]['avail'] is not None];fr={j:n+i for i,j in enumerate(finite)};m=n+len(finite)+int(fixed_count is not None)
     if not n:raise Stop('empty_master')
@@ -95,7 +95,7 @@ def master(cp,kind,budget,fixed_count=None):
             phase=sum(c[0]*v for c,v in zip(cb,x));value=sum(c[1]*v for c,v in zip(cb,x));witness={'format':'k-rational-dual/v1','hash':cp['hash'],'kind':kind,'fixed_count':fixed_count,'scale':scales[1],'part_duals':list(Y[1][:n]),'stock_duals':[Y[1][fr[j]] if j in fr else 0 for j in range(len(cp['stocks']))],'count_dual':Y[1][-1] if fixed_count is not None else 0}
             # Dense compatibility only at the return boundary and only after
             # resource admission; never materialize the pattern universe.
-            if n*m*8>MAX_STORAGE:
+            if sparse_output or n*m*8>MAX_STORAGE:
                 return {'phase':phase,'value':value,'basis':None,'basis_sparse':basis,'x':x,'witness':witness if not phase else None,'pivots':pivots,'rows':m,'peak_inverse_nnz':peak}
             dense=[]
             for j,a in basis:

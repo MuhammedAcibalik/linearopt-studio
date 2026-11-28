@@ -13,7 +13,7 @@ from .exact_k_budget import Budget,Stop
 ENGINE_VERSION='lo-exact-k/0.2.0-research'
 
 
-def recover(cp,sol,seed,budget,*,fractional_sparse=False):
+def recover(cp,sol,seed,budget,*,fractional_sparse=False,defer_dense=False):
     """Floor rational multiplicities, repair residual demand. Neither rounding
     nor restricted-pool exhaustion claims a global integer proof."""
     if sol['phase']:return None,{'status':'phase_one_nonzero'}
@@ -23,7 +23,7 @@ def recover(cp,sol,seed,budget,*,fractional_sparse=False):
         if any(x.denominator!=1 for x in sol['x']):
             if fractional_sparse:
                 from .exact_q_refinement import recover_sparse_fractional
-                return recover_sparse_fractional(cp,sol,budget,exact_engine.construct)
+                return recover_sparse_fractional(cp,sol,budget,exact_engine.construct,defer_dense=defer_dense)
             return None,{'status':'sparse_fractional_basis'}
         n=len(cp['parts']);rows=[]
         if sum(j>=0 and x>0 for (j,a),x in zip(sol['basis_sparse'],sol['x']))*n>guard.MAX_DENSE_CELLS:return None,{'status':'publication_admission'}
@@ -86,10 +86,38 @@ def shorten_stock(cp,checked,end):
         rows.append((j,a,q))
     return rows if moved else None
 
+def adaptive_search(local, ledger, budget, until):
+    from . import exact_r_policy as routing
+
+    remaining = budget.limit - budget.work
+    record = {"name": "adaptive_search", "route": "none", "candidate": "not_run"}
+    started = time.monotonic()
+    try:
+        route, decision = routing.eligible_search(local, ledger.best, until, remaining)
+        record["decision"] = decision
+        if route is not None:
+            record["route"] = route
+            phase = routing.phase_budget(until, remaining)
+            if route == "master":
+                basis = master.master(local, local["objectives"][0], phase, sparse_output=True)
+                record["pivots"] = basis["pivots"]
+                plan, recovery = recover(local, basis, ledger.best, phase,
+                                         fractional_sparse=True, defer_dense=True)
+                record["recovery"] = recovery
+            else:
+                checked, _ = support.reduce(local, ledger.best, phase)
+                plan = checked.plan
+            record["candidate"], _ = ledger.offer(plan, "adaptive_" + route, cutoff=phase.end)
+    except (Stop, guard.PlanStop, MemoryError, ArithmeticError, ValueError, TypeError, KeyError, IndexError):
+        record["candidate"] = "kernel_stopped"
+    record["wall_s"] = time.monotonic() - started
+    return record
+
+
 def solve(cp,time_limit,incumbent=None,*,work_limit=12_000_000,policy="latency"):
     start=time.monotonic()
     if type(time_limit) not in (int,float) or not isfinite(time_limit) or not 0<=time_limit<=rt.MAX_BUDGET_S:raise ValueError('invalid_solver_budget')
-    if policy not in ('latency','research','purchase-refinement'):raise ValueError('invalid_policy')
+    if policy not in ('latency','research','purchase-refinement','adaptive-memory'):raise ValueError('invalid_policy')
     if type(work_limit) is not int or not 0<=work_limit<=100_000_000:raise ValueError('invalid_work_limit')
     end=start+time_limit;trace=[];witnesses=[];reason='invalid_or_unavailable_snapshot';ledger=None;legacy={};budget=Budget(end,work_limit)
     def result():
@@ -141,7 +169,10 @@ def solve(cp,time_limit,incumbent=None,*,work_limit=12_000_000,policy="latency")
     # No speculative postprocessing on time-saturated jobs or on an already
     # completed specialized research face. A reported proof is NEVER trusted
     # as product authority; this only prevents redundant speculative work.
-    if ledger.best is not None and policy in ('latency','purchase-refinement'):
+    adaptive = policy == 'adaptive-memory' and time_limit >= 5
+    purchase = policy in ('purchase-refinement', 'adaptive-memory')
+    if ledger.best is not None and (policy == 'latency' or purchase):
+        purchase_action = None
         # A cheap, proven-direction substitution is allowed only with unused
         # time, and is itself bounded to a short slice. No speculative LP.
         if time.monotonic()<min(search_end,start+time_limit*.85):
@@ -154,7 +185,7 @@ def solve(cp,time_limit,incumbent=None,*,work_limit=12_000_000,policy="latency")
             except (guard.PlanStop,MemoryError,ValueError,ArithmeticError,TypeError,IndexError,KeyError):pass
         # Q is separately opt-in; preserve the historical short-budget route.
         # Do not take time from the baseline or use the final check reserve.
-        if policy=='purchase-refinement' and time_limit>=5:
+        if purchase and time_limit>=5:
             now=time.monotonic()
             cut=min(search_end,start+time_limit*.85,now+min(.20,time_limit*.025))
             if cut-now>=.02:
@@ -162,9 +193,12 @@ def solve(cp,time_limit,incumbent=None,*,work_limit=12_000_000,policy="latency")
                     from .exact_q_refinement import purchase_candidate
                     candidate=purchase_candidate(local,ledger.best,cut)
                     action,_=ledger.offer(candidate,'purchase_refinement',cutoff=cut)
+                    purchase_action = action
                     trace.append({'name':'purchase_refinement','candidate':action,'wall_s':time.monotonic()-now})
                 except (guard.PlanStop,MemoryError,ValueError,ArithmeticError,TypeError,IndexError,KeyError):
                     trace.append({'name':'purchase_refinement','stop':'kernel_stopped'})
+        if adaptive and purchase_action != 'retained':
+            trace.append(adaptive_search(local, ledger, budget, min(search_end, start + time_limit*.85)))
         return result()
     if time.monotonic()>=min(search_end,start+time_limit*.85):return result()
     if ledger.best is not None and (legacy.get('distinct_research',{}).get('complete') or legacy.get('research_witnesses') or (trace and ledger.best.values['distinct_patterns']==1)):
@@ -182,14 +216,14 @@ def solve(cp,time_limit,incumbent=None,*,work_limit=12_000_000,policy="latency")
         try:
             sol=master.master(local,local['objectives'][0],budget);rec.update(pivots=sol['pivots'],rows=sol['rows'],fractional_value=str(sol['value']),phase_one=str(sol['phase']))
             if sol['witness'] is not None:witnesses.append(sol['witness'])
-            plan,meta=recover(local,sol,ledger.best,budget,fractional_sparse=policy=='purchase-refinement' and time_limit>=5);rec['recovery']=meta
+            plan,meta=recover(local,sol,ledger.best,budget,fractional_sparse=purchase and time_limit>=5,defer_dense=adaptive);rec['recovery']=meta
             rec['candidate']=ledger.retain(plan,'master')
             if ledger.best and local['objectives'][:2] in (['stock_count','total_stock_length'],['stock_count','material_cost']) and sol['witness']:
                 # This witness is conditional even if the count is not optimal.
                 # Independent assess only uses it when the count is proven.
                 sol2=master.master(local,local['objectives'][1],budget,ledger.best.values['stock_count'])
                 if sol2['witness'] is not None:witnesses.append(sol2['witness'])
-                plan,meta=recover(local,sol2,ledger.best,budget,fractional_sparse=policy=='purchase-refinement' and time_limit>=5);rec['conditional_recovery']=meta;rec['conditional_candidate']=ledger.retain(plan,'conditional_master')
+                plan,meta=recover(local,sol2,ledger.best,budget,fractional_sparse=purchase and time_limit>=5,defer_dense=adaptive);rec['conditional_recovery']=meta;rec['conditional_candidate']=ledger.retain(plan,'conditional_master')
         except (Stop,guard.PlanStop,MemoryError,ValueError,TypeError,KeyError,IndexError,ArithmeticError) as ex:rec['stop']='work_or_resource_limit' if isinstance(ex,Stop) else 'kernel_stopped'
         rec['wall_s']=time.monotonic()-t;trace.append(rec)
     if ledger.best and 'distinct_patterns' in local['objectives'] and len(ledger.best.plan)>len(local['parts'])+len(local['stocks'])+1 and time.monotonic()<min(search_end,start+time_limit*.85):
