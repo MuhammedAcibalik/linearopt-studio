@@ -57,7 +57,7 @@ def solve(cp,time_limit,incumbent=None):
     start=time.monotonic();engine=version()
     policy = {Q_ENGINE_VERSION: 'purchase-refinement', R_ENGINE_VERSION: 'adaptive-memory',
               S_ENGINE_VERSION: 'anytime-primal', T_ENGINE_VERSION: 'anytime-primal', U_ENGINE_VERSION: 'anytime-primal',
-              UNIFIED_ENGINE_VERSION: 'anytime-primal'}.get(engine, 'latency')
+              UNIFIED_ENGINE_VERSION: 'unified'}.get(engine, 'latency')
     out=runtime.solve(cp,time_limit,incumbent,policy=policy);p=out.get('plan')
     # Keep adapter envelope narrow: no unverified research witnesses or
     # search completion claims cross this boundary. No solver proof authority.

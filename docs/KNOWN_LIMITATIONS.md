@@ -20,3 +20,5 @@
 - TASK 015Q is an explicitly local research candidate (`k-q-v1`). The fixed-pattern purchase prefix is a conditional assignment optimum, not a global cutting certificate. Fractional sparse recovery may abstain; its repair is a heuristic. Isolated tests and synthetic kernel timings are not full Worker qualification. Historical RSS and production gates remain open.
 
 - The 015V–017 program checkpoint adds bounded local research proofs for residual and support lower bounds. Its bitset is a one-bar relaxed reachability kernel, not a complete arc-flow or branch-and-price solver. Full product qualification and all commercial implementation gates remain open. The offline evidence verifier checks integrity only; the economics calculator does not change billing or quotas.
+
+- Second program checkpoint adds a bounded compressed layered arc-flow graph and research integer solver for additive objectives only; distinct path signature minimization is not an additive arc cost. The root column pool is not full branch-and-price. The independent price-penalty reader proves a relaxation bound, not global search completion. Real product and industrial qualification remain open.

@@ -67,3 +67,5 @@ TASK 015T, açık yerel `k-t-v1` modunda geniş işlerin parça kimliğini koruy
 TASK 015U, yerel k-u-v1 modunda affine maliyet ön ekine bağlı çubuk adedi, uzunluk ve malzeme dengesi kanıtları ile tam bağımsız kanıtta erken portföy kapanışı ekler. [Matematiksel karar ve sınırlar](TASK_015U_PROOF_DRIVEN_INTELLIGENCE.md)
 
 TASK 015V–017 program foundation: opt-in `k-unified-v1` candidate with residual/support independent proof extensions, bounded reachability, offline acceptance receipt preflight and commercial scenario model. Default engine preserved. Full product integration, 016/017 qualification and staging remain OPEN. See [Engineering program](PROGRAM_015V_017.md). Production NO-GO.
+
+Second program checkpoint: bounded same-purchase residual exchange on the local unified path, exact signed integer pricing, compressed arc-flow graph and integer model, research root column pool, and independent finite-inventory penalty certificate reader. Arc-flow and root column pool are offline research routes only; no full branch-and-price or product/stage acceptance. See [second checkpoint](program/SECOND_CHECKPOINT.md). Production NO-GO.
