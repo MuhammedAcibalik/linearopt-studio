@@ -9,7 +9,7 @@ from .solver_process import EXACT_Q_RESEARCH_MODE, EXACT_R_RESEARCH_MODE, EXACT_
 ENGINE_VERSION='lo-exact-k-adapter/0.1.0-research'
 Q_ENGINE_VERSION='lo-exact-k-adapter/0.2.0-q-research'
 R_ENGINE_VERSION='lo-exact-k-adapter/0.3.0-r-research'
-S_ENGINE_VERSION='lo-exact-k-adapter/0.4.0-s-research'
+S_ENGINE_VERSION='lo-exact-k-adapter/0.4.1-s-research'
 SUPPORTED_OBJECTIVES=rt.OBJECTIVES
 HUB_SEGMENT_BUDGET=100_000
 PURCHASE_OUTCOMES = frozenset({"retained", "no_candidate", "equal", "rejected_invalid",

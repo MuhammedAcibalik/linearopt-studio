@@ -127,3 +127,16 @@ def test_q_and_r_same_clock_same_short_path(monkeypatch,budget):
         results.append((row.get("plan"),row["status"],row["stop_reason"],
                         row["k_metrics"]["phases"],clock.count))
     assert results[0] == results[1]
+
+
+
+def test_unit_cost_seed_verified_and_stops_cleanly():
+    cp = canonical([{"code":"A","length_mm":100,"unit_cost":12},
+                    {"code":"B","length_mm":105,"unit_cost":2,"quantity":3}],
+                   [{"code":"P","length_mm":48,"quantity":7}],
+                   objectives=["material_cost","stock_count"],
+                   rules={"kerf_mm":1,"head_trim_mm":1,"min_remnant_mm":20})
+    candidate = exact_s_primal.unit_cost_candidate(cp,time.monotonic()+1)
+    checked = exact_plan_guard.check(cp,candidate,time.monotonic()+1,publication=True)
+    assert checked and checked.values["material_cost"] == 1800
+    assert exact_s_primal.unit_cost_candidate(cp,time.monotonic()-1) is None

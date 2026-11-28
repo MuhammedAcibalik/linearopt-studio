@@ -1,4 +1,4 @@
-"""LinearOpt Solver Hub — intelligent multi-solver orchestrator with process isolation and independent verification."""
+"""LinearOpt Solver Hub â€” intelligent multi-solver orchestrator with process isolation and independent verification."""
 import hashlib
 import importlib
 import json
@@ -367,7 +367,14 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         from . import exact_s_primal
 
         started = time.monotonic()
-        inc = exact_s_primal.construct(cp, deadline=t0 + construct_budget)
+        inc = None
+        construct_deadline = t0 + construct_budget
+        if (limit <= 1 and objs[0] == "material_cost" and 32 <= len(cp["parts"]) <= 600
+                and len(cp["stocks"]) > 1):
+            inc = exact_s_primal.unit_cost_candidate(cp, construct_deadline)
+            res["timings"]["s_unit_cost_build_s"] = round(time.monotonic() - started, 6)
+        if inc is None:
+            inc = exact_s_primal.construct(cp, deadline=construct_deadline)
         res["timings"]["s_primal_build_s"] = round(time.monotonic() - started, 6)
     else:
         inc = exact_engine.construct(cp, deadline=t0 + construct_budget)

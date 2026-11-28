@@ -125,6 +125,30 @@ def construct(cp, deadline=None, *, clock=None, work_limit=DEFAULT_WORK, stats=N
     return finish(stop) if stop else finish("complete", rows_dense)
 
 
+def unit_cost_candidate(cp, deadline):
+    """One existing, deterministic unit-cost pass to seed a short job."""
+    from . import exact_adaptive, exact_resilient
+    from .exact_k_budget import Budget, Stop
+
+    budget = Budget(deadline, 1_200_000)
+    rows = Counter()
+    try:
+        for parts, stocks in exact_adaptive.groups(cp):
+            budget.tick(len(parts) * (1 + len(stocks)))
+            stats = {}
+            proposal = exact_resilient.construct(cp, parts, stocks, 1, deadline, stats)
+            if proposal is None:
+                return None
+            budget.tick(stats.get("pattern_decisions", 0) * len(parts))
+            rows.update(proposal)
+            if len(rows) > guard.MAX_ROWS or len(rows) * len(cp["parts"]) > guard.MAX_DENSE_CELLS:
+                return None
+        budget.tick(len(rows) * len(cp["parts"]))
+        return exact_adaptive._dense(rows, len(cp["parts"]), deadline)
+    except (Stop, exact_resilient.mult.SearchStop, guard.PlanStop, MemoryError):
+        return None
+
+
 def repair_neighborhood(cp, checked, budget):
     """Try removing one bar on a small stock-count face of an incumbent."""
     from itertools import combinations_with_replacement
