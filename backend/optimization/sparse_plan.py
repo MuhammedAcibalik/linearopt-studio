@@ -59,6 +59,10 @@ class SparsePlan:
         return digest.hexdigest()
 
 
+def payload(cp, rows):
+    return {"format": FORMAT, "canonical_hash": cp["hash"], "rows": sorted(rows, key=ordering)}
+
+
 def encode(cp, plan):
     """Project normalized solver rows after search; leave small or dense replies alone."""
     cells = len(cp["parts"]) * len(plan)
@@ -68,7 +72,7 @@ def encode(cp, plan):
             for stock, counts, repetitions in plan]
     if sum(len(row[1]) for row in rows) * 4 >= cells:
         return plan
-    return {"format": FORMAT, "canonical_hash": cp["hash"], "rows": sorted(rows, key=ordering)}
+    return payload(cp, rows)
 
 
 def decode(cp, payload):

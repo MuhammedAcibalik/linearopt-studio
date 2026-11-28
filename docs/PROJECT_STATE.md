@@ -61,3 +61,5 @@ TASK 015Q, sabit desenler için iç içe kapasite uygunluk kümelerinde tam tams
 TASK 015R, yerel `k-r-v1` araştırma seçeneğinde adaptif master ve destek seçimini, seyrek toparlamada gecikmeli yoğun dönüşümü ve ayrı aday karar tanılarını ekler. Varsayılan motor ve bağımsız sertifikalandırma korunur. Kaynak kabulü ve korumalı staging kanıtları tamamlanana kadar üretim NO-GO. [Protokol ve matematiksel kararlar](TASK_015R_ADAPTIVE_MEMORY_INTELLIGENCE.md)
 
 TASK 015S, yerel `k-s-v1` seçeneğinde tarihsel seçim sırasını koruyan indeksli yapıcıyı ve bütçeli küçük desen komşuluğunu ekler. Bağımsız ürün doğrulaması ve dondurulmuş tarihsel modlar korunur. Üretim NO-GO. [Kurallar ve matematiksel kararlar](TASK_015S_ANYTIME_PRIMAL_INTELLIGENCE.md)
+
+TASK 015T, açık yerel `k-t-v1` modunda geniş işlerin parça kimliğini koruyan seyrek geri açılımını ve bağımsız satın alma sınırı tanığını ekler. Varsayılan motor ve korunan yayın kapıları yürürlükte. Üretim NO-GO. [Matematiksel kararlar](TASK_015T_INDUSTRIAL_SCALE_INTELLIGENCE.md)

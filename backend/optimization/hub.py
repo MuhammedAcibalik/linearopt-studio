@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from . import certification, exact_engine, physical, verifier, primal, sparse_plan
 from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
-from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
+from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE, exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
                              linux_metrics, own_metrics, private_json, signal_name)
 
 HUB_VERSION = "lo-solver-hub/0.4.0"
@@ -72,13 +72,19 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
         res = mod.solve(cp, budget, incumbent)
         solve_s = round(time.monotonic() - solving, 6)
         if inject == "invalid_output" and res.get("plan"):
+            if isinstance(res["plan"], sparse_plan.SparsePlan):
+                res["plan"] = res["plan"].dense()
             stock, counts, reps = res["plan"][0]
             counts = list(counts)
             counts[next(i for i, count in enumerate(counts) if count)] -= 1
             res["plan"][0] = (stock, tuple(counts), reps)
             res["status"], res["levels_proven"] = "optimal", len(cp["objectives"])
         serialization_s = None
-        if research and isinstance(res.get("plan"), (tuple, list)):
+        if isinstance(res.get("plan"), sparse_plan.SparsePlan):
+            encoding_started = time.monotonic()
+            res["plan"] = sparse_plan.payload(cp, res["plan"].rows)
+            serialization_s = round(time.monotonic() - encoding_started, 6)
+        elif research and isinstance(res.get("plan"), (tuple, list)):
             encoding_started = time.monotonic()
             res["plan"] = sparse_plan.encode(cp, res["plan"])
             serialization_s = round(time.monotonic() - encoding_started, 6)
@@ -183,7 +189,8 @@ def inspect_evidence(cp, solver, payload):
     if payload.get("plan") is not None:
         evaluation_started = time.monotonic()
         plan = payload["plan"]
-        if type(plan) is dict and solver == "exact" and exact_research_enabled():
+        if type(plan) is dict and ((solver == "exact" and exact_research_enabled())
+                                   or (solver == "cg" and exact_research_mode() == EXACT_T_RESEARCH_MODE)):
             try:
                 plan = sparse_plan.decode(cp, plan)
             except ValueError:
@@ -237,7 +244,8 @@ def _complete(cp, res, started, status, best=None, proof=None, *, deadline=None,
     return res
 
 
-def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=None, *, deadline=None, initial=None):
+def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=None, *, deadline=None, initial=None,
+             purchase_witness=None):
     """Shared production/test aggregation: only independently checked evidence has proof authority."""
     started = started or time.monotonic()
     selection_started = time.monotonic()
@@ -252,7 +260,7 @@ def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=No
     timings["selection_final_s"] = round(proof_started - selection_started, 6)
     proof = certification.certify(cp, best["key"] if best else None, duals, initial=initial,
                                   deadline=deadline - 0.65 if deadline is not None else None,
-                                  is_cancelled=is_cancelled, timings=timings)
+                                  is_cancelled=is_cancelled, timings=timings, purchase_witness=purchase_witness)
     timings["certification_s"] = round(time.monotonic() - proof_started, 4)
     if is_cancelled and is_cancelled():
         return _complete(cp, res, started, "CANCELLED")
@@ -363,13 +371,19 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     # high-diversity jobs. Give the opt-in solver a share of the same deadline.
     if use_exact_research and not unsupported_requirements(cp, "exact"):
         construct_budget = min(construct_budget, limit * RESEARCH_CONSTRUCT_FRACTION)
-    if research_mode == EXACT_S_RESEARCH_MODE:
+    if research_mode in (EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE):
         from . import exact_s_primal
 
         started = time.monotonic()
         inc = None
         construct_deadline = t0 + construct_budget
-        if (limit <= 1 and objs[0] == "material_cost" and 32 <= len(cp["parts"]) <= 600
+        if research_mode == EXACT_T_RESEARCH_MODE and len(cp["parts"]) >= 600:
+            from . import exact_t_sparse
+
+            sparse_started = time.monotonic()
+            inc = exact_t_sparse.construct(cp, min(construct_deadline, sparse_started + .25))
+            res["timings"]["t_sparse_build_s"] = round(time.monotonic() - sparse_started, 6)
+        if (inc is None and limit <= 1 and objs[0] == "material_cost" and 32 <= len(cp["parts"]) <= 600
                 and len(cp["stocks"]) > 1):
             inc = exact_s_primal.unit_cost_candidate(cp, construct_deadline)
             res["timings"]["s_unit_cost_build_s"] = round(time.monotonic() - started, 6)
@@ -394,7 +408,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     # Stock-only repricing runs after primal verification. A slow first
     # incumbent must not silently consume all of this cheap improvement slot.
     stock_deadline = min(t0 + time_limit, improve_started + min(.25, time_limit * .1))
-    improved = primal.improve(cp, inc, min(t0 + time_limit * .1, improve_started + 1.0), stock_deadline)
+    improved = (None if isinstance(inc, sparse_plan.SparsePlan) else
+                primal.improve(cp, inc, min(t0 + time_limit * .1, improve_started + 1.0), stock_deadline))
     if improved is not None and improved != inc:
         pub, rep, key = _evaluate(cp, improved)
         if key is not None and (not candidates or key < min(c["key"] for c in candidates)):
@@ -448,8 +463,14 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         inj = inject.get(key) if inject.get(key) in INJECTIONS else None
         mailbox = SolverMailbox(Path(directory) / f"{key}.json")
         kwargs = {"solver_deadline": min(solver_deadline, t0 + limit)} if key == "exact" and use_exact_research else {}
+        solver_incumbent = inc
+        if isinstance(inc, sparse_plan.SparsePlan):
+            if research_mode == EXACT_T_RESEARCH_MODE and key == "highs":
+                solver_incumbent = None  # HiGHS does not consume an incumbent.
+            elif research_mode != EXACT_T_RESEARCH_MODE or key != "cg":
+                solver_incumbent = inc.dense()
         p = ctx.Process(target=_child, args=(key, cp, max(.01, solver_deadline - time.monotonic()),
-                                             inc.dense() if isinstance(inc, sparse_plan.SparsePlan) else inc,
+                                             solver_incumbent,
                                              inj, mailbox, None, os.getpid()), kwargs=kwargs, daemon=True)
         memory_at_launch[key] = job_memory_events()
         launched[key] = time.monotonic()
@@ -604,7 +625,13 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         return _complete(cp, res, t0, "CANCELLED")
 
     on_event({"stage": "VERIFYING", "message": "Comparing verified candidates and proof claims"})
-    result = finalize(cp, candidates, res, duals, t0, is_cancelled=is_cancelled, deadline=deadline, initial=initial)
+    purchase_witness = None
+    if research_mode == EXACT_T_RESEARCH_MODE:
+        from .exact_t_purchase import witness
+
+        purchase_witness = witness(cp)
+    result = finalize(cp, candidates, res, duals, t0, is_cancelled=is_cancelled, deadline=deadline, initial=initial,
+                      purchase_witness=purchase_witness)
     if "exact" in observations:
         o = observations["exact"]
         o["verified_fallback_completed"] = result.get("best_solver") not in (None, "exact") and bool(

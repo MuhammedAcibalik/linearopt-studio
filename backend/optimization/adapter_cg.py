@@ -4,7 +4,7 @@ from collections import Counter
 import time
 from math import floor, fsum
 
-from . import exact_engine
+from . import exact_engine, sparse_plan
 from .bounds import DUAL_SCALE, bar_costs, knapsack_upper
 
 SUPPORTED_OBJECTIVES = {"stock_count", "material_cost", "total_stock_length", "scrap_length"}
@@ -378,8 +378,16 @@ def _equivalent_parts(cp, incumbent):
     # This is a private subproblem, not a canonical snapshot for certification.
     reduced.pop("hash")
     seeds = Counter()
-    for stock, counts, repeat in incumbent or ():
-        seeds[stock, tuple(sum(counts[i] for i in group) for group in groups)] += repeat
+    if isinstance(incumbent, sparse_plan.SparsePlan):
+        mapping = {i: g for g, group in enumerate(groups) for i in group}
+        for stock, pairs, repeat in incumbent.rows:
+            counts = [0] * len(groups)
+            for i, count in pairs:
+                counts[mapping[i]] += count
+            seeds[stock, tuple(counts)] += repeat
+    else:
+        for stock, counts, repeat in incumbent or ():
+            seeds[stock, tuple(sum(counts[i] for i in group) for group in groups)] += repeat
     return reduced, [(s, counts, repeat) for (s, counts), repeat in seeds.items()] or None, groups
 
 
@@ -439,7 +447,19 @@ def solve(cp, time_limit, incumbent=None):
     recovery_budget = min(.25, max(.02, time_limit * .05))
     result = _solve(reduced, max(0, time_limit - elapsed - recovery_budget), seed)
     if result.get("plan") is not None:
-        restored = _restore_part_codes(cp, result["plan"], groups, started + time_limit)
+        from .solver_process import EXACT_T_RESEARCH_MODE, exact_research_mode
+
+        if exact_research_mode() == EXACT_T_RESEARCH_MODE and isinstance(incumbent, sparse_plan.SparsePlan):
+            from . import exact_t_sparse
+            from .exact_k_budget import Budget, Stop
+
+            try:
+                restored = exact_t_sparse.lift(cp, result["plan"], groups,
+                                               Budget(started + time_limit, exact_t_sparse.MAX_WORK))
+            except (Stop, MemoryError, ValueError):
+                restored = None
+        else:
+            restored = _restore_part_codes(cp, result["plan"], groups, started + time_limit)
         if restored is None:
             result.update(plan=incumbent, status="feasible" if incumbent else "unknown",
                           first_feasible_s=0.0 if incumbent else None)

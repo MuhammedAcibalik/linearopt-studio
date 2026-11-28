@@ -31,7 +31,8 @@
       "codex/task-015p-controlled-resource-qualification": false,
       "codex/task-015q-exact-k-product-intelligence": false,
       "codex/task-015r-adaptive-memory-intelligence": false,
-      "codex/task-015s-anytime-primal-intelligence": false
+      "codex/task-015s-anytime-primal-intelligence": false,
+      "codex/task-015t-industrial-scale-intelligence": false
     }
   },
   "rewrites": [

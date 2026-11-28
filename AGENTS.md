@@ -16,7 +16,7 @@
 - No secrets, tokens, .env files, credentials, test authentication artifacts, customer datasets, or database dumps in commits or logs.
 
 ## Development workflow
-- Work on the task's designated development branch. For TASK 015S it is `codex/task-015s-anytime-primal-intelligence`, based on the frozen 015R commit `b62fd56d72c09ec897ee3ecb776f2dc41cf3cb32`. Leave main unchanged until changes are reviewed and tested via pull request.
+- Work on the task's designated development branch. For TASK 015T it is `codex/task-015t-industrial-scale-intelligence`, based on the frozen 015S commit `bef04284af88828fd73ef066f7cea8c97b8e4bb2`. Leave main unchanged until changes are reviewed and tested via pull request.
 - Make small, auditable changes and explain what each change fixes. Do not add new commercial modules until critical correctness, security and reliability defects are addressed.
 - Run relevant tests and add negative/regression cases for each fix. Report actual command, pass/fail/skip counts, and environment limitations; do not imply tests ran when they did not.
 - In performance work, compare the same canonical instance, objectives and resource budgets; record time to feasible solution, time to proven optimum, proof gap, peak memory and crash outcomes. Do not make universal speed or optimality claims.

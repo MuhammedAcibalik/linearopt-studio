@@ -166,3 +166,5 @@ authority. Completed witness checks may support a progressively shorter
 proof if the independently verified physical plan is kept and the complete
 dependent result metadata is recomputed and checked again. Cancellation
 or lost ownership retains the Worker fencing rule.
+
+TASK 015T, `affine-purchase/v1` biçimiyle birinci hedef malzeme maliyetiyse ve her talep malzemesinde pozitif `q, a, b` için tüm kullanılabilir stoklar `q C = a + b c` eşitliğini sağlıyorsa bir koşulsuz alt sınır ekler. Denetleyici orijinal kanonik stok sunumlarını ve bağımsız alt sınırı yeniden hesaplar. Alt sınır eşitliği maliyet hedefini kapatabilir. Sonraki hedefler kendi bağımsız kanıtlarını gerektirir. [Türetim ve kapsam](TASK_015T_INDUSTRIAL_SCALE_INTELLIGENCE.md)
