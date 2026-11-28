@@ -17,12 +17,16 @@ EXACT_Q_RESEARCH_MODE = "k-q-v1"
 EXACT_R_RESEARCH_MODE = "k-r-v1"
 EXACT_S_RESEARCH_MODE = "k-s-v1"
 EXACT_T_RESEARCH_MODE = "k-t-v1"
+EXACT_U_RESEARCH_MODE = "k-u-v1"
 
 
 def exact_research_mode():
     """Return an explicitly allowed local operator mode, never a request value."""
     mode = os.environ.get(EXACT_RESEARCH_ENV)
-    if (mode in (EXACT_RESEARCH_MODE, EXACT_Q_RESEARCH_MODE, EXACT_R_RESEARCH_MODE, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE)
+    if mode == EXACT_U_RESEARCH_MODE and os.environ.get("CLERK_SECRET_KEY", "").startswith("sk_live_"):
+        return None
+    if (mode in (EXACT_RESEARCH_MODE, EXACT_Q_RESEARCH_MODE, EXACT_R_RESEARCH_MODE, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE,
+                 EXACT_U_RESEARCH_MODE)
             and not os.environ.get("LINEAROPT_MANAGED_ROLE")
             and not os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_")):
         return mode

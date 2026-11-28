@@ -63,3 +63,5 @@ TASK 015R, yerel `k-r-v1` araştırma seçeneğinde adaptif master ve destek se�
 TASK 015S, yerel `k-s-v1` seçeneğinde tarihsel seçim sırasını koruyan indeksli yapıcıyı ve bütçeli küçük desen komşuluğunu ekler. Bağımsız ürün doğrulaması ve dondurulmuş tarihsel modlar korunur. Üretim NO-GO. [Kurallar ve matematiksel kararlar](TASK_015S_ANYTIME_PRIMAL_INTELLIGENCE.md)
 
 TASK 015T, açık yerel `k-t-v1` modunda geniş işlerin parça kimliğini koruyan seyrek geri açılımını ve bağımsız satın alma sınırı tanığını ekler. Varsayılan motor ve korunan yayın kapıları yürürlükte. Üretim NO-GO. [Matematiksel kararlar](TASK_015T_INDUSTRIAL_SCALE_INTELLIGENCE.md)
+
+TASK 015U, yerel k-u-v1 modunda affine maliyet ön ekine bağlı çubuk adedi, uzunluk ve malzeme dengesi kanıtları ile tam bağımsız kanıtta erken portföy kapanışı ekler. [Matematiksel karar ve sınırlar](TASK_015U_PROOF_DRIVEN_INTELLIGENCE.md)

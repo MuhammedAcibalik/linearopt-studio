@@ -13,8 +13,8 @@ import pytest
 
 from optimization import certification, exact_engine, hub, verifier
 from optimization.canonical import ProblemIn, canonicalize, objective_key
-from optimization.exact_k_hub_adapter import ENGINE_VERSION, Q_ENGINE_VERSION, R_ENGINE_VERSION, S_ENGINE_VERSION, T_ENGINE_VERSION
-from optimization.solver_process import EXACT_Q_RESEARCH_MODE, EXACT_R_RESEARCH_MODE, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE, EXACT_RESEARCH_ENV, EXACT_RESEARCH_MODE, MAX_REPLY_BYTES, ReplyTooLarge, SolverMailbox
+from optimization.exact_k_hub_adapter import ENGINE_VERSION, Q_ENGINE_VERSION, R_ENGINE_VERSION, S_ENGINE_VERSION, T_ENGINE_VERSION, U_ENGINE_VERSION
+from optimization.solver_process import EXACT_Q_RESEARCH_MODE, EXACT_R_RESEARCH_MODE, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE, EXACT_U_RESEARCH_MODE, EXACT_RESEARCH_ENV, EXACT_RESEARCH_MODE, MAX_REPLY_BYTES, ReplyTooLarge, SolverMailbox
 from recovery_integrity import verify_stored_result
 from test_authorization import SMALL, api, mongo_store
 from test_worker_reliability import expire, process, seed, start_api_process, stop_worker, store, wait_for, wait_for_admission_release
@@ -174,7 +174,8 @@ def test_worker_operator_flag_with_real_portfolio_api_and_mongo(api, store, solv
                                       ("q", {EXACT_RESEARCH_ENV: EXACT_Q_RESEARCH_MODE}, Q_ENGINE_VERSION),
                                       ("r", {EXACT_RESEARCH_ENV: EXACT_R_RESEARCH_MODE}, R_ENGINE_VERSION),
                                       ("s", {EXACT_RESEARCH_ENV: EXACT_S_RESEARCH_MODE}, S_ENGINE_VERSION),
-                                      ("t", {EXACT_RESEARCH_ENV: EXACT_T_RESEARCH_MODE}, T_ENGINE_VERSION)]:
+                                      ("t", {EXACT_RESEARCH_ENV: EXACT_T_RESEARCH_MODE}, T_ENGINE_VERSION),
+                                      ("u", {EXACT_RESEARCH_ENV: EXACT_U_RESEARCH_MODE}, U_ENGINE_VERSION)]:
                 headers = {**api.headers(), "Idempotency-Key": "task-015l-" + run}
                 body = {"name": "Synthetic exact portfolio", "problem": PORTFOLIO, "mode": "portfolio",
                         "solvers": list(solvers), "time_limit_s": 5,
@@ -195,15 +196,15 @@ def test_worker_operator_flag_with_real_portfolio_api_and_mongo(api, store, solv
                 assert exact["verified"]
                 if run != "default":
                     assert exact["solver_reported_levels"] == 0
-                if run in ("q", "r", "s", "t"):
+                if run in ("q", "r", "s", "t", "u"):
                     search = exact["process_diagnostics"]["search"]
                     assert search["q_purchase_outcome"] == "not_run"
                     assert search["q_sparse_recoveries"] == 0
                     assert doc["execution_metrics"]["exact_solver_diagnostics"]["version"] == version
-                    if run in ("r", "s", "t"):
+                    if run in ("r", "s", "t", "u"):
                         assert search["r_candidate"] == "not_run"
                         assert search["r_compact_recovered"] is False
-                if run in ("s", "t"):
+                if run in ("s", "t", "u"):
                     assert search["s_candidate"] == "not_run"
                     assert result["timings"]["s_primal_build_s"] >= 0
                 assert set(result["strategy"]["selected"]) == set(solvers)
@@ -240,6 +241,13 @@ def test_worker_operator_flag_with_real_portfolio_api_and_mongo(api, store, solv
             (o["key"], o["value"]) for o in industrial["objective_vector"]]
         assert industrial["certification"]["levels_proven"] >= max(1, default["certification"]["levels_proven"])
         assert any(c["format"] == "affine-purchase/v1" for c in industrial["certification"]["certificates"])
+        proof_policy = runs["u"]["result"]
+        assert runs["u"]["hash"] == runs["t"]["hash"]
+        assert [(o["key"], o["value"]) for o in industrial["objective_vector"]] == [
+            (o["key"], o["value"]) for o in proof_policy["objective_vector"]]
+        assert proof_policy["certification"]["levels_proven"] >= industrial["certification"]["levels_proven"]
+        assert proof_policy["strategy"].get("stop_reason") != "verified_full_proof_before_launch"
+
     finally:
         receipt("worker-portfolio-full" if full else "worker-portfolio-bounded", runs)
         if worker is not None:

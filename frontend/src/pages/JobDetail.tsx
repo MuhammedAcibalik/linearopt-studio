@@ -144,7 +144,7 @@ const Proof = ({ r, financial }: { r: JobResult; financial: boolean }) => {
       )}
       <div className="mt-3 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{t("proof_basis")}:</span>{" "}
-        <span data-testid="proof-basis">{r.proof_basis === "fixed_purchase_objective_relaxation"
+        <span data-testid="proof-basis">{r.proof_basis === "fixed_purchase_objective_relaxation" || r.proof_basis === "affine_fixed_cost_inventory"
           ? (lang === "tr" ? "Sabit öncelik altında stok alım sınırı" : "Stock purchase bound under fixed priority")
           : uiLabel(lang, r.proof_basis || "—")}</span>
       </div>

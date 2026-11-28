@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from . import certification, exact_engine, physical, verifier, primal, sparse_plan
 from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
-from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE, exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
+from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE, EXACT_U_RESEARCH_MODE, exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
                              linux_metrics, own_metrics, private_json, signal_name)
 
 HUB_VERSION = "lo-solver-hub/0.4.0"
@@ -190,7 +190,7 @@ def inspect_evidence(cp, solver, payload):
         evaluation_started = time.monotonic()
         plan = payload["plan"]
         if type(plan) is dict and ((solver == "exact" and exact_research_enabled())
-                                   or (solver == "cg" and exact_research_mode() == EXACT_T_RESEARCH_MODE)):
+                                   or (solver == "cg" and exact_research_mode() in (EXACT_T_RESEARCH_MODE, EXACT_U_RESEARCH_MODE))):
             try:
                 plan = sparse_plan.decode(cp, plan)
             except ValueError:
@@ -245,7 +245,7 @@ def _complete(cp, res, started, status, best=None, proof=None, *, deadline=None,
 
 
 def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=None, *, deadline=None, initial=None,
-             purchase_witness=None):
+             purchase_witness=None, affine_conditions=()):
     """Shared production/test aggregation: only independently checked evidence has proof authority."""
     started = started or time.monotonic()
     selection_started = time.monotonic()
@@ -260,7 +260,8 @@ def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=No
     timings["selection_final_s"] = round(proof_started - selection_started, 6)
     proof = certification.certify(cp, best["key"] if best else None, duals, initial=initial,
                                   deadline=deadline - 0.65 if deadline is not None else None,
-                                  is_cancelled=is_cancelled, timings=timings, purchase_witness=purchase_witness)
+                                  is_cancelled=is_cancelled, timings=timings, purchase_witness=purchase_witness,
+                                  affine_conditions=affine_conditions)
     timings["certification_s"] = round(time.monotonic() - proof_started, 4)
     if is_cancelled and is_cancelled():
         return _complete(cp, res, started, "CANCELLED")
@@ -366,18 +367,20 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     limit = min(time_limit, 10) if mode == "fast" else time_limit
     research_mode = exact_research_mode()
     use_exact_research = research_mode is not None
+    use_u_proof = research_mode == EXACT_U_RESEARCH_MODE
+    industrial_primal = research_mode in (EXACT_T_RESEARCH_MODE, EXACT_U_RESEARCH_MODE)
     construct_budget = min(5, time_limit)
     # The older constructive pass can spend almost the full short budget on
     # high-diversity jobs. Give the opt-in solver a share of the same deadline.
     if use_exact_research and not unsupported_requirements(cp, "exact"):
         construct_budget = min(construct_budget, limit * RESEARCH_CONSTRUCT_FRACTION)
-    if research_mode in (EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE):
+    if industrial_primal or research_mode == EXACT_S_RESEARCH_MODE:
         from . import exact_s_primal
 
         started = time.monotonic()
         inc = None
         construct_deadline = t0 + construct_budget
-        if research_mode == EXACT_T_RESEARCH_MODE and len(cp["parts"]) >= 600:
+        if industrial_primal and len(cp["parts"]) >= 600:
             from . import exact_t_sparse
 
             sparse_started = time.monotonic()
@@ -423,12 +426,36 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     res["timings"]["selection_s"] = round(time.monotonic() - select_started, 4)
     res["strategy"] = {"selected": chosen, "incompatible": incompatible, "rationale": rationale,
                        "unavailable": [{"solver": k, "reason": r} for k, r in UNAVAILABLE.items()]}
+    purchase_witness = None
+    proof_on_improvement = use_u_proof and not inject and not requested
+    if use_u_proof:
+        from . import exact_t_purchase, exact_u_proof
+
+        purchase_witness = exact_t_purchase.witness(cp)
+
+    proved_candidate = None
+
+    def proof_probe(key):
+        if not purchase_witness or time.monotonic() >= t0 + limit or is_cancelled():
+            return None
+        started = time.monotonic()
+        proof = exact_u_proof.probe(cp, initial, key, purchase_witness, min(t0 + limit, started + .05), is_cancelled)
+        timings = res["timings"]
+        timings["u_affine_probe_s"] = round(timings.get("u_affine_probe_s", 0) + time.monotonic() - started, 6)
+        if proof is not None:
+            timings["u_affine_probe_levels"] = proof["levels_proven"]
+            if proof["levels_proven"] == len(objs):
+                return proof
+        return None
+
     if candidates and not inject and not requested and not is_cancelled():
         probe_started = time.monotonic()
         best = min(candidates, key=lambda c: c["key"])
-        proof = certification.early_stock_proof(
-            cp, initial, best["key"], min(t0 + time_limit, probe_started + certification.CONDITIONAL_SECONDS),
-            is_cancelled)
+        proof = proof_probe(best["key"]) if proof_on_improvement else None
+        if proof is None:
+            proof = certification.early_stock_proof(
+                cp, initial, best["key"], min(t0 + time_limit, probe_started + certification.CONDITIONAL_SECONDS),
+                is_cancelled)
         res["timings"]["early_certification_s"] = round(time.monotonic() - probe_started, 4)
         if is_cancelled():
             return _complete(cp, res, t0, "CANCELLED")
@@ -465,9 +492,9 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         kwargs = {"solver_deadline": min(solver_deadline, t0 + limit)} if key == "exact" and use_exact_research else {}
         solver_incumbent = inc
         if isinstance(inc, sparse_plan.SparsePlan):
-            if research_mode == EXACT_T_RESEARCH_MODE and key == "highs":
+            if industrial_primal and key == "highs":
                 solver_incumbent = None  # HiGHS does not consume an incumbent.
-            elif research_mode != EXACT_T_RESEARCH_MODE or key != "cg":
+            elif not industrial_primal or key != "cg":
                 solver_incumbent = inc.dense()
         p = ctx.Process(target=_child, args=(key, cp, max(.01, solver_deadline - time.monotonic()),
                                              solver_incumbent,
@@ -522,7 +549,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         return outcome, payload if outcome == "ok" else o
 
     def record(key, outcome, payload):
-        nonlocal full_proof, inc, inc_key
+        nonlocal full_proof, inc, inc_key, proved_candidate
         if outcome != "ok":
             att = {"solver": key, "name": SOLVERS[key]["name"], "outcome": outcome, "error": payload["reason"]}
         else:
@@ -542,6 +569,11 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                     res["timings"]["best_incumbent_s"] = round(time.monotonic() - t0, 4)
                     on_event({"stage": "INCUMBENT", "solver": key, "message": "Improved independently verified plan",
                               "objective": list(candidate["key"])})
+                    if proof_on_improvement:
+                        proof = proof_probe(inc_key)
+                        if proof is not None:
+                            proved_candidate = candidate, proof
+                            full_proof = True
                 if "first_feasible_s" not in res["timings"]:
                     res["timings"]["first_feasible_s"] = round(time.monotonic() - t0, 4)
                 checked = certification.evaluate_certificates(cp, initial["certificates"], candidate["key"])
@@ -597,7 +629,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                     if key in pending and procs[key].exitcode is not None:
                         pending.remove(key)
                         record(key, *collect(key))
-                if full_proof and pending:
+                if full_proof and pending and (not use_u_proof or proof_on_improvement):
                     forced = "proof_race"
                     break
                 if pending:
@@ -625,13 +657,18 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         return _complete(cp, res, t0, "CANCELLED")
 
     on_event({"stage": "VERIFYING", "message": "Comparing verified candidates and proof claims"})
-    purchase_witness = None
     if research_mode == EXACT_T_RESEARCH_MODE:
         from .exact_t_purchase import witness
 
         purchase_witness = witness(cp)
-    result = finalize(cp, candidates, res, duals, t0, is_cancelled=is_cancelled, deadline=deadline, initial=initial,
-                      purchase_witness=purchase_witness)
+    if proved_candidate is not None and proved_candidate[0]["key"] == inc_key:
+        best, proof = proved_candidate
+        res["strategy"]["stop_reason"] = "verified_full_proof_during_portfolio"
+        result = _complete(cp, res, t0, "GLOBAL_OPTIMAL", best, proof, deadline=deadline, is_cancelled=is_cancelled)
+    else:
+        conditions = exact_u_proof.proposals(cp, purchase_witness, inc_key) if use_u_proof else ()
+        result = finalize(cp, candidates, res, duals, t0, is_cancelled=is_cancelled, deadline=deadline, initial=initial,
+                          purchase_witness=purchase_witness, affine_conditions=conditions)
     if "exact" in observations:
         o = observations["exact"]
         o["verified_fallback_completed"] = result.get("best_solver") not in (None, "exact") and bool(

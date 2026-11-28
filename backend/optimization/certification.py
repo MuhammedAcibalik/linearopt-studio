@@ -362,22 +362,20 @@ def _purchase_target(cp, objective):
     return None, 0
 
 
-def _check_affine_purchase(cp, certificate, checkpoint):
-    """Independently minimize a count-indexed inventory-capacity relaxation."""
-    _require(set(certificate) == {"format", "canonical_hash", "relations"})
+def _affine_rows(cp, relations, checkpoint):
+    """Validate each relation and return its independent inventory problem."""
     _require(len(cp["parts"]) <= 2000 and len(cp["stocks"]) <= 200
              and cp["objectives"][0] == "material_cost")
     sizes = {}
     for part in cp["parts"]:
         demand, pieces = sizes.get(part["material"], (0, 0))
         sizes[part["material"]] = demand + part["w"] * part["d"], pieces + part["d"]
-    relations = certificate["relations"]
     _require(isinstance(relations, list) and len(relations) == len(sizes) and bool(sizes))
     offers = {material: [] for material in sizes}
     for stock in cp["stocks"]:
         if stock["material"] in offers and stock["avail"] != 0:
             offers[stock["material"]].append(stock)
-    bound = 0
+    rows = []
     for material, record in zip(sorted(sizes), relations, strict=True):
         _require(isinstance(record, list) and len(record) == 4 and record[0] == material
                  and all(integer(v) and v > 0 and v.bit_length() <= 64 for v in record[1:]))
@@ -387,30 +385,42 @@ def _check_affine_purchase(cp, certificate, checkpoint):
         for offer in offers[material]:
             checkpoint()
             _require(q * offer["C"] == a + b * offer["cost"])
-        cheapest = bars = 0
-        best = None
-        for offer in sorted(offers[material], key=lambda s: s["cost"]):
-            checkpoint()
-            price = offer["cost"]
-            remaining = pieces - bars
-            width = remaining if offer["avail"] is None else min(remaining, offer["avail"])
-            lo = max(0, 1 - bars)
-            if width >= lo:
-                # The increasing cheapest-purchase line intersects the decreasing
-                # capacity line here. Inspect both adjacent integers and clip.
-                cross = (q * demand - a * bars - b * cheapest) // (a + b * price)
-                for offset in (cross, cross + 1):
-                    extra = min(width, max(lo, offset))
-                    cost_capacity = -((a * (bars + extra) - q * demand) // b)
-                    value = max(cheapest + price * extra, cost_capacity)
-                    best = value if best is None else min(best, value)
-            cheapest += price * width
-            bars += width
-            if bars == pieces:
-                break
-        _require(best is not None)
-        bound += best
-    return {"material_cost": bound}
+        rows.append((q, a, b, demand, pieces, sorted(offers[material], key=lambda s: s["cost"])))
+    return rows
+
+
+def _affine_cost(row, checkpoint):
+    """Minimum of increasing inventory price and decreasing capacity requirement."""
+    q, a, b, demand, pieces, offers = row
+    cheapest = bars = 0
+    best = None
+    for offer in offers:
+        checkpoint()
+        price = offer["cost"]
+        remaining = pieces - bars
+        width = remaining if offer["avail"] is None else min(remaining, offer["avail"])
+        lo = max(0, 1 - bars)
+        if width >= lo:
+            # The increasing cheapest-purchase line intersects the decreasing
+            # capacity line here. Inspect both adjacent integers and clip.
+            cross = (q * demand - a * bars - b * cheapest) // (a + b * price)
+            for offset in (cross, cross + 1):
+                extra = min(width, max(lo, offset))
+                cost_capacity = -((a * (bars + extra) - q * demand) // b)
+                value = max(cheapest + price * extra, cost_capacity)
+                best = value if best is None else min(best, value)
+        cheapest += price * width
+        bars += width
+        if bars == pieces:
+            break
+    _require(best is not None)
+    return best
+
+
+def _check_affine_purchase(cp, certificate, checkpoint):
+    _require(set(certificate) == {"format", "canonical_hash", "relations"})
+    rows = _affine_rows(cp, certificate["relations"], checkpoint)
+    return {"material_cost": sum(_affine_cost(row, checkpoint) for row in rows)}
 
 
 def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
@@ -420,7 +430,7 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
     bound on every completion. Strictly decreasing demand makes this induction
     finite. A root None is accepted only if all completions are impossible.
     """
-    conditional = isinstance(certificate, dict) and certificate.get("format") in ("stock-prefix/v1", "purchase-prefix/v1")
+    conditional = isinstance(certificate, dict) and certificate.get("format") in ("stock-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1")
     control = _check_conditional if conditional else _check_work
 
     def checkpoint():
@@ -447,6 +457,11 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
             return certificate["bounds"]
         if kind == "affine-purchase/v1":
             return _check_affine_purchase(cp, certificate, checkpoint)
+        if kind == "affine-purchase-prefix/v1":
+            from .affine_prefix import check
+
+            limit = deadline if deadline is not None else time.monotonic() + CONDITIONAL_SECONDS
+            return check(cp, certificate, lambda: _check_conditional(limit, is_cancelled))
         if kind == "stock-prefix/v1":
             prefix, objective, value = certificate["prefix"], certificate["objective"], certificate["value"]
             _require(isinstance(prefix, list) and 1 <= len(prefix) < len(cp["objectives"]))
@@ -616,12 +631,14 @@ def _assess_checked(cp, checked, key):
             if o == "total_stock_length" and cp["rules"]["rmin"] == 0:
                 v = value - sum(p["l"] * p["d"] for p in cp["parts"])
                 lower["scrap_length"] = max(lower.get("scrap_length", v), v)
-        elif kind in ("stock-prefix/v1", "purchase-prefix/v1"):
+        elif kind in ("stock-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1"):
             prefix = certificate["prefix"]
             i = len(prefix)
             _require(key is not None and prefix == list(key[:i]))
             if i not in conditional or value > conditional[i][0]:
-                method = "fixed_stock_count_relaxation" if kind == "stock-prefix/v1" else "fixed_purchase_objective_relaxation"
+                method = {"stock-prefix/v1": "fixed_stock_count_relaxation",
+                          "purchase-prefix/v1": "fixed_purchase_objective_relaxation",
+                          "affine-purchase-prefix/v1": "affine_fixed_cost_inventory"}[kind]
                 conditional[i] = value, method
     _require(not impossible or key is None)
     relaxation = tuple(lower.get(o) for o in cp["objectives"])
@@ -734,6 +751,30 @@ def _extend_purchase_prefix(cp, certificates, key, assessment, deadline, is_canc
     return assessment, None
 
 
+def add_affine_conditions(cp, certificates, accepted, key, assessment, proposals, deadline, is_cancelled):
+    """Accept ordered proposals only on the independently established prefix."""
+    for proposal in proposals:
+        level = len(proposal["prefix"])
+        if level < assessment["levels_proven"]:
+            continue
+        if level != assessment["levels_proven"] or len(certificates) >= 16:
+            break
+        try:
+            value = check_certificate(cp, proposal, deadline, is_cancelled)
+            checked = _assess_checked(cp, [*accepted, (proposal, value)], key)
+        except Uncertified as exc:
+            return assessment, str(exc)
+        except MemoryError:
+            return assessment, "conditional_memory_limit"
+        previous = assessment["unconditional_bounds"].get(proposal["objective"])
+        if previous is not None and previous >= value:
+            break
+        certificates.append(proposal)
+        accepted.append((proposal, value))
+        assessment = checked
+    return assessment, None
+
+
 def _finish_proof(cp, proof, key, assessment, rejected):
     proof.update(assessment, rejected_evidence=rejected)
     proof["guarantee"] = "independent_infeasibility" if assessment["infeasible"] else "independent_global" if key is not None and assessment["levels_proven"] == len(cp["objectives"]) else "independent_prefix" if assessment["levels_proven"] else "unproven"
@@ -812,7 +853,7 @@ def early_stock_proof(cp, initial, key, deadline, is_cancelled):
 
 
 def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *, timings=None,
-            deadline=None, initial=None, purchase_witness=None):
+            deadline=None, initial=None, purchase_witness=None, affine_conditions=()):
     proof = dict(initial if initial is not None else initial_proof(cp, deadline=deadline, is_cancelled=is_cancelled))
     certificates = list(proof["certificates"])
     proof["certificates"] = certificates
@@ -912,6 +953,11 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
     conditional_deadline = time.monotonic() + CONDITIONAL_SECONDS
     if deadline is not None:
         conditional_deadline = min(conditional_deadline, deadline)
+    if affine_conditions and key is not None:
+        assessment, error = add_affine_conditions(cp, certificates, accepted, key, assessment,
+                                                  affine_conditions, conditional_deadline, is_cancelled)
+        if error:
+            rejected.append(error)
     assessment, error = extend(cp, certificates, key, assessment, conditional_deadline, is_cancelled)
     if error:
         rejected.append(error)
