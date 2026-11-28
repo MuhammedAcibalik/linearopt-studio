@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from . import certification, exact_engine, physical, verifier, primal, sparse_plan
 from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
-from .solver_process import (MIB, SolverMailbox, classify_exit, exact_research_enabled, exception_reason, job_memory_events,
+from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
                              linux_metrics, own_metrics, private_json, signal_name)
 
 HUB_VERSION = "lo-solver-hub/0.4.0"
@@ -99,9 +99,11 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
             "nodes", "max_search_depth", "search_depth_limit", "patterns_generated", "pattern_generation_s",
             "memo_entries", "memo_limit", "bound_cache_hits", "bound_cache_misses",
             "q_purchase_outcome", "q_sparse_recoveries", "r_route", "r_decision",
-            "r_candidate", "r_compact_recovered") if k in res}
+            "r_candidate", "r_compact_recovered", "s_candidate", "s_neighborhood") if k in res}
         diagnostics.update(solve_s=solve_s, process_setup_s=round(solving - started, 6),
                            mailbox_write_started_ns=time.monotonic_ns())
+        if research:
+            diagnostics["effective_solver_budget_s"] = round(budget, 6)
         if serialization_s is not None:
             diagnostics["plan_encoding_s"] = serialization_s
         res.update(version=version, peak_rss_mb=round(diagnostics["peak_rss_bytes"] / MIB, 1),
@@ -354,13 +356,21 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
 
     candidates = []
     limit = min(time_limit, 10) if mode == "fast" else time_limit
-    use_exact_research = exact_research_enabled()
+    research_mode = exact_research_mode()
+    use_exact_research = research_mode is not None
     construct_budget = min(5, time_limit)
     # The older constructive pass can spend almost the full short budget on
     # high-diversity jobs. Give the opt-in solver a share of the same deadline.
     if use_exact_research and not unsupported_requirements(cp, "exact"):
         construct_budget = min(construct_budget, limit * RESEARCH_CONSTRUCT_FRACTION)
-    inc = exact_engine.construct(cp, deadline=t0 + construct_budget)
+    if research_mode == EXACT_S_RESEARCH_MODE:
+        from . import exact_s_primal
+
+        started = time.monotonic()
+        inc = exact_s_primal.construct(cp, deadline=t0 + construct_budget)
+        res["timings"]["s_primal_build_s"] = round(time.monotonic() - started, 6)
+    else:
+        inc = exact_engine.construct(cp, deadline=t0 + construct_budget)
     inc_key = None
     if inc:
         pub, rep, key = _evaluate(cp, inc)

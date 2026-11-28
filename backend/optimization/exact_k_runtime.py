@@ -117,7 +117,7 @@ def adaptive_search(local, ledger, budget, until):
 def solve(cp,time_limit,incumbent=None,*,work_limit=12_000_000,policy="latency"):
     start=time.monotonic()
     if type(time_limit) not in (int,float) or not isfinite(time_limit) or not 0<=time_limit<=rt.MAX_BUDGET_S:raise ValueError('invalid_solver_budget')
-    if policy not in ('latency','research','purchase-refinement','adaptive-memory'):raise ValueError('invalid_policy')
+    if policy not in ('latency','research','purchase-refinement','adaptive-memory','anytime-primal'):raise ValueError('invalid_policy')
     if type(work_limit) is not int or not 0<=work_limit<=100_000_000:raise ValueError('invalid_work_limit')
     end=start+time_limit;trace=[];witnesses=[];reason='invalid_or_unavailable_snapshot';ledger=None;legacy={};budget=Budget(end,work_limit)
     def result():
@@ -169,8 +169,8 @@ def solve(cp,time_limit,incumbent=None,*,work_limit=12_000_000,policy="latency")
     # No speculative postprocessing on time-saturated jobs or on an already
     # completed specialized research face. A reported proof is NEVER trusted
     # as product authority; this only prevents redundant speculative work.
-    adaptive = policy == 'adaptive-memory' and time_limit >= 5
-    purchase = policy in ('purchase-refinement', 'adaptive-memory')
+    adaptive = policy in ('adaptive-memory', 'anytime-primal') and time_limit >= 5
+    purchase = policy in ('purchase-refinement', 'adaptive-memory', 'anytime-primal')
     if ledger.best is not None and (policy == 'latency' or purchase):
         purchase_action = None
         # A cheap, proven-direction substitution is allowed only with unused
@@ -198,7 +198,22 @@ def solve(cp,time_limit,incumbent=None,*,work_limit=12_000_000,policy="latency")
                 except (guard.PlanStop,MemoryError,ValueError,ArithmeticError,TypeError,IndexError,KeyError):
                     trace.append({'name':'purchase_refinement','stop':'kernel_stopped'})
         if adaptive and purchase_action != 'retained':
-            trace.append(adaptive_search(local, ledger, budget, min(search_end, start + time_limit*.85)))
+            until = min(search_end, start + time_limit*.85)
+            decision = adaptive_search(local, ledger, budget, until)
+            trace.append(decision)
+            if (policy == 'anytime-primal' and decision["candidate"] != "retained"
+                    and local["objectives"][0] == "stock_count" and until - time.monotonic() >= .04):
+                from .exact_s_primal import repair_neighborhood
+
+                phase = Budget(min(until, time.monotonic() + .12), min(50_000, budget.limit-budget.work))
+                record = {"name": "primal_neighborhood", "candidate": "not_run"}
+                try:
+                    plan, outcome = repair_neighborhood(local, ledger.best, phase)
+                    record["outcome"] = outcome
+                    record["candidate"], _ = ledger.offer(plan, "primal_neighborhood", cutoff=phase.end)
+                except (Stop, guard.PlanStop, MemoryError, ArithmeticError, ValueError):
+                    record["outcome"] = "resource_stop"
+                trace.append(record)
         return result()
     if time.monotonic()>=min(search_end,start+time_limit*.85):return result()
     if ledger.best is not None and (legacy.get('distinct_research',{}).get('complete') or legacy.get('research_witnesses') or (trace and ledger.best.values['distinct_patterns']==1)):

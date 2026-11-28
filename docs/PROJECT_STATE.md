@@ -59,3 +59,5 @@ TASK 015P’de GitHub eşitlemesi yapıldı ve iki çekirdekli hosted araştırm
 TASK 015Q, sabit desenler için iç içe kapasite uygunluk kümelerinde tam tamsayılı satın alma öneki tahsisi ve kesirli seyrek master için sınırlı kalan talep toparlaması ekler. Ayrı `k-q-v1` yerel araştırma izni; varsayılan ve `k-close-v1` korunur. İzole test ve sentetik çekirdek ölçümleri mevcut, gerçek ürün ve tam kaynak kabulü henüz açık. Üretim NO-GO. [Araştırma ve sınırlar](TASK_015Q_EXACT_K_PRODUCT_INTELLIGENCE.md)
 
 TASK 015R, yerel `k-r-v1` araştırma seçeneğinde adaptif master ve destek seçimini, seyrek toparlamada gecikmeli yoğun dönüşümü ve ayrı aday karar tanılarını ekler. Varsayılan motor ve bağımsız sertifikalandırma korunur. Kaynak kabulü ve korumalı staging kanıtları tamamlanana kadar üretim NO-GO. [Protokol ve matematiksel kararlar](TASK_015R_ADAPTIVE_MEMORY_INTELLIGENCE.md)
+
+TASK 015S, yerel `k-s-v1` seçeneğinde tarihsel seçim sırasını koruyan indeksli yapıcıyı ve bütçeli küçük desen komşuluğunu ekler. Bağımsız ürün doğrulaması ve dondurulmuş tarihsel modlar korunur. Üretim NO-GO. [Kurallar ve matematiksel kararlar](TASK_015S_ANYTIME_PRIMAL_INTELLIGENCE.md)

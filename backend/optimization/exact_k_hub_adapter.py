@@ -5,17 +5,19 @@ The existing Hub must still independently publish/verify/certify every plan.
 import time
 from . import exact_k_runtime as runtime,exact_runtime as rt,exact_plan_guard as guard
 from .canonical import objective_key
-from .solver_process import EXACT_Q_RESEARCH_MODE, EXACT_R_RESEARCH_MODE, exact_research_mode
+from .solver_process import EXACT_Q_RESEARCH_MODE, EXACT_R_RESEARCH_MODE, EXACT_S_RESEARCH_MODE, exact_research_mode
 ENGINE_VERSION='lo-exact-k-adapter/0.1.0-research'
 Q_ENGINE_VERSION='lo-exact-k-adapter/0.2.0-q-research'
 R_ENGINE_VERSION='lo-exact-k-adapter/0.3.0-r-research'
+S_ENGINE_VERSION='lo-exact-k-adapter/0.4.0-s-research'
 SUPPORTED_OBJECTIVES=rt.OBJECTIVES
 HUB_SEGMENT_BUDGET=100_000
 PURCHASE_OUTCOMES = frozenset({"retained", "no_candidate", "equal", "rejected_invalid",
                                "rejected_worse", "kernel_stopped"})
 
 def version():
-    return {EXACT_Q_RESEARCH_MODE: Q_ENGINE_VERSION, EXACT_R_RESEARCH_MODE: R_ENGINE_VERSION}.get(
+    return {EXACT_Q_RESEARCH_MODE: Q_ENGINE_VERSION, EXACT_R_RESEARCH_MODE: R_ENGINE_VERSION,
+            EXACT_S_RESEARCH_MODE: S_ENGINE_VERSION}.get(
         exact_research_mode(), ENGINE_VERSION)
 
 
@@ -49,22 +51,26 @@ def hub_admitted(cp,plan):
 
 def solve(cp,time_limit,incumbent=None):
     start=time.monotonic();engine=version()
-    policy = {Q_ENGINE_VERSION: 'purchase-refinement', R_ENGINE_VERSION: 'adaptive-memory'}.get(engine, 'latency')
+    policy = {Q_ENGINE_VERSION: 'purchase-refinement', R_ENGINE_VERSION: 'adaptive-memory',
+              S_ENGINE_VERSION: 'anytime-primal'}.get(engine, 'latency')
     out=runtime.solve(cp,time_limit,incumbent,policy=policy);p=out.get('plan')
     # Keep adapter envelope narrow: no unverified research witnesses or
     # search completion claims cross this boundary. No solver proof authority.
     result={'engine':engine,'status':'unknown','levels_proven':0,'search_complete':False,'stop_reason':'adapter_no_candidate'}
     phases = out.get("k_metrics", {}).get("phases", ())
-    if engine in (Q_ENGINE_VERSION, R_ENGINE_VERSION):
+    if engine in (Q_ENGINE_VERSION, R_ENGINE_VERSION, S_ENGINE_VERSION):
         result.update(q_diagnostics(phases))
-    if engine == R_ENGINE_VERSION:
+    if engine in (R_ENGINE_VERSION, S_ENGINE_VERSION):
         r = next((p for p in phases if p.get("name") == "adaptive_search"), {})
         result.update(r_route=r.get("route", "none"), r_decision=r.get("decision", "not_run"),
                       r_candidate=r.get("candidate", "not_run"),
                       r_compact_recovered=r.get("recovery", {}).get("status") == "sparse_fractional_recovered")
+    if engine == S_ENGINE_VERSION:
+        s = next((p for p in phases if p.get("name") == "primal_neighborhood"), {})
+        result.update(s_candidate=s.get("candidate", "not_run"), s_neighborhood=s.get("outcome", "not_run"))
     try:
         if p is not None and out.get('canonical_hash')==cp.get('hash') and hub_admitted(cp,p):
-            result.update(status='feasible',plan=p,stop_reason={Q_ENGINE_VERSION: 'adapter_q_candidate', R_ENGINE_VERSION: 'adapter_r_candidate'}.get(engine, 'adapter_candidate'))
+            result.update(status='feasible',plan=p,stop_reason={Q_ENGINE_VERSION: 'adapter_q_candidate', R_ENGINE_VERSION: 'adapter_r_candidate', S_ENGINE_VERSION: 'adapter_s_candidate'}.get(engine, 'adapter_candidate'))
             return result
         if incumbent is not None and time.monotonic()<start+time_limit:
             local=rt.snapshot(cp);checked=guard.check(local,incumbent,start+time_limit,publication=True)

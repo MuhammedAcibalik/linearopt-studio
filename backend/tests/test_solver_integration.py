@@ -13,8 +13,8 @@ import pytest
 
 from optimization import certification, exact_engine, hub, verifier
 from optimization.canonical import ProblemIn, canonicalize, objective_key
-from optimization.exact_k_hub_adapter import ENGINE_VERSION, Q_ENGINE_VERSION, R_ENGINE_VERSION
-from optimization.solver_process import EXACT_Q_RESEARCH_MODE, EXACT_R_RESEARCH_MODE, EXACT_RESEARCH_ENV, EXACT_RESEARCH_MODE, MAX_REPLY_BYTES, ReplyTooLarge, SolverMailbox
+from optimization.exact_k_hub_adapter import ENGINE_VERSION, Q_ENGINE_VERSION, R_ENGINE_VERSION, S_ENGINE_VERSION
+from optimization.solver_process import EXACT_Q_RESEARCH_MODE, EXACT_R_RESEARCH_MODE, EXACT_S_RESEARCH_MODE, EXACT_RESEARCH_ENV, EXACT_RESEARCH_MODE, MAX_REPLY_BYTES, ReplyTooLarge, SolverMailbox
 from recovery_integrity import verify_stored_result
 from test_authorization import SMALL, api, mongo_store
 from test_worker_reliability import expire, process, seed, start_api_process, stop_worker, store, wait_for, wait_for_admission_release
@@ -172,7 +172,8 @@ def test_worker_operator_flag_with_real_portfolio_api_and_mongo(api, store, solv
             for run, env, version in [("default", {}, exact_engine.ENGINE_VERSION),
                                       ("candidate", OPT_IN, ENGINE_VERSION),
                                       ("q", {EXACT_RESEARCH_ENV: EXACT_Q_RESEARCH_MODE}, Q_ENGINE_VERSION),
-                                      ("r", {EXACT_RESEARCH_ENV: EXACT_R_RESEARCH_MODE}, R_ENGINE_VERSION)]:
+                                      ("r", {EXACT_RESEARCH_ENV: EXACT_R_RESEARCH_MODE}, R_ENGINE_VERSION),
+                                      ("s", {EXACT_RESEARCH_ENV: EXACT_S_RESEARCH_MODE}, S_ENGINE_VERSION)]:
                 headers = {**api.headers(), "Idempotency-Key": "task-015l-" + run}
                 body = {"name": "Synthetic exact portfolio", "problem": PORTFOLIO, "mode": "portfolio",
                         "solvers": list(solvers), "time_limit_s": 5,
@@ -193,14 +194,17 @@ def test_worker_operator_flag_with_real_portfolio_api_and_mongo(api, store, solv
                 assert exact["verified"]
                 if run != "default":
                     assert exact["solver_reported_levels"] == 0
-                if run in ("q", "r"):
+                if run in ("q", "r", "s"):
                     search = exact["process_diagnostics"]["search"]
                     assert search["q_purchase_outcome"] == "not_run"
                     assert search["q_sparse_recoveries"] == 0
                     assert doc["execution_metrics"]["exact_solver_diagnostics"]["version"] == version
-                    if run == "r":
+                    if run in ("r", "s"):
                         assert search["r_candidate"] == "not_run"
                         assert search["r_compact_recovered"] is False
+                if run == "s":
+                    assert search["s_candidate"] == "not_run"
+                    assert result["timings"]["s_primal_build_s"] >= 0
                 assert set(result["strategy"]["selected"]) == set(solvers)
                 assert result["strategy"]["parallel_limit"] <= 4
                 if result["strategy"]["parallel_limit"] == 4:
@@ -226,7 +230,7 @@ def test_worker_operator_flag_with_real_portfolio_api_and_mongo(api, store, solv
                 wait_for_admission_release(store, doc)
                 stop_worker(worker)
                 worker = None
-        for candidate in ("candidate", "q", "r"):
+        for candidate in ("candidate", "q", "r", "s"):
             assert runs["default"]["hash"] == runs[candidate]["hash"]
             assert runs["default"]["result"]["objective_vector"] == runs[candidate]["result"]["objective_vector"]
     finally:
