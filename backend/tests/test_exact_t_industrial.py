@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from optimization import certification, exact_t_purchase, exact_t_sparse, hub, physical, sparse_plan, verifier
+from optimization import adapter_cg, certification, exact_t_purchase, exact_t_sparse, hub, physical, sparse_plan, verifier
 from optimization.canonical import ProblemIn, canonicalize
 from optimization.exact_k_budget import Budget, Stop
 from optimization.solver_process import EXACT_RESEARCH_ENV, EXACT_T_RESEARCH_MODE, exact_research_mode
@@ -149,3 +149,15 @@ def test_t_mode_local_scope(monkeypatch, blocked):
     if blocked:
         monkeypatch.setenv(blocked,"pk_live_guard" if blocked=="CLERK_PUBLISHABLE_KEY" else "worker")
     assert (exact_research_mode()==EXACT_T_RESEARCH_MODE)==(not blocked)
+
+
+def test_delayed_cg_accepts_sparse_seed_when_width_classes_cannot_be_reduced(monkeypatch):
+    cp = canonicalize(ProblemIn(
+        stocks=[dict(code="S", length_mm=100)],
+        parts=[dict(code="P1", length_mm=30, quantity=1), dict(code="P2", length_mm=20, quantity=1)],
+        objectives=["stock_count"],
+    ))
+    rows = [(0, ((0, 1), (1, 1)), 1)]
+    plan = sparse_plan.decode(cp, sparse_plan.payload(cp,rows))
+    monkeypatch.setattr(adapter_cg, "_solve", lambda _problem, _budget, seed: seed)
+    assert adapter_cg.solve(cp, 1, plan) == plan.dense()

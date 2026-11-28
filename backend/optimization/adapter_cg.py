@@ -1,4 +1,4 @@
-"""HiGHS column-generation adapter (Gilmore–Gomory). Produces LP duals (certified exactly by bounds.py in the Hub)
+"""HiGHS column-generation adapter (Gilmoreâ€“Gomory). Produces LP duals (certified exactly by bounds.py in the Hub)
 and an LP-rounding incumbent. It never claims optimality itself; proof comes from certified-bound equality."""
 from collections import Counter
 import time
@@ -370,7 +370,8 @@ def _equivalent_parts(cp, incumbent):
     for i, part in enumerate(parts):
         classes.setdefault((part["material"], part["w"]), []).append(i)
     if len(classes) * 3 > len(parts) * 2:
-        return cp, incumbent, None
+        seed = incumbent.dense() if isinstance(incumbent, sparse_plan.SparsePlan) else incumbent
+        return cp, seed, None
     groups = list(classes.values())
     reduced = {**cp, "parts": [
         {**parts[group[0]], "d": sum(parts[i]["d"] for i in group)} for group in groups
@@ -438,10 +439,11 @@ def solve(cp, time_limit, incumbent=None):
     # Retained remnants make scrap pattern-dependent. The restricted master
     # prices only additive bar costs, so keep the original columns in this case.
     if cp["rules"]["rmin"] and "scrap_length" in cp["objectives"]:
-        return _solve(cp, time_limit, incumbent)
+        seed = incumbent.dense() if isinstance(incumbent, sparse_plan.SparsePlan) else incumbent
+        return _solve(cp, time_limit, seed)
     reduced, seed, groups = _equivalent_parts(cp, incumbent)
     if groups is None:
-        return _solve(cp, time_limit, incumbent)
+        return _solve(cp, time_limit, seed)
     elapsed = time.monotonic() - started
     # Reserve a small portion of the existing budget for exact code recovery.
     recovery_budget = min(.25, max(.02, time_limit * .05))
