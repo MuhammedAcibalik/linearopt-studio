@@ -231,9 +231,15 @@ def test_worker_operator_flag_with_real_portfolio_api_and_mongo(api, store, solv
                 wait_for_admission_release(store, doc)
                 stop_worker(worker)
                 worker = None
-        for candidate in ("candidate", "q", "r", "s", "t"):
+        for candidate in ("candidate", "q", "r", "s"):
             assert runs["default"]["hash"] == runs[candidate]["hash"]
             assert runs["default"]["result"]["objective_vector"] == runs[candidate]["result"]["objective_vector"]
+        default, industrial = runs["default"]["result"], runs["t"]["result"]
+        assert runs["default"]["hash"] == runs["t"]["hash"]
+        assert [(o["key"], o["value"]) for o in default["objective_vector"]] == [
+            (o["key"], o["value"]) for o in industrial["objective_vector"]]
+        assert industrial["certification"]["levels_proven"] >= max(1, default["certification"]["levels_proven"])
+        assert any(c["format"] == "affine-purchase/v1" for c in industrial["certification"]["certificates"])
     finally:
         receipt("worker-portfolio-full" if full else "worker-portfolio-bounded", runs)
         if worker is not None:
