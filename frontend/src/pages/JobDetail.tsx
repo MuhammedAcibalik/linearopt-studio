@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ClipboardCheck, Download, Printer, ZoomIn, ZoomOut } from "lucide-react";
-import { Empty, Kpi, PageHeader, Panel, QueryState } from "@/components/Common";
+import { Empty, Field, Kpi, PageHeader, Panel, QueryState, inp } from "@/components/Common";
 import { CuttingBar, KIND_LABEL, Legend, SegmentDetails } from "@/components/CuttingPattern";
 import { statusLabel, StatusBadge } from "@/components/StatusBadge";
 import { api, download, errMsg } from "@/lib/api";
@@ -20,8 +20,116 @@ import type { components } from "@/types/openapi";
 
 type JobStatus = components["schemas"]["JobStatusOut"];
 type PatternPage = components["schemas"]["JobPatternPageOut"];
+type Handoff = components["schemas"]["ProductionHandoff"];
 
 const btn2 = "button";
+
+function Production({ id, orgId }: { id: string; orgId: string }) {
+  const { lang, mm, num } = useI18n();
+  const tr = lang === "tr";
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef<{ signature: string; key: string } | null>(null);
+  const root = "/inventory/production";
+  const query = useQuery({
+    queryKey: ["production-handoff", orgId, id],
+    enabled: open,
+    queryFn: async ({ signal }) => (await api.get<Handoff>(`${root}/jobs/${id}`, {
+      headers: { "X-Org-Id": orgId }, signal,
+    })).data,
+  });
+  const data = query.data;
+  const order = data?.order;
+  const choices = data?.required.map((line) => ({
+    line,
+    lots: data.lots.filter((lot) => lot.material_code === line.material_code
+      && lot.length_units === line.length_units && lot.available >= line.quantity),
+  })) ?? [];
+  const canReserve = choices.length > 0 && choices.every(({ lots }) => lots.length > 0);
+  const label = tr ? "Üretime aktar" : "Release to production";
+  const save = async (route: string, body: object) => {
+    if (!data || busy) return;
+    const payload = { ...body, expected_revision: data.revision };
+    const signature = JSON.stringify([route, payload]);
+    if (pending.current?.signature !== signature) pending.current = { signature, key: crypto.randomUUID() };
+    setBusy(true);
+    setError("");
+    try {
+      await api.post(route, payload, { headers: { "X-Org-Id": orgId, "Idempotency-Key": pending.current.key } });
+      pending.current = null;
+    } catch {
+      setError(tr ? "İşlem doğrulanamadı. Stok miktarını ve üretim durumunu kontrol edin."
+        : "The action could not be confirmed. Check stock quantities and production status.");
+    } finally {
+      await query.refetch();
+      setBusy(false);
+    }
+  };
+  return (
+    <details className="no-print mb-5" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className={btn2}>{label}</summary>
+      {open && <div className="space-y-3 p-3">
+        {query.isError && !data && <QueryState error={errMsg(query.error)} retry={() => void query.refetch()} />}
+        {!query.isError && !data && <QueryState />}
+        {error && <p role="alert">{error}</p>}
+        {order && <p role="status">{{
+          approved: tr ? "Onaylandı · Stok rezerve edildi" : "Approved · Stock reserved",
+          completed: tr ? "Tamamlandı · Stok tüketimi kaydedildi" : "Completed · Stock consumption recorded",
+          cancelled: tr ? "İptal edildi · Rezervasyon kaldırıldı" : "Cancelled · Stock released",
+        }[order.state]}</p>}
+        {data && !order && <form key={data.revision} className="space-y-2" onSubmit={(event) => {
+          event.preventDefault();
+          const values = new FormData(event.currentTarget);
+          const assignments = data.required.map(({ stock_code }) => ({ stock_code, lot_id: String(values.get(stock_code)) }));
+          if (new Set(assignments.map(({ lot_id }) => lot_id)).size !== assignments.length) {
+            setError(tr ? "Her stok kodu için farklı bir parti seçin." : "Select a different lot for each stock code.");
+            return;
+          }
+          void save(root, { job_id: id, assignments });
+        }}>
+          {choices.map(({ line, lots }) => <Field key={line.stock_code}
+            label={`${line.stock_code} · ${line.material_code} · ${mm(line.length_units)} · ${num(line.quantity)}`}>
+            <select className={inp} name={line.stock_code} required defaultValue="" disabled={!lots.length}>
+              <option value="">{lots.length ? (tr ? "Stok partisi seçin" : "Choose a lot")
+                : (tr ? "Uygun stok partisi yok" : "No eligible lot")}</option>
+              {lots.map((lot) => <option key={lot.id} value={lot.id}>{lot.location} · {num(lot.available)} · {lot.id.slice(0, 8)}</option>)}
+            </select>
+          </Field>)}
+          <button type="submit" className="button button-primary" disabled={busy || !canReserve}>
+            {tr ? "Planı onayla ve stok ayır" : "Approve plan and reserve stock"}
+          </button>
+        </form>}
+        {data && order?.state === "approved" && <form className="space-y-2" onSubmit={(event) => {
+          event.preventDefault();
+          const values = new FormData(event.currentTarget);
+          const actual_bars = Object.fromEntries(order.stock.map(({ stock_code }, index) => [stock_code, Number(values.get(String(index)))]));
+          if (order.stock.some(({ stock_code, quantity }) => actual_bars[stock_code] !== quantity)) {
+            setError(tr ? "Gerçekleşen adet plandan farklı. Bu iş tamamlanmadı." : "Actual quantities differ from the plan. The order was left open.");
+            return;
+          }
+          void save(`${root}/${order.id}/complete`, { actual_bars, location: String(values.get("location")).trim() });
+        }}>
+          {order.stock.map((line, index) => <Field key={line.stock_code}
+            label={`${line.stock_code} · ${tr ? "Gerçekleşen adet" : "Actual quantity"} · ${tr ? "Plan" : "Planned"} ${num(line.quantity)}`}>
+            <input className={inp} type="number" name={String(index)} required min={1} max={10 ** 12} />
+          </Field>)}
+          <Field label={tr ? "Artıkların depo konumu" : "Remnant storage location"}>
+            <input className={inp} name="location" required maxLength={100} />
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" className="button button-primary" disabled={busy}>
+              {tr ? "Tüketimi kaydet ve işi tamamla" : "Record consumption and complete"}
+            </button>
+            <button type="button" className={btn2} disabled={busy} onClick={() => void save(`${root}/${order.id}/cancel`, {})}>
+              {tr ? "Üretimi iptal et" : "Cancel production"}
+            </button>
+          </div>
+        </form>}
+      </div>}
+    </details>
+  );
+}
 
 function turkishEvent(stage: string | null | undefined, message: string) {
   if (stage === "RUNNING" && message.endsWith(" started")) return `${message.slice(0, -8)} çalışmaya başladı`;
@@ -491,6 +599,8 @@ export default function JobDetail() {
         </nav>
       )}
       {!terminal && <Live job={job} />}
+      {orgId && job.state === "COMPLETED" && r?.verification?.valid && can("job:run") && can("material:write") &&
+        <Production key={`${orgId}:${id}`} id={id} orgId={orgId} />}
       {r?.diagnostics && r.diagnostics.length > 0 && (
         <div
           className="mb-5 rounded-md border border-[var(--warning-soft)] bg-[var(--warning-soft)] p-3 text-sm text-[var(--warning)]"

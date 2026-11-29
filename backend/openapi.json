@@ -3236,14 +3236,12 @@
         "type": "object"
       },
       "PlannedStock": {
-        "additionalProperties": false,
         "properties": {
           "length_units": {
             "title": "Length Units",
             "type": "integer"
           },
           "lot_id": {
-            "pattern": "^[0-9a-f]{64}$",
             "title": "Lot Id",
             "type": "string"
           },
@@ -3263,19 +3261,17 @@
             "type": "array"
           },
           "stock_code": {
-            "maxLength": 160,
-            "minLength": 1,
             "title": "Stock Code",
             "type": "string"
           }
         },
         "required": [
           "stock_code",
-          "lot_id",
           "material_code",
           "length_units",
           "quantity",
-          "remnants"
+          "remnants",
+          "lot_id"
         ],
         "title": "PlannedStock",
         "type": "object"
@@ -3615,6 +3611,46 @@
           "length_mm"
         ],
         "title": "ProblemStockOut",
+        "type": "object"
+      },
+      "ProductionHandoff": {
+        "properties": {
+          "lots": {
+            "items": {
+              "$ref": "#/components/schemas/Lot"
+            },
+            "title": "Lots",
+            "type": "array"
+          },
+          "order": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Order"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required": {
+            "items": {
+              "$ref": "#/components/schemas/StockRequirement"
+            },
+            "title": "Required",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "order",
+          "required",
+          "lots"
+        ],
+        "title": "ProductionHandoff",
         "type": "object"
       },
       "ProjectIn": {
@@ -4661,6 +4697,42 @@
           "length_mm"
         ],
         "title": "StockLength",
+        "type": "object"
+      },
+      "StockRequirement": {
+        "properties": {
+          "length_units": {
+            "title": "Length Units",
+            "type": "integer"
+          },
+          "material_code": {
+            "title": "Material Code",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "remnants": {
+            "items": {
+              "$ref": "#/components/schemas/PlannedRemnant"
+            },
+            "title": "Remnants",
+            "type": "array"
+          },
+          "stock_code": {
+            "title": "Stock Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stock_code",
+          "material_code",
+          "length_units",
+          "quantity",
+          "remnants"
+        ],
+        "title": "StockRequirement",
         "type": "object"
       },
       "StrategyInfoOut": {
@@ -5971,6 +6043,107 @@
           }
         },
         "summary": "Approve Production"
+      }
+    },
+    "/api/inventory/production/jobs/{job_id}": {
+      "get": {
+        "operationId": "production_handoff_api_inventory_production_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductionHandoff"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Production Handoff"
       }
     },
     "/api/inventory/production/{order_id}/cancel": {

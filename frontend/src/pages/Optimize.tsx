@@ -317,7 +317,11 @@ const PasteDialog = ({
         <p className="notice-warning rounded-md p-2.5 text-sm">
           {lang === "tr" ? `Uyguladığınızda mevcut ${rowCount} satır bu listeyle değiştirilir.` : `Applying replaces all ${rowCount} existing rows with this list.`}
         </p>
-        <input type="file" accept=".csv,.xlsx" aria-label={lang === "tr" ? "CSV veya XLSX dosyası" : "CSV or XLSX file"}
+        <p id="part-file-format" className="text-xs text-muted-foreground">{lang === "tr"
+          ? "CSV dosyası başlığı kod;uzunluk_mm;adet;malzeme. Noktalı virgülle ayırın, ondalık virgül kullanın."
+          : "CSV file header is code,length_mm,quantity,material. Separate columns with commas and use decimal points."}</p>
+        <input type="file" accept=".csv,.xlsx" aria-describedby="part-file-format"
+          aria-label={lang === "tr" ? "CSV veya XLSX dosyası" : "CSV or XLSX file"}
           onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; void upload(file); }} />
         {loading && <QueryState />}
         {fileError && <p role="alert">{fileError}</p>}

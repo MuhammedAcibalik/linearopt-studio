@@ -356,6 +356,49 @@ try {
     cases.push("bounded_file_preview_and_apply");
 
     await open("result");
+    const handoff = page.getByText("Release to production", { exact: true });
+    const required = { stock_code: "STOCK-X", material_code: "AL", length_units: 600000, quantity: 1, remnants: [] };
+    let productionOrder = null;
+    let revision = 0;
+    await page.route("**/api/inventory/production**", (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (request.method() === "GET") return route.fulfill({ json: { revision, order: productionOrder,
+        required: productionOrder ? [] : [required], lots: productionOrder ? [] : [
+          { id: "lot-x", material_code: "AL", length_units: 600000, available: 1, location: "Production rack" },
+        ] } });
+      assert(request.headers()["idempotency-key"]);
+      const body = request.postDataJSON();
+      assert.equal(body.expected_revision, revision);
+      if (url.pathname.endsWith("/complete")) {
+        assert.deepEqual(body.actual_bars, { "STOCK-X": 1 });
+        assert.equal(body.location, "Remnant rack");
+        productionOrder.state = "completed";
+      } else {
+        assert.deepEqual(body.assignments, [{ stock_code: "STOCK-X", lot_id: "lot-x" }]);
+        productionOrder = { id: "order-x", state: "approved", stock: [{ ...required, lot_id: "lot-x" }] };
+      }
+      revision++;
+      return route.fulfill({ json: { revision } });
+    });
+    await handoff.press("Enter");
+    await page.getByRole("combobox", { name: /STOCK-X/ }).selectOption("lot-x");
+    await page.getByRole("button", { name: "Approve plan and reserve stock" }).click();
+    await expect(page.getByText("Approved · Stock reserved")).toBeVisible();
+    const actual = page.getByLabel(/Actual quantity/);
+    await actual.fill("2");
+    await page.getByLabel("Remnant storage location").fill("Remnant rack");
+    await page.getByRole("button", { name: "Record consumption and complete" }).click();
+    await expect(page.getByRole("alert")).toContainText("Actual quantities differ");
+    assert.equal(revision, 1);
+    await actual.fill("1");
+    await page.getByRole("button", { name: "Record consumption and complete" }).click();
+    await expect(page.getByText("Completed · Stock consumption recorded")).toBeVisible();
+    if (phase === "after") await page.screenshot({ path: path.join(evidence, "production-handoff.png") });
+    await handoff.press("Enter");
+    await page.unroute("**/api/inventory/production**");
+    cases.push("production_handoff_verified_lot_and_actual_count");
+
     const outcomeNav = page.getByRole("navigation", { name: "Result sections" });
     await outcomeNav.getByRole("link", { name: "Verification and proof" }).press("Enter");
     await expect(page.locator("#result-proof")).toBeFocused();

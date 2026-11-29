@@ -614,7 +614,7 @@ def test_cookie_sessions_and_explicit_invalid_authorization(api):
     assert api.client.get("/api/jobs/job-A",headers=h).status_code==401
 
 
-def test_every_protected_route_rejects_missing_sessions(api):
+def test_every_protected_route_rejects_missing_sessions(api, monkeypatch):
     cases=[("GET","/me",None),("POST","/orgs",{"name":"New"}),
         ("GET","/orgs/current",None),("PATCH","/orgs/current",{"name":"New"}),
         ("GET","/materials",None),("POST","/materials",{"code":"N"}),("PUT","/materials/material-A",{"code":"M"}),
@@ -625,15 +625,30 @@ def test_every_protected_route_rejects_missing_sessions(api):
         ("GET","/jobs/job-A/status",None),("GET","/jobs/job-A/patterns",None),
         ("GET","/team",None),("POST","/team/invite",{"email":"new@example.com","role":"viewer"}),
         ("DELETE","/team/invitations/foreign",None),("PATCH","/team/membership-A-owner",{"role":"viewer"}),
-        ("DELETE","/team/membership-A-owner",None),("GET","/admin/ops",None),("GET","/admin/metrics",None)]
+        ("DELETE","/team/membership-A-owner",None),("GET","/admin/ops",None),("GET","/admin/metrics",None),
+        ("GET","/inventory/lots",None),("GET","/inventory/movements",None),("GET","/inventory/production",None),
+        ("POST","/inventory/lots",{"material_id":"material-A","stock_id":"stock-A","quantity":1,"location":"Rack 1"}),
+        ("POST","/inventory/reservations",{"lot_id":"lot-A","quantity":1}),
+        ("POST","/inventory/reservations/reservation-A/release",{}),
+        ("GET","/inventory/production/jobs/job-A",None),
+        ("POST","/inventory/production",{"job_id":"job-A","assignments":[{"stock_code":"S","lot_id":"lot-A"}]}),
+        ("POST","/inventory/production/order-A/complete",{"actual_bars":{"S":1},"location":"Rack 1"}),
+        ("POST","/inventory/production/order-A/cancel",{}),
+        ("POST","/imports/parts/preview?format=csv",None)]
     for method,path,body in cases:
-        r=api.client.request(method,"/api"+path,json=body)
+        r=api.client.request(method,"/api"+path,json=body,headers={"Idempotency-Key":"no-session"})
         assert r.status_code==401,(method,path,r.status_code)
         no_money(r.json())
+    sandbox = "/api/billing/sandbox/events"
+    monkeypatch.delenv("LINEAROPT_BILLING_SANDBOX", raising=False)
+    assert api.client.post(sandbox, json={}).status_code == 404
+    monkeypatch.setenv("LINEAROPT_BILLING_SANDBOX", "true")
+    monkeypatch.setenv("LINEAROPT_BILLING_SANDBOX_KEY", uuid.uuid4().hex)
+    assert api.client.post(sandbox, json={}).status_code == 401
     public={"/api/clerk/config","/api/__clerk/{path:path}","/api/health","/api/live","/api/ready","/api/openapi.json","/api/docs","/docs/oauth2-redirect","/redoc","/api/materials/families"}
     routes=server.api_route_paths(server.app)-public
     # New endpoints require an explicit missing-session regression case.
-    tested={"/api"+p for _,p,_ in cases}
+    tested={"/api"+p.partition("?")[0] for _,p,_ in cases} | {sandbox}
     for route in routes:
         import re
         assert any(re.fullmatch(re.sub(r"\{[^}]+\}","[^/]+",route),path) for path in tested),route

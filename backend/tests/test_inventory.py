@@ -83,6 +83,14 @@ def test_real_worker_plan_requires_approval_before_consumption_and_reuses_remnan
     finally:
         stop_worker(worker)
     assert finished["result"]["verification"]["valid"]
+    handoff = "/api/inventory/production/jobs/" + job_id
+    assert api.client.get(handoff, headers=api.headers("inventory_manager")).status_code == 403
+    assert api.client.get(handoff, headers=api.headers("foreign", "B")).status_code == 404
+    preview = api.client.get(handoff, headers=api.headers()).json()
+    assert preview["revision"] == 1 and preview["order"] is None
+    assert [(row["stock_code"], row["quantity"]) for row in preview["required"]] == [("Feed", 1)]
+    assert [row["id"] for row in preview["lots"]] == [lot]
+    no_money(preview)
     assert api.db.inventory.find_one({"_id": "A"})["lots"][lot]["available"] == 4
     assert call(api, "/production", "role", command, "inventory_manager").status_code == 403
     assert call(api, "/production", "role", command, "foreign", "B").status_code == 404
@@ -91,6 +99,7 @@ def test_real_worker_plan_requires_approval_before_consumption_and_reuses_remnan
     assert approved.status_code == 201, approved.json()
     assert call(api, "/production", "approval-duplicate", command).status_code == 409
     order_id = approved.json()["order_id"]
+    assert api.client.get(handoff, headers=api.headers()).json()["order"]["state"] == "approved"
     lots = api.db.inventory.find_one({"_id": "A"})["lots"]
     assert len(lots) == 1 and (lots[lot]["available"], lots[lot]["reserved"], lots[lot]["consumed"]) == (3, 1, 0)
     end = f"/production/{order_id}/complete"
@@ -100,6 +109,7 @@ def test_real_worker_plan_requires_approval_before_consumption_and_reuses_remnan
     assert completed.status_code == 200, completed.json()
     assert call(api, end, "done", payload).json() == completed.json()
     assert call(api, end, "done-again", payload).status_code == 409
+    assert api.client.get(handoff, headers=api.headers()).json()["order"]["state"] == "completed"
     doc = api.db.inventory.find_one({"_id": "A"})
     assert valid_inventory(doc)
     assert (doc["lots"][lot]["available"], doc["lots"][lot]["reserved"], doc["lots"][lot]["consumed"]) == (3, 0, 1)

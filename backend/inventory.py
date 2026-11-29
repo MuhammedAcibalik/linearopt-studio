@@ -172,8 +172,8 @@ class InventoryStore:
         self.org = principal.org_id
         self.actor = principal.user_id
 
-    async def read(self, field=None):
-        project = {field: 1, "revision": 1} if field else None
+    async def read(self, *fields):
+        project = dict.fromkeys((*fields, "revision"), 1) if fields else None
         return await self.c.find_one({"_id": self.org, "org_id": self.org}, project) or empty(self.org)
 
     async def commit(self, action, key, command, prepare=None):
