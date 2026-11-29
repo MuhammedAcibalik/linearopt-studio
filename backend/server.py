@@ -20,7 +20,7 @@ from clerk_auth import clerk_router  # noqa: E402
 from core import close_database, db, sync_db
 from job_store import JobStore  # noqa: E402
 from openapi_models import ERROR_RESPONSES, HealthOut, LiveOut, ReadyOut  # noqa: E402
-from routes import account, admin, jobs, materials, projects, team  # noqa: E402
+from routes import account, admin, inventory, jobs, materials, projects, team  # noqa: E402
 from material_history import recovery_loop  # noqa: E402
 from project_store import recovery_loop as project_recovery_loop
 from worker import worker_loop  # noqa: E402
@@ -218,7 +218,7 @@ def api_route_paths(target_app=app):
 
 
 app.include_router(clerk_router)
-for r in (account, team, projects, materials, jobs, admin):
+for r in (account, team, projects, materials, jobs, admin, inventory):
     app.include_router(r.router)
 telemetry.register_routes(route_paths(app))
 

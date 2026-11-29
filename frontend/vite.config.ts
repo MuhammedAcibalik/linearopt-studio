@@ -36,20 +36,14 @@ export default defineConfig(({ command, mode, isPreview }) => {
       emptyOutDir: true,
       rolldownOptions: {
         output: {
-          manualChunks(id) {
-            if (id.includes("node_modules/@clerk/localizations/") || id.endsWith("/src/components/auth/clerk-tr.ts")) {
-              return "clerk-tr";
-            }
-            if (/node_modules\/(?:@clerk\/|react-router\/|@tanstack\/|lucide-react\/)/.test(id)) {
-              return "vendor-ui";
-            }
-            if (
-              id.includes("node_modules/react/") ||
-              id.includes("node_modules/react-dom/")
-            ) {
-              return "vendor-react";
-            }
-            return undefined;
+          codeSplitting: {
+            groups: [
+              { name: "clerk-tr", test: /node_modules\/@clerk\/localizations\/|\/src\/components\/auth\/clerk-tr\.ts$/, priority: 3 },
+              { name: "vendor-ui", test: /node_modules\/(?:@clerk\/|react-router\/|@tanstack\/|lucide-react\/)/, priority: 2 },
+              { name: "vendor-react", test: /node_modules\/(?:react\/|react-dom\/)/, priority: 1 },
+              { name: "workspace-directory", test: /\/src\/pages\/(Materials|Projects|ProjectDetail|Team|Settings|Admin|Jobs)\.tsx$/,
+                includeDependenciesRecursively: false },
+            ],
           },
         },
       },

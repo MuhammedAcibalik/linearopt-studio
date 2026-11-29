@@ -9,6 +9,7 @@ import { api, errMsg, getActiveOrg } from "@/lib/api";
 import { parsePastedParts, parseQuantity, partIssueText, validateParts, type PartRow } from "@/lib/part-input";
 import { OBJECTIVE_LABELS, stockAvailability, uiLabel, useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
+import type { components } from "@/types/openapi";
 import type {
   FailureInjectionKind,
   Job,
@@ -242,10 +243,47 @@ const PasteDialog = ({
   const { t, lang } = useI18n();
   const [text, setText] = useState("");
   const [issues, setIssues] = useState<ReturnType<typeof parsePastedParts>["issues"]>([]);
+  const [preview, setPreview] = useState<components["schemas"]["PartImportPreview"]>();
+  const [fileError, setFileError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const uploadRequest = useRef<AbortController>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const badLines = new Set(issues.flatMap(({ line }) => line === undefined ? [] : [line]));
   const goodLines = badLines.size ? text.split("\n").filter((line) => line.trim()).length - badLines.size : 0;
+  const clearFile = () => {
+    uploadRequest.current?.abort();
+    setPreview(undefined);
+    setFileError("");
+    setLoading(false);
+  };
+  const upload = async (file?: File) => {
+    clearFile();
+    if (!file) return;
+    setIssues([]);
+    const request = new AbortController();
+    uploadRequest.current = request;
+    setLoading(true);
+    try {
+      const format = file.name.toLowerCase().endsWith(".xlsx") ? "xlsx" : "csv";
+      const { data } = await api.post<components["schemas"]["PartImportPreview"]>("/imports/parts/preview", file, {
+        params: { format, locale: lang }, headers: { "Content-Type": "application/octet-stream" }, signal: request.signal,
+      });
+      if (!request.signal.aborted) setPreview(data);
+    } catch {
+      if (!request.signal.aborted) setFileError(lang === "tr" ? "Dosya okunamadı. Başlığı ve mm sütununu kontrol edin." : "Check the file header and millimetre column.");
+    } finally {
+      if (!request.signal.aborted) setLoading(false);
+    }
+  };
   const apply = () => {
+    if (preview) {
+      if (preview.issues.length || !preview.rows.length) return;
+      onApply(preview.rows.map(({ code, material, length_mm, quantity }) => ({ code, material, length_mm, quantity: String(quantity) })));
+      clearFile();
+      setText("");
+      onClose();
+      return;
+    }
     const parsed = parsePastedParts(text);
     if (parsed.issues.length) {
       setIssues(parsed.issues);
@@ -265,8 +303,9 @@ const PasteDialog = ({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
-      <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}>
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) { clearFile(); onClose(); } }}>
+      <DialogContent onOpenAutoFocus={(event) => { event.preventDefault(); input.current?.focus(); }}
+        onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}>
         <DialogHeader>
           <DialogTitle>{t("paste")}</DialogTitle>
         </DialogHeader>
@@ -278,6 +317,20 @@ const PasteDialog = ({
         <p className="notice-warning rounded-md p-2.5 text-sm">
           {lang === "tr" ? `Uyguladığınızda mevcut ${rowCount} satır bu listeyle değiştirilir.` : `Applying replaces all ${rowCount} existing rows with this list.`}
         </p>
+        <input type="file" accept=".csv,.xlsx" aria-label={lang === "tr" ? "CSV veya XLSX dosyası" : "CSV or XLSX file"}
+          onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; void upload(file); }} />
+        {loading && <QueryState />}
+        {fileError && <p role="alert">{fileError}</p>}
+        {preview && <div role="status" className="max-h-36 overflow-y-auto text-sm">
+          <p>{lang === "tr" ? "İçe aktarma önizlemesi" : "Import preview"} · {preview.rows.length}</p>
+          {preview.issues.map(({ line, code }) => <p key={line}>{lang === "tr" ? "Satır" : "Row"} {line} · {code === "quantity_or_length"
+            ? lang === "tr" ? "Uzunluk veya adet geçersiz." : "Invalid length or quantity."
+            : (
+            partIssueText({ code: code === "column_count" ? "shape" : code === "conflicting_code" ? "duplicate" :
+              "code" }, lang))}</p>)}
+          {preview.rows.slice(0, 5).map(({ line, code, length_mm, quantity }) =>
+            <p key={line}>{code} · {length_mm} mm × {quantity}</p>)}
+        </div>}
         <textarea
           ref={input}
           className="field-input h-40 min-h-20 resize-y font-mono"
@@ -285,6 +338,7 @@ const PasteDialog = ({
           spellCheck={false}
           value={text}
           onChange={(e) => {
+            clearFile();
             setText(e.target.value);
             setIssues([]);
           }}
@@ -306,6 +360,7 @@ const PasteDialog = ({
         )}
         <button
           type="button" className="button button-primary"
+          disabled={loading || !!fileError || !!preview?.issues.length}
           onClick={apply}
           data-testid="paste-apply"
         >

@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { api, errMsg } from "@/lib/api";
 import { uiLabel, stockAvailability, useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
+import type { components } from "@/types/openapi";
 import type {
   Material,
   MaterialFamiliesResponse,
@@ -50,11 +51,16 @@ export default function Materials() {
   const [q, setQ] = useState("");
   const search = useDeferredValue(q);
   const [page, setPage] = useState(1);
+  const [inventoryPage, setInventoryPage] = useState(0);
+  const [inventoryOpen, setInventoryOpen] = useState(false);
+  const [receiving, setReceiving] = useState(false);
+  const [receiptError, setReceiptError] = useState("");
   const [edit, setEdit] = useState<EditableMaterial | null>(null);
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const pendingSave = useRef<{ signature: string; key: string } | null>(null);
+  const pendingReceipt = useRef<{ signature: string; key: string } | null>(null);
   const tr = lang === "tr";
   const orgId = org?.org.id;
   const materials = useQuery({
@@ -70,6 +76,15 @@ export default function Materials() {
   });
   const items = materials.data?.items;
   const families = familyQuery.data ?? (edit ? [edit.family] : []);
+  const inventory = useQuery({
+    queryKey: ["inventory", orgId, inventoryPage],
+    queryFn: async ({ signal }) => (await api.get<components["schemas"]["LotPage"]>("/inventory/lots",
+      { signal, params: { offset: inventoryPage * PAGE_SIZE, limit: PAGE_SIZE } })).data,
+    enabled: inventoryOpen,
+  });
+  const profiles = items?.filter((m) => m.status === "active").flatMap((m) => m.stock_lengths.map((s) => ({
+    value: JSON.stringify([m.id, s.id]), material_id: m.id, stock_id: s.id, code: m.code, length: s.length_mm,
+  }))) ?? [];
 
   const saveM = async () => {
     if (!edit || saving || !org || !can("material:write")) return;
@@ -166,6 +181,62 @@ export default function Materials() {
           )
         }
       />
+      <details className="mb-4" onToggle={({ currentTarget }) => setInventoryOpen(currentTarget.open)}>
+        <summary className="button">{tr ? "Fiziksel stok ve artıklar" : "Physical stock and remnants"}</summary>
+        {inventoryOpen && can("material:write") && profiles.length > 0 && <form className="grid gap-2 sm:grid-cols-3"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (receiving || !orgId) return;
+            const form = event.currentTarget;
+            const data = new FormData(form);
+            const profile = profiles.find(({ value }) => value === data.get("profile"));
+            if (!profile?.stock_id) return;
+            const body = { material_id: profile.material_id, stock_id: profile.stock_id,
+              location: String(data.get("location")).trim(), quantity: Number(data.get("quantity")) };
+            const signature = JSON.stringify([orgId, body]);
+            if (pendingReceipt.current?.signature !== signature) pendingReceipt.current = { signature, key: crypto.randomUUID() };
+            setReceiving(true);
+            setReceiptError("");
+            try {
+              await api.post("/inventory/lots", body, {
+                headers: { "Idempotency-Key": pendingReceipt.current.key, "X-Org-Id": orgId },
+              });
+              pendingReceipt.current = null;
+              form.reset();
+              setInventoryPage(0);
+              void inventory.refetch();
+            } catch {
+              setReceiptError(tr ? "Stok girişi doğrulanamadı. Aynı bilgilerle tekrar deneyin." : "Stock intake could not be confirmed. Retry with the same details.");
+            } finally {
+              setReceiving(false);
+            }
+          }}>
+          <Field label={tr ? "Bu sayfadaki profil" : "Profile on this page"}>
+            <select required name="profile" className={inp}>
+              {profiles.map((p) => <option key={p.value} value={p.value}>{p.code} · {p.length} mm</option>)}
+            </select>
+          </Field>
+          <Field label={tr ? "Depo konumu" : "Storage location"}><input required name="location" maxLength={100} className={inp} /></Field>
+          <Field label={tr ? "Adet" : "Quantity"}><input required name="quantity" type="number" min={1} max={10**12} className={inp} /></Field>
+          <button type="submit" className="button button-primary" disabled={receiving}>{tr ? "Stok girişi" : "Receive stock"}</button>
+          {receiptError && <p role="alert">{receiptError}</p>}
+        </form>}
+        {inventory.isError ? <QueryState error={errMsg(inventory.error)} retry={() => void inventory.refetch()} />
+          : !inventory.data ? <QueryState />
+          : !inventory.data.items.length ? <Empty>{tr ? "Stok partisi yok." : "No inventory lots."}</Empty>
+          : <>
+            <ul className="divide-y rounded-md border text-sm">
+              {inventory.data.items.map((lot) => <li key={lot.id} className="p-2">
+                <b>{lot.material_code} · {num(lot.length_units / 100)} mm</b> · {lot.location}
+                <p>{tr ? "Mevcut / Rezerve / Tüketilen" : "Available / Reserved / Consumed"} · {num(lot.available)} / {num(lot.reserved)} / {num(lot.consumed)}</p>
+                {lot.source_job_id && <p>{tr ? "Kullanılabilir artık" : "Reusable remnant"}</p>}
+              </li>)}
+            </ul>
+            <button className="button" disabled={inventoryPage === 0} onClick={() => setInventoryPage(inventoryPage - 1)}>{tr ? "Önceki" : "Previous"}</button>{" "}
+            <button className="button" disabled={(inventoryPage + 1) * PAGE_SIZE >= inventory.data.total}
+              onClick={() => setInventoryPage(inventoryPage + 1)}>{tr ? "Sonraki" : "Next"}</button>
+          </>}
+      </details>
       <Panel title={tr ? "Stok kataloğu" : "Stock catalog"}>
         <div className="filter-row"><Field label={t("search")}><span className="builder-search"><Search size={16} aria-hidden="true" />
         <input

@@ -19,3 +19,13 @@ Sıkıştırılmış DAG, mevcut sabit HiGHS çalıştırıcısına bağlandı. 
 Parça yapıştırma alanı, başlığı isteğe bağlı olan tırnaksız virgül ayrımlı CSV satırlarını kabul eder. CSV’deki uzunluk ondalıkları nokta gerektirir. Mevcut satır ve miktar limitleri, hata satırına odak ve iş gönderme sözleşmesi geçerlidir. XLSX, dosya yükleme ve tırnaklı CSV açık kapsamda kalır.
 
 Her Worker nesli, aynı MongoDB iş belgesinde sahiplik denetimine bağlı bir kullanım makbuzu alır. Tekrar deneme veya lease kurtarma önceki neslin makbuzunu silmez. Sayaç yoksa alan boş kalır. Cgroup CPU gözlemi ve ölçülen tepe bellek tarife veya bellek × süre ölçümü değildir. Makbuzlar müşteri API’sine, ödeme veya kota kararlarına bağlanmamıştır.
+
+### Yerel envanter ve üretim
+
+Fiziksel lot kabulü mevcut malzeme ve stok profili kimliğini çözerek kanonik uzunluğu kaydeder. Katalog adedi, planlama girdisi olarak ayrı kalır. Envanter için tenant başına tek standalone MongoDB belgesi kullanılır. Lot adetleri, rezervasyon, üretim durumu, hareket ve idempotency sonucu aynı revision koşullu yazımla kaydedilir. Yetkili üretim onayı kalıcı planı bağımsız olarak tekrar denetler. Üretim tamamlama, onaylanan çubuk adetleri teyit edildiğinde rezerve adetleri tüketir ve kaynak lot ile iş kimliğine bağlı artık lotlarını tek yazımla oluşturur.
+
+Yerel pilot belge başına 2.048 lot, 4.096 hareket ve 8 MiB sınırındadır. Sınıra gelince yeni yazımlar açık hata verir. Uzun süreli çok lokasyonlu kayıt bölme, kısmi gerçekleşen üretim, ticari siparişler ve maliyet karşılaştırması açık. Backup mevcut MongoDB koleksiyonlarını birlikte taşır. Geri yükleme denetimi yeni belgenin adet, rezervasyon ve artık bağlarını doğrular.
+
+CSV ve XLSX önizlemesi, mm başlığını ve satır başına tamsayı adedi denetleyen, yazım yapmayan API kullanır. CSV’de UTF-8 BOM, tırnak kaçışı ve çok satırlı alanlar desteklenir. XLSX, ilk çalışma sayfasının verilerini alır ve formül, harici çalışma kitabı bağlantısı, tehlikeli yollar ve genişleme sınırı aşımını reddeder. Arayüz, kullanıcı onayıyla geçerli önizlemeyi mevcut parça listesine taşır.
+
+Worker kullanım makbuzuna örneklenen cgroup bellek × süre ve ölçüm kapsamı eklendi. Raporlanan sonuç dosyasının bayt adedi de ayrı tutulur. Yerel imzalı abonelik sandbox’ı olay sırasını ve tekrarları kaydeder. Kurulum açıkça etkinleştirilir ve canlı kimlikte kapalıdır. Gerçek ödeme, kota ve tenant plan yetkisi mevcut yönetim sözleşmesinde kalır.

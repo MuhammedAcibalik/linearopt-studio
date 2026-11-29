@@ -1,7 +1,11 @@
-from fastapi import APIRouter, Depends, Header, HTTPException
-from typing import Optional
-from pydantic import BaseModel, Field
+import os
 
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from typing import Optional
+from pydantic import BaseModel, Field, ValidationError
+
+import billing_sandbox
+import core
 from core import PLANS, ROLES, Principal, audit, create_org, current_user, db, get_principal, require
 import access
 from openapi_models import ERROR_RESPONSES, MeOut, OkOut, OrganizationDetailOut, OrganizationSummaryOut
@@ -12,6 +16,34 @@ router = APIRouter(prefix="/api")
 
 class OrgIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
+
+
+class SandboxReceipt(BaseModel):
+    revision: int
+    cursor: int
+    state: str
+    event: str
+
+
+@router.post("/billing/sandbox/events", response_model=SandboxReceipt, responses=ERROR_RESPONSES)
+async def sandbox_event(request: Request, signature: str = Header(default="", alias="X-Sandbox-Signature", max_length=100)):
+    key = os.environ.get("LINEAROPT_BILLING_SANDBOX_KEY", "")
+    if (core.ENV == "live" or os.environ.get("CLERK_SECRET_KEY", "").startswith("sk_live_")
+            or os.environ.get("LINEAROPT_BILLING_SANDBOX") != "true" or len(key.encode()) < 32):
+        raise HTTPException(404, "Sandbox not available")
+    body = await request.body()
+    if len(body) > 4096:
+        raise HTTPException(413, "Sandbox event is too large")
+    if not billing_sandbox.verify_signature(key, signature, body):
+        raise HTTPException(401, "Invalid sandbox signature")
+    try:
+        event = billing_sandbox.Event.model_validate_json(body)
+    except ValidationError:
+        raise HTTPException(422, "Invalid sandbox event") from None
+    organizations = await db.organizations.find({"billing_sandbox_account": event.account}, {"id": 1}).limit(2).to_list(2)
+    if len(organizations) != 1:
+        raise HTTPException(404, "Sandbox account unavailable")
+    return await billing_sandbox.accept(db, organizations[0]["id"], event)
 
 
 @router.get("/me", responses={200: {"model": MeOut}, 401: ERROR_RESPONSES[401]})

@@ -4,7 +4,7 @@ import os
 from hashlib import sha256
 from typing import Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from pymongo.errors import PyMongoError
@@ -19,6 +19,7 @@ from openapi_models import ERROR_RESPONSES, JobListOut, JobOut, JobPatternPageOu
 from optimization import hub
 from optimization.canonical import InvalidInput, ProblemIn, UnsupportedConstraint, canonicalize
 import presentation
+import part_import
 
 router = APIRouter(prefix="/api")
 LEGACY_RESPONSE_LIMIT = 8 * 1024 * 1024
@@ -26,6 +27,38 @@ PAGE_TARGET = 512 * 1024
 PAGE_LIMIT = 4 * 1024 * 1024
 MAX_PAGE_PATTERNS = 32
 PATTERN_ARRAY = {"$cond": [{"$isArray": "$result.plan.patterns"}, "$result.plan.patterns", []]}
+
+
+class ImportedPart(BaseModel):
+    line: int
+    code: str
+    material: str
+    length_mm: str
+    quantity: int
+
+
+class ImportIssue(BaseModel):
+    line: int
+    code: str
+
+
+class PartImportPreview(BaseModel):
+    rows: list[ImportedPart]
+    issues: list[ImportIssue]
+
+
+@router.post("/imports/parts/preview", response_model=PartImportPreview, responses=ERROR_RESPONSES,
+             openapi_extra={"requestBody": {"required": True, "content": {
+                 content_type: {"schema": {"type": "string", "format": "binary"}}
+                 for content_type in ("text/csv", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+             }}})
+async def preview_parts(request: Request, file_format: Literal["csv", "xlsx"] = Query(alias="format"),
+                        locale: Literal["tr", "en"] = "en", p: Principal = Depends(require("job:run"))):
+    data = await request.body()
+    try:
+        return await run_in_threadpool(part_import.parse, data, file_format, locale)
+    except part_import.InvalidImport as exc:
+        raise HTTPException(422, str(exc)) from None
 
 
 def failure_injection_enabled():

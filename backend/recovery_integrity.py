@@ -11,6 +11,7 @@ from storage_schema import INDEXES
 from job_store import JobStore, ACTIVE, PROTOCOL, lease_deadline
 from project_store import ProjectStore
 from organization_store import OrganizationStore, valid_account, valid_intent
+from inventory import valid_inventory
 
 
 def _native_integers(value):
@@ -25,10 +26,10 @@ def _native_integers(value):
     return value
 
 
-def verify_stored_result(canonical, result):
+def verify_stored_result(canonical, result, *, deadline=None):
     """Replay a MongoDB record through the unmodified mathematical verifier."""
     from optimization.certification import verify_result
-    return verify_result(_native_integers(canonical), _native_integers(result))
+    return verify_result(_native_integers(canonical), _native_integers(result), deadline=deadline)
 
 
 def validate(database):
@@ -37,6 +38,9 @@ def validate(database):
     def defect(kind): issues[kind] = issues.get(kind, 0) + 1
     orgs = {o["id"] for o in database.organizations.find({}, {"id": 1})}
     users = {u["user_id"] for u in database.users.find({}, {"user_id": 1})}
+    for doc in database.inventory.find({}):
+        if doc.get("org_id") not in orgs or not valid_inventory(_native_integers(doc)):
+            defect("inventory_ledger")
     accounting_fields=('organization_protocol','organization_revision','organization_ids',
                        'organization_pending','organization_pending_count')
     for user in database.users.find({'$or':[{field:{'$exists':True}} for field in accounting_fields]}):

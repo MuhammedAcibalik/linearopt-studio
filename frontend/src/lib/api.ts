@@ -98,7 +98,7 @@ async function request<T>(
     method,
     headers,
     signal: config?.signal,
-    ...(hasBody ? { body: JSON.stringify(body) } : {}),
+    ...(hasBody ? { body: body instanceof Blob ? body : JSON.stringify(body) } : {}),
   });
   if (!res.ok) {
     const payload = await parseErrorPayload(res);

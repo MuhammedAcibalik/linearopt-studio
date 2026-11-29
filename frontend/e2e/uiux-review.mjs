@@ -315,6 +315,46 @@ try {
     assert(await inviteEmail.evaluate((input) => input.validity.typeMismatch));
     cases.push("project_material_team_keyboard_and_invalid_inputs");
 
+    let receipted = false;
+    await page.route("**/api/inventory/lots*", (route) => {
+      if (route.request().method() === "POST") {
+        assert(route.request().headers()["idempotency-key"]);
+        assert.equal(route.request().postDataJSON().quantity, 3);
+        receipted = true;
+        return route.fulfill({ status: 201, json: { id: "intake", revision: 1 } });
+      }
+      return route.fulfill({ json: { revision: Number(receipted), total: Number(receipted), items: receipted ? [{
+        id: "receipt-lot", material_code: "AL", length_units: 600000, location: "Rack 42",
+        received: 3, available: 3, reserved: 0, consumed: 0,
+      }] : [] } });
+    });
+    await open("materials");
+    await page.getByText("Physical stock and remnants", { exact: true }).click();
+    await expect(page.getByText("No inventory lots.")).toBeVisible();
+    await page.getByLabel("Storage location").fill("Rack 42");
+    await page.getByLabel("Quantity", { exact: true }).fill("3");
+    await page.getByRole("button", { name: "Receive stock" }).click();
+    await expect(page.getByText(/Rack 42/)).toBeVisible();
+    if (phase === "after") await page.screenshot({ path: path.join(evidence, "inventory-intake.png") });
+    await page.unroute("**/api/inventory/lots*");
+    cases.push("inventory_intake_and_refresh");
+
+    await page.route("**/api/imports/parts/preview?*", (route) => {
+      assert.match(route.request().postDataBuffer().toString(), /code,length_mm,quantity/);
+      return route.fulfill({ json: { rows: [{ line: 2, code: "FILE-01", material: "DEFAULT",
+        length_mm: "71.25", quantity: 3 }], issues: [] } });
+    });
+    await open("optimize");
+    await page.getByTestId("paste-parts-btn").click();
+    await page.getByLabel("CSV or XLSX file").setInputFiles({ name: "parts.csv", mimeType: "text/csv",
+      buffer: Buffer.from("code,length_mm,quantity\nFILE-01,71.25,3") });
+    await expect(page.getByText(/FILE-01 · 71.25 mm/)).toBeVisible();
+    if (phase === "after") await page.screenshot({ path: path.join(evidence, "import-preview.png") });
+    await page.getByTestId("paste-apply").click();
+    await expect(page.getByTestId("part-0-quantity")).toHaveValue("3");
+    await page.unroute("**/api/imports/parts/preview?*");
+    cases.push("bounded_file_preview_and_apply");
+
     await open("result");
     const outcomeNav = page.getByRole("navigation", { name: "Result sections" });
     await outcomeNav.getByRole("link", { name: "Verification and proof" }).press("Enter");
