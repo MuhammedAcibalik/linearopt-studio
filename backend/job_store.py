@@ -4,8 +4,10 @@ All execution authority uses primary/server time and a (tenant, job, generation,
 execution UUID) predicate. No transaction, worker clock or process-local lock is
 part of the ownership proof. Inputs/results are private; never log these records.
 """
+from collections import defaultdict, deque
 from copy import deepcopy
 from hashlib import sha256
+from heapq import heapify, heappop, heappush
 import json
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
@@ -250,7 +252,24 @@ class JobStore:
             {"_id": 0, "id": 1, "org_id": 1, "priority": 1, "queued_at": 1, "queued_at_server": 1,
              "execution_generation": 1, "attempt": 1, "worker_protocol": 1, "mode": 1, "solvers": 1,
              "time_limit_s": 1, "canonical.objectives": 1, "canonical.constraints": 1}).sort("queued_at_server", 1).limit(limit))
-        return sorted(docs, key=lambda j: (active.get(j["org_id"], 0), -j.get("priority", 0), j["queued_at"]))
+        def rank(job):
+            return -job.get("priority", 0), job["queued_at"], job["id"]
+
+        pending = defaultdict(deque)
+        for job in sorted(docs, key=rank):
+            pending[job["org_id"]].append(job)
+        order = [(active.get(org, 0), *rank(queue[0]), org) for org, queue in pending.items()]
+        heapify(order)
+        ranked = []
+        while order:
+            load, _, _, _, org = heappop(order)
+            queue = pending[org]
+            ranked.append(queue.popleft())
+            # Each offered slot counts before ranking the next slot for this
+            # tenant. Actual ownership still requires the existing fenced CAS.
+            if queue:
+                heappush(order, (load+1, *rank(queue[0]), org))
+        return ranked
 
     def claim(self, candidate, worker_id, execution_id=None, managed_job=None):
         execution_id = execution_id or str(uuid4())

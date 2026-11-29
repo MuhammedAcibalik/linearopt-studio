@@ -1148,6 +1148,41 @@ def test_scheduler_prioritizes_a_less_busy_tenant_without_reading_private_inputs
     assert store.finish(active, {"status": "UNKNOWN"})
 
 
+def test_scheduler_balances_tenant_batches_before_reoffering_slots(store, api):
+    api.db.organizations.update_many({"id": {"$in": ["A", "B"]}}, {"$set": {"plan": "enterprise"}})
+    older_a = seed(store, api, org="A", priority=10, queued_at="2026-11-07T00:00:00Z")
+    next_a = seed(store, api, org="A", priority=10, queued_at="2026-11-07T00:01:00Z")
+    last_a = seed(store, api, org="A", priority=10, queued_at="2026-11-07T00:02:00Z")
+    first_b = seed(store, api, org="B", priority=1, queued_at="2026-11-07T00:03:00Z")
+    next_b = seed(store, api, org="B", priority=1, queued_at="2026-11-07T00:04:00Z")
+
+    assert [job["id"] for job in store.candidates()] == [
+        older_a["id"], first_b["id"], next_a["id"], next_b["id"], last_a["id"],
+    ]
+    assert store.claim(older_a, "tenant-A-worker")
+    assert store.candidates()[0]["id"] == first_b["id"]
+
+
+def test_repeated_cross_tenant_claim_races_keep_fencing_and_release_slots(store, api):
+    api.db.organizations.update_many({"id": {"$in": ["A", "B"]}}, {"$set": {"plan": "personal"}})
+    with ThreadPoolExecutor(2) as pool:
+        for attempt in range(100):
+            tenant = ("A", "B")[attempt % 2]
+            job = seed(store, api, org=tenant)
+            barrier = threading.Barrier(2)
+
+            def claim(worker_index):
+                barrier.wait(5)
+                return store.claim(job, f"race-worker-{worker_index}")
+
+            winner, = (candidate for candidate in pool.map(claim, range(2)) if candidate)
+            assert winner["org_id"] == tenant and winner["execution_generation"] == 1
+            assert store.finish(winner, {"status": "UNKNOWN"})
+            assert not store.release(tenant, job["id"])
+            assert not store.finish(winner, {"status": "GLOBAL_OPTIMAL"})
+            assert job["id"] not in api.db.organizations.find_one({"id": tenant})["job_admissions"]
+
+
 def test_queue_retention_uses_server_timestamp_and_preserves_terminal_history(store, api):
     job = seed(store, api)
     store.jobs.update_one({"id": job["id"]}, [{"$set": {

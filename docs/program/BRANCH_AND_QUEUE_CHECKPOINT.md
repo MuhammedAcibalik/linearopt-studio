@@ -1,0 +1,19 @@
+# Araştırma ağacı ve Development kuyruk kabulü
+
+## 016A/C — Dala özgü fiyatlandırma
+
+Aynı stok kimliği için görülen desenler bir trie’de ayrı tutulur. Orijinal parça sayımlarının öneki görülen desenlerden ayrıldığında, durum aynı katman, yük ve gerekliyse parça adedinde birleşir. Hiçbir aktif desen eksik kolon fiyatına katılmaz. Tamsayı işaretli değerler, sonlu talep ve kardinalite korunur. Kesilen fiyatlandırma açık düğüm bırakır.
+
+Dallanma tek bir orijinal desenin tamsayı tekrar aralığını (x \le t) ve (x \ge t+1) olarak böler. Kısıtlı master her dalın alt ve üst tekrar sınırlarını uygular. Eksik kolonlar her düğümde yeniden fiyatlanır. Çözüm, doğrulanmış en iyi adayı ve açık düğüm sayısını verir. Native LP infeasibility veya kaynak sınırı tek başına kapatma nedeni olmaz. Çevrimdışı araştırma 24 parça türü, 12 stok türü, 32 düğüm ve var olan kolon/iş sınırları içinde çalışır.
+
+## 016D — Bağımsız birincil amaç tanığı
+
+`branch-price-primary/v1` kanonik hash, birinci amaç ve tam bölünme ağacını taşır. Ağaçta bağlayıcı bir solver alt sınırı yoktur. Bağımsız okuyucu üreticinin trie’sini kullanmadan bütün kabul edilen orijinal desenleri sayar ve dal aralıklarını tekrar kurar.
+
+Her stok için z ≥ 0 sonlu arz cezası, y parça katsayısı ve q pozitif ölçek olsun. Desenin tam azaltılmış maliyeti r = q·c + z − y·a. Sabit talep eşitliğini toplayınca q·maliyet = y·D − z·kullanılan_stok + Σ r·x. Sonlu stok cezasında kapasiteyi kullanmak ve her aralığa r işaretine uygun uçtan değer vermek güvenli bir alt sınırdır. Yapısal yaprak ancak zorunlu alt tekrarların talep veya stok sınırını aştığı bağımsız hesapla kapanır. Diğer yaprakların en küçük tamsayı alt sınırı tüm ağacı kapsar. Döngü, eksik/kopya düğüm, geçersiz desen, çakışan bölünme, sahte yapısal çelişki ve çalışma sınırı doğrulanır.
+
+Ağaç yalnız birinci satın alma hedefi için kanıt üretir. Okuyucu sürümlüdür. Çevrimdışı yazıcı yalnız frontier kapanırsa tanık önerir. Ürün akışı için otomatik ağaç yazımı ve endüstriyel ölçek kabulü açıktır. Rollback, yazıcıyı kapatırken yayımlanan biçimleri okuyabilen doğrulayıcıyı korumalıdır.
+
+## 017A — Aday sıralaması
+
+Mevcut sınırlı bekleme penceresinde bir kiracının sıraya eklenen her adayı sonraki sıralamada geçici yüküne sayılır. Öncelik ve sunucu kuyruğuna dayanan teslim sırası korunur. Bu sıralama sahiplik veya kaynak rezervasyonu vermez. JobStore’un tenant/generation/UUID CAS koşulları ve finansal alanları taşımayan projeksiyon yürürlükte kalır. Gerçek MongoDB testinde iki farklı kiracının 100 claim yarışında tek kazanan, temiz kotanın iadesi ve eski yazının reddi doğrulandı. Tüm kuyruk üzerinde aç kalmama, sağlayıcı kapasite makbuzu ve korumalı yük kabulü açık.
