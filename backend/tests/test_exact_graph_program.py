@@ -222,7 +222,6 @@ def test_residual_concentrates_slack_and_preserves_billion_bar_multiplicity():
 
 @pytest.mark.parametrize('seed',range(18))
 def test_arc_research_solver_returns_verified_candidate_without_proof_authority(seed):
-    pytest.importorskip('scipy.optimize')
     import time
     cp=fixture(seed);cp['objectives']=['stock_count','scrap_length','reusable_remnant','distinct_patterns']
     r=am.solve_research(cp,time.monotonic()+3)

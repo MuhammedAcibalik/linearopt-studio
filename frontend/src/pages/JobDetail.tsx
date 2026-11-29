@@ -125,8 +125,8 @@ const Proof = ({ r, financial }: { r: JobResult; financial: boolean }) => {
           </div>
           </div>
           <p className="mt-2 leading-relaxed">{lang === "tr"
-            ? "Açık, plan ile kanıt sınırı arasındaki göreli farktır."
-            : "The gap is the relative difference between the plan and the proof bound."}</p>
+            ? "Göreli plan–sınır farkı."
+            : "Relative plan–bound gap."}</p>
         </div>
       )}
       {financial && !!r.certification?.conditional_bounds?.length && (
@@ -145,9 +145,9 @@ const Proof = ({ r, financial }: { r: JobResult; financial: boolean }) => {
       <div className="mt-3 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{t("proof_basis")}:</span>{" "}
         <span data-testid="proof-basis">{r.proof_basis === "fixed_purchase_objective_relaxation" || r.proof_basis === "affine_fixed_cost_inventory"
-          ? (lang === "tr" ? "Koşullu stok alım sınırı" : "Conditional purchase bound")
+          ? (lang === "tr" ? "Sabit öncelik altında stok alım sınırı" : "Stock purchase bound under fixed priority")
           : r.proof_basis === "residual_fixed_face"
-            ? (lang === "tr" ? "Koşullu fire ve artık sınırı" : "Conditional residual bound")
+            ? (lang === "tr" ? "Fire ve artık sınırı" : "Residual bound")
             : uiLabel(lang, r.proof_basis || "—")}</span>
       </div>
       {r.limitations?.map((l, i) => (

@@ -38,3 +38,12 @@ def test_exchange_real_physical_guard_and_objective_key():
     assert checked is not None
     assert objective_key(cp['objectives'],checked.values)<objective_key(cp['objectives'],base.values)
     assert all(checked.values[o]==base.values[o] for o in cp['objectives'][:3])
+
+    # Work exhaustion after evaluating a legal improvement can retain it.
+    # The physical/lexicographic checks are still performed by the ledger.
+    limited = Budget(deadline, 14)
+    partial = exact_residual_exchange.improve(cp, base, limited)
+    early = exact_plan_guard.check(cp, partial, deadline, publication=True)
+    assert limited.work == limited.limit
+    assert early is not None
+    assert objective_key(cp["objectives"], early.values) < objective_key(cp["objectives"], base.values)

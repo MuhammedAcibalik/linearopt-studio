@@ -105,7 +105,8 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
             "nodes", "max_search_depth", "search_depth_limit", "patterns_generated", "pattern_generation_s",
             "memo_entries", "memo_limit", "bound_cache_hits", "bound_cache_misses",
             "q_purchase_outcome", "q_sparse_recoveries", "r_route", "r_decision",
-            "r_candidate", "r_compact_recovered", "s_candidate", "s_neighborhood") if k in res}
+            "r_candidate", "r_compact_recovered", "s_candidate", "s_neighborhood",
+            "residual_candidate", "arc_candidate", "arc_nodes", "arc_arcs") if k in res}
         diagnostics.update(solve_s=solve_s, process_setup_s=round(solving - started, 6),
                            mailbox_write_started_ns=time.monotonic_ns())
         if research:

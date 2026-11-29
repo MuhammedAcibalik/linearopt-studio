@@ -221,16 +221,31 @@ def solve(cp,time_limit,incumbent=None,*,work_limit=12_000_000,policy="latency")
             if until - now >= .025 and remaining > 0:
                 from .exact_residual_exchange import improve
 
-                phase = Budget(until, remaining)
+                phase = Budget(until - .02, remaining)
                 record = {'name': 'residual_exchange', 'candidate': 'not_run'}
                 try:
                     plan = improve(local, ledger.best, phase)
-                    record['candidate'], _ = ledger.offer(plan, 'residual_exchange', cutoff=phase.end)
+                    record['candidate'], _ = ledger.offer(plan, 'residual_exchange', cutoff=until)
                 except (Stop, guard.PlanStop, MemoryError, ArithmeticError, ValueError):
                     record['outcome'] = 'resource_stop'
                 finally:
                     budget.work += phase.work
                 trace.append(record)
+        if (policy == "unified" and time_limit >= 5 and len(local["parts"]) <= 12
+                and len(local["stocks"]) <= 8 and local["objectives"][0] != "distinct_patterns"):
+            now = time.monotonic()
+            until = min(search_end, start + time_limit * .85, now + .3)
+            if until - now >= .06:
+                from .exact_arc_model import solve_research
+
+                graph = solve_research(local, until - .025, node_limit=2500, arc_limit=12000)
+                step = {"name": "compressed_arc_flow", "nodes": graph.get("nodes", 0),
+                        "arcs": graph.get("arcs", 0), "candidate": "no_candidate"}
+                try:
+                    step["candidate"], _ = ledger.offer(graph["plan"], "compressed_arc_flow", cutoff=until)
+                except (guard.PlanStop, MemoryError):
+                    step["candidate"] = "resource_stop"
+                trace.append(step)
         return result()
     if time.monotonic()>=min(search_end,start+time_limit*.85):return result()
     if ledger.best is not None and (legacy.get('distinct_research',{}).get('complete') or legacy.get('research_witnesses') or (trace and ledger.best.values['distinct_patterns']==1)):

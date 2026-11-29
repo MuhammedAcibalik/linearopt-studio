@@ -71,46 +71,86 @@ def verify_flow(model, flow):
     return {o:sum(v*q for v,q in zip(c,flow)) for o,c in model.costs.items()}
 
 
-def solve_research(cp, deadline, *, clock=None):
-    """Optional SciPy MIP backend for the admitted compressed graph.
-
-    Native optimality is only an internal search/fixation decision. It is
-    never a product guarantee. Stop at distinct_patterns (non-additive),
-    retain the latest integer-replayed candidate, and abstain on admission.
-    """
+def solve_research(cp, deadline, *, clock=None, node_limit=af.MAX_NODES, arc_limit=af.MAX_ARCS):
+    """Propose an integer-replayed plan using the existing pinned HiGHS runtime."""
     import time
+
+    import highspy
     import numpy as np
-    from scipy.optimize import milp, Bounds, LinearConstraint
-    from scipy.sparse import coo_matrix
-    clock=time.monotonic if clock is None else clock
-    result={'status':'unknown','plan':None,'levels_proven':0,'search_complete':False,'native_levels':0}
+
+    clock = time.monotonic if clock is None else clock
+    result = {"status": "unknown", "plan": None, "levels_proven": 0,
+              "search_complete": False, "native_levels": 0}
+
     def checkpoint():
-        if clock()>=deadline:raise af.GraphLimit('arc_deadline')
+        if clock() >= deadline:
+            raise af.GraphLimit("arc_deadline")
+
+    def require_ok(status):
+        if status != highspy.HighsStatus.kOk:
+            raise af.GraphLimit("arc_native_status")
+
     try:
-        graph=af.build(cp,checkpoint); m=model(cp,graph,checkpoint)
-        result.update(nodes=graph.nodes,arcs=len(graph.arcs))
-        if not graph.arcs:return result
-        rr=[];cc=[];vv=[]
-        for j,col in enumerate(m.columns):
-            if j%64==0:checkpoint()
-            for i,v in col:rr.append(i);cc.append(j);vv.append(v)
-        matrix=coo_matrix((vv,(rr,cc)),shape=(len(m.lower),len(m.columns))).tocsc()
-        constraints=[LinearConstraint(matrix,m.lower,m.upper)]
-        fixed={}
-        for o in cp['objectives']:
-            if o not in m.costs:break
+        graph = af.build(cp, checkpoint, node_limit=node_limit, arc_limit=arc_limit)
+        flow_model = model(cp, graph, checkpoint)
+        num_cols = len(flow_model.columns)
+        result.update(nodes=graph.nodes, arcs=num_cols)
+        if not num_cols:
+            return result
+
+        highs = highspy.Highs()
+        require_ok(highs.setOptionValue("output_flag", False))
+        require_ok(highs.setOptionValue("threads", 1))
+        require_ok(highs.setOptionValue("random_seed", 0))
+        require_ok(highs.setOptionValue("mip_rel_gap", 0.0))
+        require_ok(highs.setOptionValue("mip_abs_gap", 0.0))
+        empty_indices = np.empty(0, dtype=np.int32)
+        require_ok(highs.addRows(len(flow_model.lower), np.array(flow_model.lower, dtype=np.float64),
+                                 np.array(flow_model.upper, dtype=np.float64), 0, empty_indices,
+                                 empty_indices, np.empty(0, dtype=np.float64)))
+
+        starts, indices, values = [], [], []
+        for i, column in enumerate(flow_model.columns):
+            if i % 64 == 0:
+                checkpoint()
+            starts.append(len(indices))
+            for row, value in column:
+                indices.append(row)
+                values.append(value)
+        require_ok(highs.addCols(num_cols, np.zeros(num_cols), np.zeros(num_cols),
+                                 np.full(num_cols, flow_model.flow_upper, dtype=np.float64), len(indices),
+                                 np.array(starts, dtype=np.int32), np.array(indices, dtype=np.int32),
+                                 np.array(values, dtype=np.float64)))
+        columns = np.arange(num_cols, dtype=np.int32)
+        require_ok(highs.changeColsIntegrality(num_cols, columns,
+                                               np.full(num_cols, highspy.HighsVarType.kInteger, dtype=np.uint8)))
+
+        previous = {}
+        for objective in cp["objectives"]:
+            if objective not in flow_model.costs:
+                break
             checkpoint()
-            c=np.array(m.costs[o],dtype=float)
-            ans=milp(c,integrality=np.ones(len(c)),bounds=Bounds(0,m.flow_upper),constraints=constraints,
-                     options={'time_limit':max(.001,deadline-clock()),'mip_rel_gap':0.0})
-            if ans.x is None or any(not np.isfinite(v) or abs(v-round(v))>1e-7 for v in ans.x):break
-            flow=[int(round(v)) for v in ans.x]; values=verify_flow(m,flow)
-            if any(values[key]!=v for key,v in fixed.items()):break
-            plan=af.decompose(cp,graph,flow,checkpoint)
-            result.update(status='feasible',plan=plan,normalized_additive_values=values)
-            if ans.status!=0:break
-            result['native_levels']+=1
-            fixed[o]=values[o]
-            constraints.append(LinearConstraint(c,values[o],values[o]))
-    except (af.GraphLimit,MemoryError,ValueError):pass
+            coefficients = np.array(flow_model.costs[objective], dtype=np.float64)
+            require_ok(highs.changeColsCost(num_cols, columns, coefficients))
+            require_ok(highs.setOptionValue("time_limit", max(0.001, deadline - clock())))
+            highs.run()  # A time-limited solve may still have a usable incumbent.
+            solution = highs.getSolution()
+            if not solution.value_valid or any(not np.isfinite(v) or abs(v-round(v)) > 1e-7
+                                                for v in solution.col_value):
+                break
+            flow = [int(round(v)) for v in solution.col_value]
+            exact_values = verify_flow(flow_model, flow)
+            if any(exact_values[key] != value for key, value in previous.items()):
+                break
+            plan = af.decompose(cp, graph, flow, checkpoint)
+            result.update(status="feasible", plan=plan, normalized_additive_values=exact_values)
+            if highs.getModelStatus() != highspy.HighsModelStatus.kOptimal:
+                break
+            result["native_levels"] += 1
+            value = exact_values[objective]
+            previous[objective] = value
+            nonzero = np.flatnonzero(coefficients).astype(np.int32)
+            require_ok(highs.addRow(value, value, len(nonzero), nonzero, coefficients[nonzero]))
+    except (af.GraphLimit, MemoryError, ValueError):
+        pass
     return result

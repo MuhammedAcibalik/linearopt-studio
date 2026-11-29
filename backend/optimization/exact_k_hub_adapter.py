@@ -73,6 +73,12 @@ def solve(cp,time_limit,incumbent=None):
     if engine in (S_ENGINE_VERSION, T_ENGINE_VERSION, U_ENGINE_VERSION, UNIFIED_ENGINE_VERSION):
         s = next((p for p in phases if p.get("name") == "primal_neighborhood"), {})
         result.update(s_candidate=s.get("candidate", "not_run"), s_neighborhood=s.get("outcome", "not_run"))
+    if engine == UNIFIED_ENGINE_VERSION:
+        exchange = next((p for p in phases if p.get("name") == "residual_exchange"), {})
+        result["residual_candidate"] = exchange.get("candidate", "not_run")
+        graph = next((p for p in phases if p.get("name") == "compressed_arc_flow"), {})
+        result.update(arc_candidate=graph.get("candidate", "not_run"),
+                      arc_nodes=graph.get("nodes", 0), arc_arcs=graph.get("arcs", 0))
     try:
         if p is not None and out.get('canonical_hash')==cp.get('hash') and hub_admitted(cp,p):
             result.update(status='feasible',plan=p,stop_reason={Q_ENGINE_VERSION: 'adapter_q_candidate', R_ENGINE_VERSION: 'adapter_r_candidate', S_ENGINE_VERSION: 'adapter_s_candidate', T_ENGINE_VERSION: 'adapter_t_candidate', U_ENGINE_VERSION: 'adapter_u_candidate', UNIFIED_ENGINE_VERSION: 'adapter_unified_candidate'}.get(engine, 'adapter_candidate'))

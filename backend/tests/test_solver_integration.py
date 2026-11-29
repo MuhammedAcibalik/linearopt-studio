@@ -317,6 +317,21 @@ def test_worker_persists_unified_proof_and_replays_it(api, store, objective_keys
             stop_worker(worker)
         stop_worker(server)
 
+def test_unified_child_can_offer_compressed_arc_candidate(monkeypatch):
+    for name in ("LINEAROPT_MANAGED_ROLE", "CLERK_SECRET_KEY", "CLERK_PUBLISHABLE_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(EXACT_RESEARCH_ENV, EXACT_UNIFIED_RESEARCH_MODE)
+    cp = canonicalize(ProblemIn(**PORTFOLIO))
+    result = hub.run(cp, mode="portfolio", requested=["exact"], time_limit=8)
+    attempt = assert_exact_attempt(result, UNIFIED_ENGINE_VERSION)
+    search = attempt["process_diagnostics"]["search"]
+    assert search["arc_candidate"] in ("equal", "retained", "rejected_worse")
+    assert 0 < search["arc_nodes"] <= 2500
+    assert 0 < search["arc_arcs"] <= 12000
+    assert attempt["solver_reported_levels"] == 0
+    assert verified(cp, result)
+
+
 def test_q_worker_retains_verified_purchase_refinement(api, store):
     rng = Random(150_901)
     problem = {
