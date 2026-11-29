@@ -84,3 +84,78 @@ def price(cp, stock_index, profits, checkpoint=lambda: None, *, state_limit=MAX_
     for i, q in path:
         quantities[i] = quantities.get(i, 0) + q
     return Price(value, tuple(sorted(quantities.items())), work, peak)
+
+
+def price_excluding(cp, stock_index, profits, excluded, checkpoint=lambda: None):
+    """Exact pricing over missing columns, preserving original pattern identity.
+
+    A trie tracks only prefixes that can still be excluded. Once a prefix
+    diverges, it merges at the exact same physical load and cardinality.
+    """
+    if not excluded:
+        return price(cp, stock_index, profits, checkpoint)
+    if len(excluded) > 256 or len(profits) != len(cp["parts"]) or any(
+            type(v) is not int or v.bit_length() > MAX_BITS for v in profits):
+        raise PricingLimit("branch_pricing_domain")
+
+    stock = cp["stocks"][stock_index]
+    items = [(i, p["w"], p["d"]) for i, p in enumerate(cp["parts"])
+             if p["material"] == stock["material"] and p["w"] <= stock["C"]]
+    if not items or stock["avail"] == 0:
+        return None
+    unit = gcd(*(width for _, width, _ in items))
+    capacity = stock["C"] // unit
+    minimum = min(width // unit for _, width, _ in items)
+    max_pieces = min(capacity // minimum, cp["constraints"].get("max_pieces_per_pattern", capacity))
+    counted = max_pieces < capacity // minimum
+
+    trie = [{}]
+    work = len(excluded) * len(items)
+    if work > MAX_WORK:
+        raise PricingLimit("branch_pricing_trie_limit")
+    for pattern in excluded:
+        checkpoint()
+        quantities = dict(pattern)
+        node = 0
+        for index, _, _ in items:
+            count = quantities.get(index, 0)
+            edge = trie[node]
+            if count not in edge:
+                if len(trie) >= MAX_STATES:
+                    raise PricingLimit("branch_pricing_trie_limit")
+                edge[count] = len(trie)
+                trie.append({})
+            node = edge[count]
+
+    states = {(0, 0, 0): (0, ())}
+    peak = 1
+    for index, width, demand in items:
+        step = width // unit
+        next_states = {}
+        for (load, count, node), (value, path) in states.items():
+            checkpoint()
+            limit = min(demand, (capacity - load) // step, max_pieces-count if counted else demand)
+            work += limit + 1
+            if work > MAX_WORK:
+                raise PricingLimit("branch_pricing_work_limit")
+            for amount in range(limit + 1):
+                if amount % 256 == 0:
+                    checkpoint()
+                successor = trie[node].get(amount, -1) if node >= 0 else -1
+                dest = (load+amount*step, count+amount if counted else 0, successor)
+                objective = value + amount*profits[index]
+                if dest not in next_states or objective > next_states[dest][0]:
+                    work += len(path) + 1
+                    if work > MAX_WORK:
+                        raise PricingLimit("branch_pricing_path_limit")
+                    next_states[dest] = objective, (*path, (index, amount)) if amount else path
+                    if len(next_states) > MAX_STATES:
+                        raise PricingLimit("branch_pricing_state_limit")
+        states = next_states
+        peak = max(peak, len(states))
+    eligible = [item for key, item in states.items() if key[0] and key[2] < 0]
+    checkpoint()
+    if not eligible:
+        return None
+    value, witness = max(eligible, key=lambda item: item[0])
+    return Price(value, witness, work, peak)

@@ -467,8 +467,13 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
 
             limit = deadline if deadline is not None else time.monotonic() + CONDITIONAL_SECONDS
             return check(cp, certificate, lambda: _check_conditional(limit, is_cancelled))
-        if kind == "price-penalty/v1":
-            from .price_penalty_proof import check, ProofLimit
+        if kind in ("price-penalty/v1", "branch-price-primary/v1"):
+            from .price_penalty_proof import ProofLimit
+
+            if kind == "branch-price-primary/v1":
+                from .branch_price_proof import check
+            else:
+                from .price_penalty_proof import check
 
             limit = deadline if deadline is not None else time.monotonic() + CONDITIONAL_SECONDS
             try:
@@ -635,7 +640,8 @@ def _assess_checked(cp, checked, key):
             impossible = True
         elif kind == "bellman/v1":
             vectors.append(tuple(value))
-        elif kind in ("relaxation/v1", "relaxation/v2", "affine-purchase/v1", "support-cover/v1", "price-penalty/v1"):
+        elif kind in ("relaxation/v1", "relaxation/v2", "affine-purchase/v1",
+                      "support-cover/v1", "price-penalty/v1", "branch-price-primary/v1"):
             for o, v in value.items():
                 lower[o] = max(lower.get(o, v), v)
         elif kind in FARLEY_FORMATS:

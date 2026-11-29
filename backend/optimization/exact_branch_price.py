@@ -1,0 +1,199 @@
+"""Bounded branch-and-price for the primary purchase objective.
+
+The tree is an offline research candidate generator. Recomputed node bounds
+may prune the search, but no tree or native status grants product authority.
+"""
+from collections import defaultdict, deque
+from fractions import Fraction
+from math import ceil, floor, isfinite
+from time import monotonic
+
+from . import exact_graph_pricing as pricing, exact_plan_guard as guard
+from .canonical import objective_key
+from .branch_price_proof import FORMAT
+from .exact_column_pool import MAX_COLUMNS, MAX_ROUNDS, SCALE, master_matrices
+from .price_penalty_proof import FIELDS
+
+MAX_NODES = 32
+
+
+def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic):
+    """Split fractional pattern multiplicities, repricing every child face."""
+    import numpy as np
+    from scipy.optimize import linprog
+
+    if type(node_limit) is not int or not 1 <= node_limit <= MAX_NODES:
+        raise ValueError("invalid_branch_node_limit")
+    parts, stocks = cp["parts"], cp["stocks"]
+    objective = cp["objectives"][0]
+    result = {"status": "unknown", "plan": None, "levels_proven": 0, "search_complete": False,
+              "nodes": 0, "branches": 0, "priced_children": 0, "frontier": None, "columns": 0,
+              "bound_prunes": 0, "structural_prunes": 0}
+    if not 1 <= len(parts) <= 24 or not 1 <= len(stocks) <= 12 or objective not in FIELDS:
+        return result
+    if sum(p["d"] for p in parts)*max(1, *(s["L"] for s in stocks), *(s["cost"] for s in stocks)) >= 2**52:
+        return result
+
+    demands = [p["d"] for p in parts]
+    finite = {j: i for i, j in enumerate(j for j, stock in enumerate(stocks) if stock["avail"] is not None)}
+    quotas = np.array([stocks[j]["avail"] for j in finite], dtype=np.float64)
+    costs = [1 if objective == "stock_count" else s[FIELDS[objective]] for s in stocks]
+    active = []
+    max_use = {}
+    by_stock = defaultdict(list)
+    best = None
+    tree = [None]
+    pending = deque([(0, {})])
+    unresolved = 0
+
+    def checkpoint():
+        if clock() >= deadline:
+            raise pricing.PricingLimit("branch_deadline")
+
+    def add(signature):
+        if len(active) >= MAX_COLUMNS:
+            raise pricing.PricingLimit("branch_column_limit")
+        stock, pattern = signature
+        limit = min(demands[i] // q for i, q in pattern)
+        if stock in finite:
+            limit = min(limit, stocks[stock]["avail"])
+        active.append(signature)
+        max_use[signature] = limit
+        by_stock[stock].append(pattern)
+
+    def impossible_minimum(restrictions):
+        remaining = demands.copy()
+        used = defaultdict(int)
+        for (j, pattern), (lower, upper) in restrictions.items():
+            if not 0 <= lower <= upper <= max_use[j, pattern]:
+                return True
+            used[j] += lower
+            if j in finite and used[j] > stocks[j]["avail"]:
+                return True
+            for i, count in pattern:
+                remaining[i] -= lower*count
+                if remaining[i] < 0:
+                    return True
+        return False
+
+    def node(restrictions):
+        shortage = True
+        priced_child = False
+        for _ in range(MAX_ROUNDS):
+            checkpoint()
+            uses = [restrictions.get(sig, (0, max_use[sig])) for sig in active]
+            a, b = master_matrices(active, len(parts), finite, checkpoint, shortage=shortage)
+            purchase = [costs[j] for j, _ in active]
+            objective_costs = [0]*len(active) + [1]*len(parts) if shortage else purchase
+            lp = linprog(objective_costs, A_ub=b if finite else None, b_ub=quotas if finite else None,
+                         A_eq=a, b_eq=demands,
+                         bounds=uses + ([(0, d) for d in demands] if shortage else []),
+                         method="highs", options={"time_limit": max(.001, deadline-clock())})
+            if lp.status != 0 or lp.x is None or not all(isfinite(value) for value in lp.x):
+                return None
+            if shortage and max(lp.x[len(active):], default=0.) <= 1e-7:
+                shortage = False
+                continue
+            y, z = lp.eqlin.marginals, lp.ineqlin.marginals
+            if not all(isfinite(v) for v in (*y, *z)):
+                return None
+            profits = [floor(Fraction(str(v))*SCALE) for v in y]
+            rarity = {j: max(0, ceil(-Fraction(str(z[i]))*SCALE)) for j, i in finite.items()}
+            if restrictions and not priced_child:
+                result["priced_children"] += 1
+                priced_child = True
+            added = False
+            for j in range(len(stocks)):
+                miss = pricing.price_excluding(cp, j, profits, by_stock[j], checkpoint)
+                cost = 0 if shortage else costs[j]
+                if miss and miss.value > SCALE*cost+rarity.get(j, 0):
+                    add((j, miss.pattern))
+                    added = True
+            if added:
+                continue
+            if shortage:
+                # A native shortage result alone cannot close a branch.
+                return None
+            # For existing columns bound their exact reduced costs over this
+            # node's intervals. Every omitted column has nonnegative exact
+            # reduced cost by complete exclusion pricing.
+            lower = sum(v*y for v, y in zip(demands, profits, strict=True))
+            lower -= sum(stocks[j]["avail"]*z for j, z in rarity.items())
+            for (j, pattern), (lo, hi) in zip(active, uses, strict=True):
+                reduced = SCALE*costs[j]+rarity.get(j, 0)-sum(profits[i]*q for i, q in pattern)
+                lower += reduced*(lo if reduced >= 0 else hi)
+            leaf = {"scale": SCALE, "profits": profits,
+                    "penalties": [rarity.get(j, 0) for j in range(len(stocks))]}
+            return lp.x, -(-lower//SCALE), leaf
+        return None
+
+    while pending and result["nodes"] < node_limit and clock() < deadline:
+        index, restrictions = pending.popleft()
+        result["nodes"] += 1
+        if impossible_minimum(restrictions):
+            tree[index] = {"structural": True}
+            result["structural_prunes"] += 1
+            continue
+        try:
+            response = node(restrictions)
+            if response is None:
+                unresolved += 1
+                continue
+            values, lower, leaf = response
+            if not restrictions:
+                result["research_root_lower"] = lower
+            if best is not None and lower > best[0]:
+                tree[index] = leaf
+                result["bound_prunes"] += 1
+                continue
+            fractional = [i for i, v in enumerate(values) if abs(v-round(v)) > 1e-7]
+            if not fractional:
+                rounded = [int(round(v)) for v in values]
+                if any(not lo <= q <= hi for sig, q in zip(active, rounded, strict=True)
+                       for lo, hi in [restrictions.get(sig, (0, max_use[sig]))]):
+                    unresolved += 1
+                    continue
+                plan = []
+                for (j, pattern), repeats in zip(active, rounded, strict=True):
+                    if repeats > 0:
+                        dense = [0]*len(parts)
+                        for i, count in pattern:
+                            dense[i] = count
+                        plan.append((j, tuple(dense), repeats))
+                checked = guard.check(cp, plan, deadline, publication=True)
+                if checked is None:
+                    unresolved += 1
+                    continue
+                key = objective_key(cp["objectives"], checked.values)
+                if lower > key[0]:
+                    unresolved += 1
+                    continue
+                if best is None or key < best:
+                    best = key
+                    result.update(status="feasible", plan=checked.plan)
+                if lower != key[0]:
+                    unresolved += 1
+                else:
+                    tree[index] = leaf
+                continue
+            column = max(fractional, key=lambda i: (min(values[i]%1, 1-values[i]%1), -i))
+            sig = active[column]
+            lo, hi = restrictions.get(sig, (0, max_use[sig]))
+            split = floor(values[column])
+            if split < lo or split >= hi:
+                unresolved += 1
+                continue
+            left, right = len(tree), len(tree)+1
+            tree[index] = {"split": [sig[0], [list(pair) for pair in sig[1]], split],
+                           "left": left, "right": right}
+            tree.extend([None, None])
+            pending.append((left, {**restrictions, sig: (lo, split)}))
+            pending.append((right, {**restrictions, sig: (split+1, hi)}))
+            result["branches"] += 1
+        except (pricing.PricingLimit, guard.PlanStop, MemoryError, ValueError, ArithmeticError):
+            unresolved += 1
+    result.update(frontier=len(pending)+unresolved, columns=len(active))
+    if best is not None and "hash" in cp and not result["frontier"]:
+        result["research_certificate"] = {"format": FORMAT, "canonical_hash": cp["hash"],
+                                          "objective": objective, "tree": tree}
+    return result

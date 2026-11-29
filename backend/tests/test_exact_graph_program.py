@@ -259,3 +259,70 @@ def test_root_columns_real_success():
     r=pool.solve(cp,time.monotonic()+3)
     assert metrics(cp,r['plan'])['material_cost']==11
     assert proof.check(cp,r['research_certificate'])['material_cost']==11
+
+
+@pytest.mark.parametrize("seed", range(48))
+def test_branch_pricing_excludes_exact_original_columns(seed):
+    cp = fixture(seed)
+    profits = tuple((i*19+7*seed)%31-15 for i in range(len(cp["parts"])))
+    for stock in range(len(cp["stocks"])):
+        legal = sorted(patterns(cp, stock))
+        excluded = set(legal[seed%3::3])
+        blocked = [tuple((i, q) for i, q in enumerate(a) if q) for a in sorted(excluded)]
+        answer = pricing.price_excluding(cp, stock, profits, blocked)
+        eligible = [a for a in legal if a not in excluded]
+        if not eligible:
+            assert answer is None
+        else:
+            assert answer is not None
+            amounts = dict(answer.pattern)
+            actual = tuple(amounts.get(i, 0) for i in range(len(profits)))
+            assert actual in eligible
+            assert answer.value == max(sum(x*y for x, y in zip(a, profits, strict=True)) for a in eligible)
+
+
+def test_branch_price_reprices_fractional_pattern_on_each_face():
+    from time import monotonic
+    from optimization import exact_branch_price
+
+    pytest.importorskip("scipy.optimize")
+    cp = {
+        "parts": [{"code": code, "material": "M", "l": 5, "w": 5, "d": 1} for code in ("A", "B", "C")],
+        "stocks": [{"code": "S", "material": "M", "L": 10, "C": 10, "W": 10, "cost": 1, "avail": 2}],
+        "rules": {"k": 0, "h": 0, "t": 0, "rmin": 0},
+        "constraints": {},
+        "objectives": ["stock_count"],
+    }
+    stopped = exact_branch_price.solve(cp, monotonic()+3, node_limit=1)
+    assert stopped["branches"] == 1 and stopped["frontier"] == 2
+    assert stopped["status"] == "unknown" and not stopped["search_complete"]
+    found = exact_branch_price.solve(cp, monotonic()+3)
+    assert found["branches"] >= 1 and found["priced_children"] >= 1
+    assert found["frontier"] == 0
+    assert found["research_root_lower"] == 2
+    assert found["status"] == "feasible" and found["levels_proven"] == 0 and not found["search_complete"]
+    assert metrics(cp, found["plan"])["stock_count"] == 2
+
+
+@pytest.mark.parametrize("seed", range(32))
+def test_completed_branch_primary_matches_independent_oracle(seed):
+    from time import monotonic
+    from optimization import exact_branch_price
+
+    pytest.importorskip("scipy.optimize")
+    cp = fixture(seed)
+    result = exact_branch_price.solve(cp, monotonic()+2)
+    assert not result["search_complete"] and result["levels_proven"] == 0
+    if result["frontier"] == 0:
+        assert result["plan"] is not None
+    if result["plan"] is not None:
+        value = metrics(cp, result["plan"])["material_cost"]
+        optimum = min(metrics(cp, p)["material_cost"] for p in all_plans(cp))
+        assert value >= optimum
+        if result["frontier"] == 0:
+            assert value == optimum
+        if "research_certificate" in result:
+            from optimization import branch_price_proof
+
+            bound = branch_price_proof.check(cp, result["research_certificate"])["material_cost"]
+            assert bound == optimum

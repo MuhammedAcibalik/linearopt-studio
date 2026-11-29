@@ -38,6 +38,30 @@ def propose_bound(cp, profits, scale, checkpoint=lambda:None):
     return cert,proof.check(cp,cert,checkpoint)[objective]
 
 
+def master_matrices(columns, part_count, finite, checkpoint, *, shortage=False):
+    import numpy as np
+    from scipy.sparse import coo_matrix, eye, hstack
+
+    row, col, values, stock_row, stock_col = [], [], [], [], []
+    for x, (stock, pattern) in enumerate(columns):
+        if x % 32 == 0:
+            checkpoint()
+        for i, quantity in pattern:
+            row.append(i)
+            col.append(x)
+            values.append(quantity)
+        if stock in finite:
+            stock_row.append(finite[stock])
+            stock_col.append(x)
+    demand = coo_matrix((values, (row, col)), shape=(part_count, len(columns))).tocsc()
+    supply = coo_matrix((np.ones(len(stock_row)), (stock_row, stock_col)),
+                        shape=(len(finite), len(columns))).tocsc()
+    if shortage:
+        demand = hstack((demand, eye(part_count)), format="csc")
+        supply = hstack((supply, coo_matrix((len(finite), part_count))), format="csc")
+    return demand, supply
+
+
 def solve(cp, deadline, *, clock=time.monotonic):
     """Return a checked restricted-pool candidate or abstain, never infeasible.
 
@@ -46,7 +70,6 @@ def solve(cp, deadline, *, clock=time.monotonic):
     """
     import numpy as np
     from scipy.optimize import Bounds, LinearConstraint, linprog, milp
-    from scipy.sparse import coo_matrix, hstack, eye
 
     n=len(cp['parts']); stocks=cp['stocks']; objective=cp['objectives'][0]
     result={'status':'unknown','plan':None,'levels_proven':0,'search_complete':False,'rounds':0,'columns':0}
@@ -72,15 +95,6 @@ def solve(cp, deadline, *, clock=time.monotonic):
 
     def cost(j):return 1 if objective=='stock_count' else stocks[j][proof.FIELDS[objective]]
 
-    def matrices():
-        r=[];c=[];v=[];rr=[];cc=[]
-        for x,(j,a) in enumerate(cols):
-            for i,q in a:r.append(i);c.append(x);v.append(q)
-            if j in finite:rr.append(finite[j]);cc.append(x)
-        A=coo_matrix((v,(r,c)),shape=(n,len(cols))).tocsc()
-        B=coo_matrix((np.ones(len(rr)),(rr,cc)),shape=(len(finite),len(cols))).tocsc()
-        return A,B
-
     best_bound=None; certificate=None
     try:
         # Begin with shortage variables. Do not assume singleton demand can
@@ -88,10 +102,8 @@ def solve(cp, deadline, *, clock=time.monotonic):
         phase=1
         for _ in range(MAX_ROUNDS):
             checkpoint();result['rounds']+=1
-            A,B=matrices();m=len(cols)
+            A,B=master_matrices(cols,n,finite,checkpoint,shortage=phase==1);m=len(cols)
             if phase==1:
-                A=hstack((A,eye(n)),format='csc')
-                B=hstack((B,coo_matrix((len(finite),n))),format='csc')
                 c=np.array([0]*m+[1]*n,dtype=float)
             else:
                 if not m:break
@@ -121,7 +133,7 @@ def solve(cp, deadline, *, clock=time.monotonic):
         if certificate is not None:result['research_certificate']=certificate;result['research_lower']=best_bound
         if not cols:return result
         checkpoint()
-        A,B=matrices()
+        A,B=master_matrices(cols,n,finite,checkpoint)
         constraints=[LinearConstraint(A,demand,demand)]
         if finite:constraints.append(LinearConstraint(B,0,quotas))
         c=np.array([cost(j) for j,_ in cols],dtype=float)

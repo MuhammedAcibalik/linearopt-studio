@@ -47,3 +47,49 @@ def test_exchange_real_physical_guard_and_objective_key():
     assert limited.work == limited.limit
     assert early is not None
     assert objective_key(cp["objectives"], early.values) < objective_key(cp["objectives"], base.values)
+
+
+def test_independent_branch_tree_replays_and_rejects_incomplete_or_forged_faces():
+    from copy import deepcopy
+    from optimization import exact_branch_price
+
+    pytest.importorskip("scipy.optimize")
+    cp = canonicalize(ProblemIn(
+        stocks=[dict(code="S", length_mm=10, quantity=2)],
+        parts=[dict(code=code, length_mm=5, quantity=1) for code in ("A", "B", "C")],
+        rules=dict(kerf_mm=0, head_trim_mm=0, tail_trim_mm=0, min_remnant_mm=0),
+        objectives=["stock_count"],
+    ))
+    solved = exact_branch_price.solve(cp, time.monotonic()+3)
+    witness = solved["research_certificate"]
+    assert solved["branches"] and solved["frontier"] == 0 and solved["levels_proven"] == 0
+    assert certification.check_certificate(cp, witness) == {"stock_count": 2}
+    assert certification.evaluate_certificates(cp, [witness], (2,))["levels_proven"] == 1
+    with pytest.raises(certification.Uncertified):
+        certification.evaluate_certificates(cp, [witness], (1,))
+    with pytest.raises(certification.ValidationInterrupted):
+        certification.check_certificate(cp, witness, deadline=time.monotonic()-1)
+    with pytest.raises(certification.ValidationInterrupted):
+        certification.check_certificate(cp, witness, is_cancelled=lambda: True)
+
+    corruptions = [{"canonical_hash": "wrong"}, {"tree": witness["tree"][:-1]},
+                   {"tree": witness["tree"]+[witness["tree"][-1]]}]
+    for changed in corruptions:
+        with pytest.raises(certification.Uncertified):
+            certification.check_certificate(cp, {**witness, **changed})
+    for changed in (
+        {"right": witness["tree"][0]["left"]}, {"left": 0},
+        {"split": [0, [[0, 999]], 0]}, {"split": [0, [[0, 1]], True]},
+    ):
+        bad = deepcopy(witness)
+        bad["tree"][0].update(changed)
+        with pytest.raises(certification.Uncertified):
+            certification.check_certificate(cp, bad)
+    false_contradiction = deepcopy(witness)
+    leaf = next(i for i, node in enumerate(false_contradiction["tree"]) if "profits" in node)
+    false_contradiction["tree"][leaf] = {"structural": True}
+    with pytest.raises(certification.Uncertified):
+        certification.check_certificate(cp, false_contradiction)
+
+    incomplete = exact_branch_price.solve(cp, time.monotonic()+3, node_limit=1)
+    assert incomplete["frontier"] == 2 and "research_certificate" not in incomplete
