@@ -40,7 +40,8 @@ def usage_settlement(generation, outcome, metrics=None):
     metrics = metrics or {}
     path = f"usage_receipts_v1.g{generation}"
     observed = {}
-    for field in ("execution_peak_rss_bytes", "hard_memory_peak_bytes", "cgroup_cpu_observed_us"):
+    for field in ("execution_peak_rss_bytes", "hard_memory_peak_bytes", "cgroup_cpu_observed_us",
+                  "cgroup_memory_byte_ms_observed", "cgroup_memory_sampled_ms", "result_artifact_bytes"):
         value = metrics.get(field)
         if type(value) is int and 0 <= value < 2**63:
             observed[field] = value

@@ -15,7 +15,9 @@ import shutil
 import tempfile
 import glob
 
-from pymongo.errors import DuplicateKeyError
+from pymongo import ReadPreference
+from pymongo.errors import DuplicateKeyError, PyMongoError
+from pymongo.read_concern import ReadConcern
 
 from job_store import DURABLE
 
@@ -414,7 +416,9 @@ def domain_id():
 
 class ResourcePool:
     def __init__(self, database, identifier=None):
-        self.c = database.worker_resources.with_options(write_concern=DURABLE)
+        self.c = database.worker_resources.with_options(
+            write_concern=DURABLE, read_preference=ReadPreference.PRIMARY, read_concern=ReadConcern("majority"),
+        )
         restored = database["_linearopt_recovery"].find_one({"_id": "restore"}, {"generation": 1})
         suffix = ":restore:" + restored["generation"] if restored else ""
         self.identifier = identifier or domain_id() + suffix
@@ -450,8 +454,17 @@ class ResourcePool:
                     budget["memory_bytes"] > cap.available_bytes or (not cap.reliable and entries):
                 return False
             entries[execution_id] = expected
-            res = self.c.update_one({"id": self.identifier, "revision": doc["revision"]},
-                {"$set": {"entries": entries}, "$inc": {"revision": 1}})
+            try:
+                res = self.c.update_one({"id": self.identifier, "revision": doc["revision"]},
+                    {"$set": {"entries": entries}, "$inc": {"revision": 1}})
+            except PyMongoError:
+                # An acknowledged reservation must be exactly our original
+                # intent. Absence still leaves the write outcome uncertain.
+                observed = self.c.find_one({"id": self.identifier}, {"entries": 1})
+                recorded = (observed or {}).get("entries", {}).get(execution_id)
+                if recorded is not None:
+                    return recorded == expected
+                raise
             if res.matched_count:
                 return True
         return False
@@ -474,7 +487,6 @@ class ResourcePool:
              "$inc": {"revision": 1}}).matched_count)
 
     def bind_containment(self, execution_id, identity):
-        from pymongo.errors import PyMongoError
         path = f"entries.{execution_id}"
         query = {**self._owned_entry(execution_id), f"{path}.root_pid": {"$exists": False},
                  "$or": [{f"{path}.containment": {"$exists": False}}, {f"{path}.containment": identity}]}

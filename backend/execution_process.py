@@ -20,6 +20,30 @@ MAX_RESULT_BYTES = 8 * 1024 * 1024
 MAX_EVENT_BYTES = 4096
 
 
+class MemoryExposure:
+    """Integrate sampled cgroup bytes over covered monotonic intervals."""
+
+    def __init__(self):
+        self.last = None
+        self.byte_ns_twice = 0
+        self.observed_ns = 0
+
+    def record(self, total, timestamp_ns):
+        if self.last is not None:
+            before, previous = self.last
+            elapsed = timestamp_ns - previous
+            if 0 < elapsed <= 2_000_000_000:
+                self.byte_ns_twice += (before + total) * elapsed
+                self.observed_ns += elapsed
+        self.last = total, timestamp_ns
+
+    def receipt(self):
+        if self.observed_ns == 0:
+            return {}
+        return {"cgroup_memory_byte_ms_observed": self.byte_ns_twice // 2_000_000,
+                "cgroup_memory_sampled_ms": self.observed_ns // 1_000_000}
+
+
 def arm_parent_death(parent_pid, whole_group=False):
     """Kernel-enforced death notification, including death before registration."""
     if sys.platform != "linux":
@@ -76,6 +100,8 @@ class Execution:
         self.peak_parent_rss = 0
         self.peak_children_rss = 0
         self.peak_total_rss = 0
+        self.memory_exposure = MemoryExposure()
+        self.result_artifact_bytes = None
         self.started = time.monotonic()
         payload = {k: claim.get(k) for k in ("canonical", "mode", "solvers", "time_limit_s", "inject_failures")}
         payload.update(parent_pid=os.getpid(), watchdog_s=watchdog_s, socket_fd=self.child_socket.fileno(),
@@ -163,7 +189,8 @@ class Execution:
 
     def sample(self):
         if self.domain and self.domain.fd is not None:
-            self.domain.sample()
+            counts = self.domain.sample()
+            self.memory_exposure.record(counts["hard_memory_current_bytes"], time.monotonic_ns())
         processes = marked_processes(self.execution_id)
         self.owned_pids.update(p["pid"] for p in processes)
         self.owned_identities.update((p["pid"], p["start"]) for p in processes)
@@ -185,8 +212,10 @@ class Execution:
     def result(self):
         if not self.result_path.exists():
             return None
-        if self.result_path.stat().st_size > MAX_RESULT_BYTES:
+        size = self.result_path.stat().st_size
+        if size > MAX_RESULT_BYTES:
             raise ValueError("Execution result exceeds the storage budget")
+        self.result_artifact_bytes = size
         return json.loads(self.result_path.read_text())
 
     def stop(self):
@@ -230,7 +259,10 @@ class Execution:
             info["exact_solver_diagnostics"] = exact
         self.parent_socket.close()
         self.temp.cleanup()
-        return {**info, **isolation, "duration_s": time.monotonic() - self.started,
+        measured = self.memory_exposure.receipt()
+        if self.result_artifact_bytes is not None:
+            measured["result_artifact_bytes"] = self.result_artifact_bytes
+        return {**info, **isolation, **measured, "duration_s": time.monotonic() - self.started,
                 "hub_peak_rss_bytes": self.peak_parent_rss,
                 "solver_children_peak_rss_bytes": self.peak_children_rss,
                 "execution_peak_rss_bytes": self.peak_total_rss}

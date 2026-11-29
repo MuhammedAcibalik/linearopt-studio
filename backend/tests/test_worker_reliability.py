@@ -66,6 +66,18 @@ def test_two_workers_claim_one_job(store, api, iteration):
     assert store.jobs.find_one({"id": job["id"]})["attempt"] == 1
 
 
+def test_memory_exposure_records_actual_covered_time_without_extrapolation():
+    from execution_process import MemoryExposure
+
+    meter = MemoryExposure()
+    meter.record(100, 0)
+    assert meter.receipt() == {}
+    meter.record(300, 100_000_000)
+    meter.record(900, 4_100_000_000)
+    meter.record(100, 4_300_000_000)
+    assert meter.receipt() == {"cgroup_memory_byte_ms_observed": 120_000, "cgroup_memory_sampled_ms": 300}
+
+
 @pytest.mark.parametrize("recovered", [False, True])
 def test_usage_receipts_keep_each_fenced_generation_without_double_settlement(store, api, recovered):
     first = store.claim(seed(store, api), "first-worker")
@@ -598,6 +610,67 @@ def test_resource_pool_cas_bounds_aggregate_concurrent_reservations(store, api):
     assert sum(results) == len(doc["entries"]) == 3
     assert sum(e["memory_bytes"] for e in doc["entries"].values()) <= cap.budget_bytes
     assert sum(e["cpu_units"] for e in doc["entries"].values()) <= cap.cpu_units
+
+
+def test_resource_pool_one_hundred_shared_domain_races(store, api):
+    from worker_resources import Capacity, MIB, ResourcePool
+
+    cap = Capacity(8192 * MIB, 0, 8192 * MIB, 3000, True)
+    budget = {"memory_bytes": 3200 * MIB, "cpu_units": 1200}
+    with ThreadPoolExecutor(6) as executor:
+        for round_number in range(100):
+            domain = f"contention-{round_number}"
+            pool = ResourcePool(api.db, identifier=domain)
+            barrier = threading.Barrier(6)
+            # Two contenders target the same nonce. Successful retries must
+            # account for that nonce once, even when both receive success.
+            keys = [str(uuid.uuid4()) for _ in range(5)]
+            keys.append(keys[0])
+
+            def reserve(key):
+                barrier.wait(10)
+                return key, pool.reserve(key, budget, cap)
+
+            results = dict()
+            for key, accepted in executor.map(reserve, keys):
+                results[key] = results.get(key, False) or accepted
+            document = api.db.worker_resources.find_one({"id": domain})
+            entries = document["entries"]
+            assert set(entries) == {key for key, accepted in results.items() if accepted}
+            assert len(entries) == document["revision"] == 2
+            assert sum(entry["memory_bytes"] for entry in entries.values()) <= cap.budget_bytes
+            assert sum(entry["cpu_units"] for entry in entries.values()) <= cap.cpu_units
+
+
+@pytest.mark.parametrize("committed", [True, False])
+def test_resource_pool_recovers_or_preserves_ambiguous_reservation(store, api, monkeypatch, committed):
+    from worker_resources import Capacity, MIB, ResourcePool
+
+    pool = ResourcePool(api.db, identifier="uncertain-reservation")
+    cap = Capacity(8192 * MIB, 0, 8192 * MIB, 3000, True)
+    budget = {"memory_bytes": 3200 * MIB, "cpu_units": 1200}
+    key = str(uuid.uuid4())
+    collection = pool.c
+
+    class Fault:
+        find_one = collection.find_one
+
+        def update_one(self, *args, **kwargs):
+            if committed:
+                collection.update_one(*args, **kwargs)
+            raise AutoReconnect("synthetic lost acknowledgement")
+
+    with monkeypatch.context() as scope:
+        scope.setattr(pool, "c", Fault())
+        if committed:
+            assert pool.reserve(key, budget, cap)
+        else:
+            with pytest.raises(AutoReconnect):
+                pool.reserve(key, budget, cap)
+    assert pool.reserve(key, budget, cap)
+    assert not pool.reserve(key, {**budget, "cpu_units": 1400}, cap)
+    document = collection.find_one({"id": pool.identifier})
+    assert document["revision"] == 1 and set(document["entries"]) == {key}
 
 
 def test_real_network_interruption_stops_execution_then_recovers(store, api, tmp_path):
