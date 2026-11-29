@@ -101,6 +101,19 @@ def test_signed_pricing_preserves_nonempty_and_excluded_faces():
     assert (alternative.value, alternative.pattern) == (7, ((0, 1), (1, 1)))
 
 
+def test_pricing_keeps_equal_width_demand_and_excluded_alternatives():
+    cp = {
+        "parts": [{"material": "A", "w": 2, "d": quantity} for quantity in (9, 1, 2, 80)],
+        "stocks": [{"material": "A", "C": 6, "avail": 1}],
+        "constraints": {"max_pieces_per_pattern": 3},
+    }
+    profits = [2, 9, 8, 1]
+    best = pricing.price(cp, 0, profits)
+    assert (best.value, best.pattern) == (25, ((1, 1), (2, 2)))
+    alternative = pricing.price_excluding(cp, 0, profits, [best.pattern])
+    assert (alternative.value, alternative.pattern) == (19, ((0, 1), (1, 1), (2, 1)))
+
+
 @pytest.mark.parametrize('seed',range(100))
 def test_arc_paths_are_exact_original_code_patterns(seed):
     cp=fixture(seed); graph=af.build(cp); outgoing=defaultdict(list)

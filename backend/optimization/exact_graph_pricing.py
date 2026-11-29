@@ -51,10 +51,29 @@ def price(cp, stock_index, profits, checkpoint=lambda: None, *, state_limit=MAX_
     # Dropping every nonpositive piece preserves capacity and cardinality
     # and cannot lower the best value. This is not valid when a specific
     # resulting signature is excluded, so the branch trie remains separate.
-    items = positive
-    unit = gcd(*(w for _, w, _, _ in items))
+    unit = gcd(*(w for _, w, _, _ in positive))
     cap = stock['C'] // unit
     cardinality = min(cp['constraints'].get('max_pieces_per_pattern', cap), cap)
+    # For a fixed width and number of pieces, the best choice consumes
+    # the highest profit copies first. Clip each width to the most copies
+    # it could place in the bar, retaining the original codes and demands.
+    by_width = {}
+    for item in positive:
+        by_width.setdefault(item[1], []).append(item)
+    items = []
+    for width, offers in by_width.items():
+        checkpoint()
+        slots = min(cardinality, cap // (width // unit))
+        work += len(offers) * max(1, (len(offers) - 1).bit_length())
+        if work > work_limit:
+            raise PricingLimit('pricing_work_limit')
+        for i, _, demand, profit in sorted(offers, key=lambda item: (-item[3], item[0])):
+            take = min(demand, slots)
+            items.append((i, width, take, profit))
+            slots -= take
+            if not slots:
+                break
+    items.sort()
     # Retain count only if a physical maximum cannot dominate the cap.
     counted = cardinality < cap // min(w // unit for _, w, _, _ in items)
     states = {(0, 0): (0, ())}
