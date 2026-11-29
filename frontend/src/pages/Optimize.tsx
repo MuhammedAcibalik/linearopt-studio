@@ -272,8 +272,8 @@ const PasteDialog = ({
         </DialogHeader>
         <DialogDescription className="text-xs text-muted-foreground">
           <span id="paste-format">{lang === "tr"
-            ? "Excel’den kod, uzunluk (mm), adet ve varsa malzeme sütunlarını kopyalayın. Sütunları sekme veya noktalı virgülle ayırın."
-            : "Copy the code, length (mm), quantity and optional material columns. Separate the columns with tabs or semicolons."}</span>
+            ? "Kod, uzunluk (mm), adet ve varsa malzemeyi yapıştırın. Tırnaksız CSV’de ondalık nokta kullanın."
+            : "Paste code, length (mm), quantity and optional material. Use decimal points in unquoted comma CSV."}</span>
         </DialogDescription>
         <p className="notice-warning rounded-md p-2.5 text-sm">
           {lang === "tr" ? `Uyguladığınızda mevcut ${rowCount} satır bu listeyle değiştirilir.` : `Applying replaces all ${rowCount} existing rows with this list.`}

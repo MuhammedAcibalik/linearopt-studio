@@ -18,6 +18,16 @@ describe("bulk part input", () => {
     ]);
   });
 
+  test("accepts unquoted comma CSV and preserves source lines after a header", () => {
+    const header = "\uFEFFcode,length_mm,quantity,material";
+    expect(parsePastedParts(header + "\r\nPR-001,12.25,400,AL").rows).toEqual([
+      { code: "PR-001", length_mm: "12.25", quantity: "400", material: "AL" },
+    ]);
+    expect(parsePastedParts(header + "\nPR-001,12,invalid,AL").issues).toEqual([{ line: 2, code: "quantity" }]);
+    expect(parsePastedParts('"PR-001",12,400').issues).toEqual([{ line: 1, code: "shape" }]);
+    expect(parsePastedParts("PR-001  12,25  400").rows[0]?.length_mm).toBe("12.25");
+  });
+
   test("reports source line numbers without applying the valid subset", () => {
     const { rows, issues } = parsePastedParts("A;12;3\n\nBROKEN;12\nB;12;7bad\nC;1.001;3\nD;12;3;M;EXTRA");
     expect(rows).toEqual([]);

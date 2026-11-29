@@ -86,13 +86,15 @@ export function parsePastedParts(text: string): PartValidation {
   let count = 0;
   for (const [index, value] of text.split(/\r?\n/).entries()) {
     if (!value.trim()) continue;
+    if (index === 0 && /^code,length_mm,quantity(,material)?$/i.test(value.trim())) continue;
     const line = index + 1;
     count++;
     if (count > MAX_PART_ROWS) return { rows: [], issues: [{ code: "count" }] };
-    const separator = value.includes("\t") ? "\t" : value.includes(";") ? ";" : / {2,}/;
+    const separator = value.includes("\t") ? "\t" : value.includes(";") ? ";" : value.includes("  ") ? / {2,}/ : ",";
     const fields = value.split(separator).map((field) => field.trim());
     const [code, length, quantity, material] = fields;
-    if (fields.length > 4 || code === undefined || length === undefined || quantity === undefined) {
+    if (fields.length > 4 || code === undefined || length === undefined || quantity === undefined ||
+        (separator === "," && value.includes('"'))) {
       issues.push({ line, code: "shape" });
       continue;
     }

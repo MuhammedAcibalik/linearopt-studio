@@ -468,8 +468,11 @@ try {
     for (const [rowCount, total] of [[300, 50000], [600, 100000]]) {
       await open("optimize");
       await page.getByTestId("paste-parts-btn").click();
-      await page.getByTestId("paste-textarea").fill(Array.from({ length: rowCount }, (_, row) =>
-        `CUT-${row + 1}\t100\t${row === rowCount - 1 ? total - (rowCount - 1) * 166 : 166}`).join("\n"));
+      const separator = rowCount === 300 ? "," : "\t";
+      const rows = Array.from({ length: rowCount }, (_, row) =>
+        [`CUT-${row + 1}`, 100, row === rowCount - 1 ? total - (rowCount - 1) * 166 : 166].join(separator));
+      if (separator === ",") rows.unshift("code,length_mm,quantity");
+      await page.getByTestId("paste-textarea").fill(rows.join("\n"));
       await page.getByTestId("paste-apply").click();
       if (rowCount === 600) await page.getByTestId("job-name-input").fill("Retry fixture");
       const attempts = events.length;
