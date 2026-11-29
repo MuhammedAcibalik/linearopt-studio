@@ -45,9 +45,12 @@ def _transform(columns, rows):
 
 def _min_zero(rhs,piv,free,direction,den):
     rank=len(piv)
-    if any(rhs[rank:]) or any(rhs[i]%den[i] for i in range(rank)):return None
+    if any(rhs[rank:]):return None
     base=[0]*len(direction)
-    for i,j in enumerate(piv):base[j]=rhs[i]//den[i]
+    for i,j in enumerate(piv):
+        value,remainder=divmod(rhs[i],den[i])
+        if remainder:return None
+        base[j]=value
     if not free:return base if min(base,default=0)>=0 else None
     lo=0;hi=None
     for a,b in zip(base,direction):
@@ -57,7 +60,10 @@ def _min_zero(rhs,piv,free,direction,den):
         elif a<0:return None
     if hi is None:raise Unsupported('unbounded_zero_direction')
     if lo>hi:return None
-    return min(([a+b*t for a,b in zip(base,direction)] for t in (lo,hi)),key=lambda v:sum(x>0 for x in v))
+    lower=[a+b*lo for a,b in zip(base,direction)]
+    if lo==hi:return lower
+    upper=[a+b*hi for a,b in zip(base,direction)]
+    return upper if upper.count(0)>lower.count(0) else lower
 
 
 def analyze(cp,witness,fixed_count,fixed_length,limit,deadline):
@@ -111,7 +117,9 @@ def analyze(cp,witness,fixed_count,fixed_length,limit,deadline):
         piv,free,direction,den,T=_transform([column(j,a) for j,a,_ in cheap],n+m)
         stats['zero_rank']=len(piv);stats['zero_nullity']=len(free)
         def trans(v):return tuple(sum(a*b for a,b in zip(row,v)) for row in T)
-        exp=sorted([(rc,j,a,trans(column(j,a))) for j,a,rc in expensive]);minrc=[min((rc for rc,j,a,t in exp if j==k),default=gap+1) for k in range(m)]
+        exp=sorted((rc,j,a,trans(column(j,a))) for j,a,rc in expensive)
+        max_use=[min(di//ai for di,ai in zip(d,a) if ai) for _,_,a,_ in exp]
+        minrc=[min((rc for rc,j,a,t in exp if j==k),default=gap+1) for k in range(m)]
         # Enumerate all unused-stock vectors with sum U-K and weighted length
         # U*L-L*. Last two variables are solved exactly when lengths differ.
         unused=sum(u)-fixed_count;missing=sum(a*b for a,b in zip(u,lengths))-fixed_length
@@ -160,7 +168,7 @@ def analyze(cp,witness,fixed_count,fixed_length,limit,deadline):
                 for i in range(start_index,len(exp)):
                     rc,j,a,v=exp[i]
                     if rc>left:break
-                    for q in range(1,min(used[j],left//rc,*(di//ai for di,ai in zip(d,a) if ai))+1):
+                    for q in range(1,min(used[j],left//rc,max_use[i])+1):
                         rest=left-rc*q
                         if rest and (slots==1 or i+1==len(exp) or rest<exp[i+1][0]):continue
                         selected.append((i,q));search(i+1,rest,slots-1,tuple(x-q*t for x,t in zip(rhs,v)));selected.pop()
