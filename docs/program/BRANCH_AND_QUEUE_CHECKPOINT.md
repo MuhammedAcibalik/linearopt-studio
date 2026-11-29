@@ -6,6 +6,8 @@ Aynı stok kimliği için görülen desenler bir trie’de ayrı tutulur. Orijin
 
 Dallanma tek bir orijinal desenin tamsayı tekrar aralığını (x \le t) ve (x \ge t+1) olarak böler. Kısıtlı master her dalın alt ve üst tekrar sınırlarını uygular. Eksik kolonlar her düğümde yeniden fiyatlanır. Çözüm, doğrulanmış en iyi adayı ve açık düğüm sayısını verir. Native LP infeasibility veya kaynak sınırı tek başına kapatma nedeni olmaz. Çevrimdışı araştırma 24 parça türü, 12 stok türü, 32 düğüm ve var olan kolon/iş sınırları içinde çalışır.
 
+Her dal yüzünde tek native HiGHS master kurulur. Talep ve sonlu arz satırları korunurken yalnız yeni sütunlar eklenir. Karşılanmamış talep sıfıra inince yapay sütunlar sıfıra sabitlenir ve satın alma hedefi çözülür. Kardeş dallar yeni sınırlar ile ayrı master kurar. Native sonuçların kanıt değeri değişmez. Sütun fiyatlandırması ile bağımsız ağaç tekrar yürütme yükü endüstriyel kabul kapsamındadır.
+
 ## 016D — Bağımsız birincil amaç tanığı
 
 `branch-price-primary/v1` kanonik hash, birinci amaç ve tam bölünme ağacını taşır. Ağaçta bağlayıcı bir solver alt sınırı yoktur. Bağımsız okuyucu üreticinin trie’sini kullanmadan bütün kabul edilen orijinal desenleri sayar ve dal aralıklarını tekrar kurar.
@@ -17,3 +19,5 @@ Ağaç yalnız birinci satın alma hedefi için kanıt üretir. Okuyucu sürüml
 ## 017A — Aday sıralaması
 
 Mevcut sınırlı bekleme penceresinde bir kiracının sıraya eklenen her adayı sonraki sıralamada geçici yüküne sayılır. Öncelik ve sunucu kuyruğuna dayanan teslim sırası korunur. Bu sıralama sahiplik veya kaynak rezervasyonu vermez. JobStore’un tenant/generation/UUID CAS koşulları ve finansal alanları taşımayan projeksiyon yürürlükte kalır. Gerçek MongoDB testinde iki farklı kiracının 100 claim yarışında tek kazanan, temiz kotanın iadesi ve eski yazının reddi doğrulandı. Tüm kuyruk üzerinde aç kalmama, sağlayıcı kapasite makbuzu ve korumalı yük kabulü açık.
+
+Kaynak rezervasyonunda tekrar yalnız aynı bekleyen kaynak niyetini onaylar. Süreç kimliği ve PID ad alanı sınırı hem bağlama hem kaldırmada doğrulanır. İlk kök süreç kimliği, emekliye ayrılmış ya da farklı bir rezervasyonla değiştirilemez. Ölü sahip temizliği ve aktif sahibin kapasitesinin iadesi okunan rezervasyonun tam CAS eşleşmesini gerektirir. Bu yerel güvence sağlayıcı seviyesinde global rezervasyon veya korumalı kapasite makbuzu sağlamaz.

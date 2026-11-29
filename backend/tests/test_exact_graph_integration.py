@@ -105,6 +105,30 @@ def test_industrial_exchange_conserves_purchase_codes_and_replays_prefix(sparse,
     assert hub._refine_residual(cp, entry, proof, time.monotonic() + 2, lambda: True) == (entry, proof)
 
 
+def test_industrial_consolidation_preserves_load_and_proves_the_same_purchase():
+    cp = canonicalize(ProblemIn(
+        stocks=[dict(code="S", length_mm=3, quantity=4), dict(code="OTHER", length_mm=3, quantity=0)],
+        parts=[dict(code=code, length_mm=1, quantity=4) for code in ("A", "B")],
+        rules=dict(kerf_mm=1, head_trim_mm=0, tail_trim_mm=0, min_remnant_mm=5),
+        constraints=[dict(type="max_pieces_per_pattern", value=2)],
+        objectives=["stock_count", "distinct_patterns", "scrap_length"],
+    ))
+    stock = next(i for i, row in enumerate(cp["stocks"]) if row["code"] == "S")
+    original = [(stock, (2, 0), 2), (stock, (0, 2), 2)]
+    pub, report, key = hub._evaluate(cp, original)
+    assert report["valid"] and key[:2] == (4, 2)
+    proof = certification.certify(cp, key, enumerate_small=False, unified=True)
+    assert proof["levels_proven"] == 1
+    best, replay = hub._refine_residual(
+        cp, dict(solver="constructive", plan=original, published=pub, report=report, key=key),
+        proof, time.monotonic() + 2, lambda: False,
+    )
+    assert best["key"] == (4, 1, key[2])
+    assert best["report"]["valid"] and replay["levels_proven"] >= 2
+    assert best["plan"].dense() == [(stock, (1, 1), 4)]
+    assert replay["certificates"] == proof["certificates"]
+
+
 def test_independent_branch_tree_replays_and_rejects_incomplete_or_forged_faces():
     from copy import deepcopy
     from optimization import exact_branch_price

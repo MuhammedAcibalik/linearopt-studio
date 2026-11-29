@@ -15,22 +15,84 @@ MAX_SPARSE_ROWS = 2_048
 MAX_SPARSE_CELLS = 1_250_000
 
 
-def refine_large(cp, plan, budget, is_cancelled):
-    """Concentrate reusable remainder without changing any stock purchase.
+def _consolidate(rows, widths, budget, is_cancelled):
+    """Replace two signatures by their integer midpoint at identical stock/load."""
+    changed = False
+    for _ in range(MAX_MOVES):
+        improvement = 0
+        best = None
+        exhausted = False
+        try:
+            groups = {}
+            for pattern in sorted(rows):
+                stock, counts = pattern
+                budget.tick(len(counts))
+                load = sum(widths[i] * count for i, count in counts)
+                group = groups.setdefault((stock, load), [])
+                if is_cancelled():
+                    return False
+                for other in group:
+                    budget.tick(len(counts) + len(other[1]))
+                    a, b = rows[pattern], rows[other]
+                    repetitions = min(a, b)
+                    removed = int(a == repetitions) + int(b == repetitions)
+                    if removed <= improvement:
+                        continue
+                    totals = Counter(dict(counts))
+                    totals.update(dict(other[1]))
+                    if any(q % 2 for q in totals.values()):
+                        continue
+                    middle = stock, tuple(sorted((i, q // 2) for i, q in totals.items()))
+                    reduction = removed - int(middle not in rows)
+                    if reduction > improvement:
+                        improvement, best = reduction, (pattern, other, middle, repetitions)
+                group.append(pattern)
+        except Stop:
+            exhausted = True
+        if best is None:
+            break
+        left, right, middle, repetitions = best
+        rows[left] -= repetitions
+        rows[right] -= repetitions
+        rows[middle] += 2 * repetitions
+        if not rows[left]:
+            del rows[left]
+        if not rows[right]:
+            del rows[right]
+        changed = True
+        if exhausted:
+            break
+    return changed
 
-    Search only occupied codes, with one-piece moves and swaps. A pair's
-    combined slack bounds its possible gain before visiting any code pairs.
-    """
+
+def refine_large(cp, plan, objective, budget, is_cancelled):
+    """Improve a residual or support objective without changing stock purchases."""
     width = len(cp["parts"])
     source = plan.rows if isinstance(plan, SparsePlan) else plan
     if not source or len(source) > MAX_SPARSE_ROWS or len(source) * width > MAX_SPARSE_CELLS:
         return None
     widths = [part["w"] for part in cp["parts"]]
+    rows = Counter()
+    for stock, counts, repetitions in source:
+        budget.tick()
+        pairs = counts if isinstance(plan, SparsePlan) else tuple(
+            (i, count) for i, count in enumerate(counts) if count
+        )
+        rows[stock, pairs] += repetitions
+    if objective == "distinct_patterns":
+        changed = _consolidate(rows, widths, budget, is_cancelled)
+    else:
+        changed = _redistribute_remnants(cp, rows, widths, budget, is_cancelled) if cp["rules"]["rmin"] else False
+    if changed and len(rows) <= MAX_SPARSE_ROWS and not is_cancelled():
+        return decode(cp, payload(cp, [(stock, counts, q) for (stock, counts), q in rows.items()]))
+    return None
+
+
+def _redistribute_remnants(cp, rows, widths, budget, is_cancelled):
+    """Bound the gain by a pair's combined slack before inspecting occupied codes."""
     stocks = cp["stocks"]
     kerf, threshold = cp["rules"]["k"], cp["rules"]["rmin"]
     max_pieces = cp["constraints"].get("max_pieces_per_pattern", sum(p["d"] for p in cp["parts"]))
-    if not threshold:
-        return None
 
     def reusable(slack):
         remainder = slack - kerf
@@ -45,13 +107,6 @@ def refine_large(cp, plan, budget, is_cancelled):
             counts[add] = counts.get(add, 0) + 1
         return stock, tuple(sorted((index, count) for index, count in counts.items() if count))
 
-    rows = Counter()
-    for stock, counts, repetitions in source:
-        budget.tick()
-        pairs = counts if isinstance(plan, SparsePlan) else tuple(
-            (i, count) for i, count in enumerate(counts) if count
-        )
-        rows[stock, pairs] += repetitions
     changed = False
     for _ in range(MAX_MOVES):
         if is_cancelled():
@@ -107,13 +162,14 @@ def refine_large(cp, plan, budget, is_cancelled):
         rows[right] -= repetitions
         rows[variant(left, a, b)] += repetitions
         rows[variant(right, b, a)] += repetitions
-        rows = +rows
+        if not rows[left]:
+            del rows[left]
+        if not rows[right]:
+            del rows[right]
         changed = True
         if exhausted or len(rows) > MAX_SPARSE_ROWS:
             break
-    if changed and len(rows) <= MAX_SPARSE_ROWS and not is_cancelled():
-        return decode(cp, payload(cp, [(stock, counts, q) for (stock, counts), q in rows.items()]))
-    return None
+    return changed
 
 
 def improve(cp, checked, budget):

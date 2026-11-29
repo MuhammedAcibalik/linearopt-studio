@@ -246,10 +246,10 @@ def _complete(cp, res, started, status, best=None, proof=None, *, deadline=None,
 
 
 def _refine_residual(cp, best, proof, search_end, is_cancelled):
-    """Spend spare budget only on the first independently unproven residual goal."""
+    """Spend bounded time on the first independently unproven residual or support goal."""
     level = proof["levels_proven"]
     if (not 0 < level < len(cp["objectives"])
-            or cp["objectives"][level] not in ("scrap_length", "reusable_remnant")):
+            or cp["objectives"][level] not in ("scrap_length", "reusable_remnant", "distinct_patterns")):
         return best, proof
     from .exact_k_budget import Budget, Stop
     from .exact_residual_exchange import refine_large
@@ -260,7 +260,7 @@ def _refine_residual(cp, best, proof, search_end, is_cancelled):
         return best, proof
     phase = Budget(min(search_end - .09, now + .20), 200_000)
     try:
-        plan = refine_large(cp, best["plan"], phase, is_cancelled)
+        plan = refine_large(cp, best["plan"], cp["objectives"][level], phase, is_cancelled)
         if plan is not None and time.monotonic() < search_end and not is_cancelled():
             pub, report, key = _evaluate(cp, plan)
             if key is not None and key[:level] == best["key"][:level] and key[level] < best["key"][level]:
@@ -704,9 +704,12 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         result = _complete(cp, res, t0, "GLOBAL_OPTIMAL", best, proof, deadline=deadline, is_cancelled=is_cancelled)
     else:
         conditions = exact_u_proof.proposals(cp, purchase_witness, inc_key) if use_u_proof else ()
+        residual_objectives = {"distinct_patterns"}
+        if cp["rules"]["rmin"]:
+            residual_objectives.update(("scrap_length", "reusable_remnant"))
         residual_end = (deadline - .8
-                        if (use_unified and limit >= 5 and len(cp["parts"]) >= 256 and cp["rules"]["rmin"]
-                            and any(o in ("scrap_length", "reusable_remnant") for o in objs)) else None)
+                        if (use_unified and limit >= 5 and len(cp["parts"]) >= 256
+                            and residual_objectives.intersection(objs)) else None)
         result = finalize(cp, candidates, res, duals, t0, is_cancelled=is_cancelled, deadline=deadline, initial=initial,
                           purchase_witness=purchase_witness, affine_conditions=conditions, unified=use_unified,
                           residual_end=residual_end)
