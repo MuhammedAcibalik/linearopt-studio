@@ -299,6 +299,7 @@ const TR_LABELS: Record<string, string> & Record<OptimizationMode | OrgRole | Pl
   "objective recomputation": "Hedeflerin yeniden hesaplanması",
   "lossless aggregation and infeasibility screening": "Girdi birleştiriliyor ve çözülebilirlik kontrol ediliyor",
   "verified constructive incumbent": "İlk uygun plan doğrulandı",
+  constructive: "Kurucu yöntem",
   "verified deterministic local improvement": "İyileştirilmiş plan doğrulandı",
   "improved independently verified plan": "Daha iyi plan bağımsız olarak doğrulandı",
   "preparing optimization": "Optimizasyon hazırlanıyor",

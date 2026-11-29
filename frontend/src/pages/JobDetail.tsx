@@ -542,7 +542,7 @@ export default function JobDetail() {
             <StatusBadge status={job.result_status || job.state} testId="job-status-badge" />
             <span className="text-xs">
               {uiLabel(lang, job.mode)}{job.result_status && ` · ${statusLabel(lang, job.state)}`}
-              {r?.best_solver && ` · ${t("best_solver")}: ${r.best_solver}`}
+              {r?.best_solver && ` · ${t("best_solver")}: ${uiLabel(lang, r.best_solver)}`}
             </span>
             {job.cancel_requested && !terminal && (tr ? "İptal bekleniyor" : "Cancellation requested")}
             {job.problem_hash && <span className="tnum text-xs text-muted-foreground">
