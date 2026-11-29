@@ -73,6 +73,9 @@ def price(cp, stock_index, profits, checkpoint=lambda: None, *, state_limit=MAX_
             slots -= take
             if not slots:
                 break
+    work += len(items) * max(1, (len(items) - 1).bit_length())
+    if work > work_limit:
+        raise PricingLimit('pricing_work_limit')
     items.sort()
     # Retain count only if a physical maximum cannot dominate the cap.
     counted = cardinality < cap // min(w // unit for _, w, _, _ in items)
