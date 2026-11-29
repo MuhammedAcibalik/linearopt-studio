@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 import requests
 from pymongo import ReturnDocument
 
-from job_store import ACTIVE, ISO_NOW, JobStore, TERMINAL, lease_deadline, literal
+from job_store import ACTIVE, ISO_NOW, JobStore, TERMINAL, lease_deadline, literal, usage_settlement
 
 PARENT = re.compile(r"projects/[a-z0-9-]{1,63}/locations/[a-z0-9-]{1,63}/jobs/[a-z0-9-]{1,63}")
 EXECUTION_NAME = re.compile(r"[a-z0-9-]{1,100}")
@@ -228,6 +228,7 @@ class ManagedDispatch:
                    and isinstance(value, str) and re.fullmatch(r"[0-9TZ:.+-]{10,40}", value)}
         cancel = {"$eq": ["$cancel_requested", True]}
         retries = {"$lt": ["$attempt", self.store.max_attempts]}
+        (usage_path, receipt), = usage_settlement(fence["execution_generation"], "provider_resolved").items()
         job = self.jobs.find_one_and_update(fence, [{"$set": {
             "managed_receipt": {"provider_job": "$managed_attempt.provider_job",
                                 "execution": "$managed_attempt.execution",
@@ -238,6 +239,7 @@ class ManagedDispatch:
                 {"$cond": [cancel, "CANCELLED", {"$cond": [retries, "QUEUED", "FAILED"]}]}, None]},
         }}, {"$set": {
             "state": {"$ifNull": ["$managed_resolution", "$state"]},
+            usage_path: {"$cond": ["$managed_resolution", receipt, "$" + usage_path]},
             "updated_at": {"$cond": ["$managed_resolution", ISO_NOW, "$updated_at"]},
             "stage": {"$cond": ["$managed_resolution", "RECOVERED", "$stage"]},
             "queued_at": {"$cond": [{"$eq": ["$managed_resolution", "QUEUED"]}, ISO_NOW, "$queued_at"]},

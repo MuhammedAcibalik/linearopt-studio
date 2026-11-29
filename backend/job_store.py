@@ -9,6 +9,7 @@ from copy import deepcopy
 from hashlib import sha256
 from heapq import heapify, heappop, heappush
 import json
+from math import isfinite
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from bson import BSON
@@ -32,6 +33,24 @@ def literal(value):
 
 def lease_deadline(milliseconds):
     return {"$dateAdd": {"startDate": "$$NOW", "unit": "millisecond", "amount": milliseconds}}
+
+
+def usage_settlement(generation, outcome, metrics=None):
+    """One private receipt per fenced generation, written with its state transition."""
+    metrics = metrics or {}
+    path = f"usage_receipts_v1.g{generation}"
+    observed = {}
+    for field in ("execution_peak_rss_bytes", "hard_memory_peak_bytes", "cgroup_cpu_observed_us"):
+        value = metrics.get(field)
+        if type(value) is int and 0 <= value < 2**63:
+            observed[field] = value
+    duration = metrics.get("duration_s")
+    if type(duration) in (int, float) and 0 <= duration <= 604800 and isfinite(duration):
+        observed["duration_ms"] = round(duration * 1000)
+    return {path: {"$mergeObjects": [
+        "$" + path, literal(observed),
+        {"outcome": literal(outcome), "settled_at": "$$NOW"},
+    ]}}
 
 
 class JobStore:
@@ -274,11 +293,12 @@ class JobStore:
     def claim(self, candidate, worker_id, execution_id=None, managed_job=None):
         execution_id = execution_id or str(uuid4())
         org_id, jid = candidate["org_id"], candidate["id"]
+        generation = candidate.get("execution_generation", 0)
         org = self.initialize_org(org_id)
         if jid not in org.get("job_admissions", {}):
             return None
         query = {"org_id": org_id, "id": jid, "state": "QUEUED", "cancel_requested": {"$ne": True},
-                 "worker_protocol": PROTOCOL, "execution_generation": candidate.get("execution_generation", 0),
+                 "worker_protocol": PROTOCOL, "execution_generation": generation,
                  "attempt": {"$lt": self.max_attempts}, "queued_at_server": {"$type": "date"}}
         managed = {"managed_attempt": {"provider_job": managed_job, "phase": "prepared"}} if managed_job else {}
         try:
@@ -286,6 +306,7 @@ class JobStore:
                 **{key: literal(value) for key, value in managed.items()},
                 "state": "RUNNING", "stage": "RUNNING", "worker_id": literal(worker_id),
                 "execution_id": literal(execution_id), "execution_generation": {"$add": ["$execution_generation", 1]},
+                f"usage_receipts_v1.g{generation + 1}": {"outcome": "claimed", "claimed_at": "$$NOW"},
                 "attempt": {"$add": [{"$ifNull": ["$attempt", 0]}, 1]}, "started_at": ISO_NOW,
                 "started_at_server": "$$NOW", "queue_wait_ms": {"$dateDiff": {
                     "startDate": "$queued_at_server", "endDate": "$$NOW", "unit": "millisecond"}},
@@ -297,7 +318,7 @@ class JobStore:
             # A stable claim nonce distinguishes a lost acknowledgement from another owner's claim.
             return self.jobs.find_one({"org_id": org_id, "id": jid, "execution_id": execution_id,
                                       "worker_id": worker_id,
-                                      "execution_generation": candidate.get("execution_generation", 0) + 1,
+                                      "execution_generation": generation + 1,
                                       "state": {"$in": ACTIVE}, "lease_until": {"$type": "date"},
                                       "$expr": {"$gt": ["$lease_until", "$$NOW"]}}, {"_id": 0})
 
@@ -337,6 +358,7 @@ class JobStore:
         q = self.ownership(claim)
         values = {"state": state, "result": literal(result), "result_status": literal(result["status"]),
                   "completed_at": ISO_NOW, "updated_at": ISO_NOW, "execution_metrics": literal(metrics or {}),
+                  **usage_settlement(claim["execution_generation"], state.lower(), metrics),
                   "completion_latency_ms": {"$dateDiff": {"startDate": {"$ifNull": ["$submitted_at_server", {"$ifNull": ["$queued_at_server", "$$NOW"]}]}, "endDate": "$$NOW", "unit": "millisecond"}}}
         changed = self.jobs.update_one(q, [{"$set": values}, {"$unset": "lease_until"}]).matched_count
         if changed:
@@ -355,6 +377,7 @@ class JobStore:
         changed = self.jobs.update_one(query, [{"$set": {
             "state": "CANCELLED", "result_status": "CANCELLED", "completed_at": ISO_NOW, "updated_at": ISO_NOW,
             "execution_metrics": literal(metrics or {}),
+            **usage_settlement(claim["execution_generation"], "cancelled", metrics),
             "cancellation_latency_ms": {"$dateDiff": {"startDate": "$cancel_requested_at", "endDate": "$$NOW", "unit": "millisecond"}}}},
             {"$unset": "lease_until"}]).matched_count
         if changed:
@@ -369,9 +392,11 @@ class JobStore:
             return bool(self.jobs.update_one(query, [{"$set": {
                 "lease_until": "$$NOW", "failure_code": literal(code),
                 "execution_metrics": literal(metrics or {}),
+                **usage_settlement(claim["execution_generation"], "awaiting_provider", metrics),
             }}]).matched_count)
         values = {"state": "QUEUED" if retry else "FAILED", "updated_at": ISO_NOW,
                   "failure_kind": "infrastructure", "failure_code": literal(code),
+                  **usage_settlement(claim["execution_generation"], "retry" if retry else "failed", metrics),
                   "execution_metrics": literal(metrics or {})}
         if retry:
             values.update(queued_at=ISO_NOW, queued_at_server="$$NOW", stage="RETRYING")
@@ -420,7 +445,8 @@ class JobStore:
             state = "CANCELLED" if stop else "FAILED" if end else "QUEUED"
             # Cancellation is part of the same predicate as recovery, so a fresh request cannot be lost.
             q["cancel_requested"] = True if stop else {"$ne": True}
-            values = {"state": state, "updated_at": ISO_NOW, "stage": "RECOVERED"}
+            values = {"state": state, "updated_at": ISO_NOW, "stage": "RECOVERED",
+                      **usage_settlement(claim["execution_generation"], "lease_expired")}
             if end:
                 values.update(result_status=state, completed_at=ISO_NOW,
                               failure_kind="infrastructure", failure_code="lease_retry_exhausted" if not stop else "cancelled")

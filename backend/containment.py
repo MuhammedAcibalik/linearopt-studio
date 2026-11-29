@@ -136,6 +136,11 @@ class Domain:
             "hard_memory_limit_bytes": self.limit, "hard_memory_current_bytes": int(self.read("memory.current")),
             "hard_memory_peak_bytes": int(self.read("memory.peak")), "oom_kills": events.get("oom_kill", 0),
             "oom_events": events.get("oom", 0)}
+        try:
+            cpu = dict(line.split() for line in self.read("cpu.stat").splitlines())
+            self.last["cgroup_cpu_observed_us"] = int(cpu["usage_usec"])
+        except (OSError, ValueError, KeyError):
+            pass  # CPU telemetry may be absent. Resource enforcement is unaffected.
         return self.last
 
     def cleanup(self):

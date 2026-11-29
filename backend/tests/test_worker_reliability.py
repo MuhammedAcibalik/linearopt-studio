@@ -66,6 +66,33 @@ def test_two_workers_claim_one_job(store, api, iteration):
     assert store.jobs.find_one({"id": job["id"]})["attempt"] == 1
 
 
+@pytest.mark.parametrize("recovered", [False, True])
+def test_usage_receipts_keep_each_fenced_generation_without_double_settlement(store, api, recovered):
+    first = store.claim(seed(store, api), "first-worker")
+    if recovered:
+        expire(store, first)
+        assert store.recover()["recovered"] == 1
+    else:
+        assert store.fail(first, "synthetic_failure", retryable=True,
+                          metrics={"duration_s": 1.25, "execution_peak_rss_bytes": 512})
+    settled = store.jobs.find_one({"id": first["id"]})
+    second = store.claim(settled, "replacement")
+    assert second
+    assert not store.finish(first, {"status": "UNKNOWN"}, {"duration_s": 9})
+    assert store.finish(second, {"status": "UNKNOWN"}, {
+        "duration_s": 2.5, "cgroup_cpu_observed_us": 456, "hard_memory_peak_bytes": False, "confidential": 123,
+    })
+    assert not store.finish(second, {"status": "UNKNOWN"}, {"duration_s": 8})
+    record = store.jobs.find_one({"id": first["id"]})["usage_receipts_v1"]
+    assert set(record) == {"g1", "g2"}
+    assert record["g1"] == settled["usage_receipts_v1"]["g1"]
+    assert record["g1"]["outcome"] == ("lease_expired" if recovered else "retry")
+    assert record["g1"].get("duration_ms") == (None if recovered else 1250)
+    assert record["g2"]["outcome"] == "completed" and record["g2"]["duration_ms"] == 2500
+    assert record["g2"]["cgroup_cpu_observed_us"] == 456
+    assert set(record["g2"]) == {"claimed_at", "settled_at", "outcome", "duration_ms", "cgroup_cpu_observed_us"}
+
+
 @pytest.mark.parametrize("iteration", range(6))
 def test_recovery_and_stale_mutations_are_fenced(store, api, iteration):
     first = store.claim(seed(store, api), "old-worker")
@@ -988,8 +1015,46 @@ def test_reaper_retires_dead_root_but_preserves_paused_live_owners_result_files(
         pool.reap()
         entry = api.db.worker_resources.find_one({"id": "retirement-test"})["entries"][key]
         assert entry["retired"] and entry["memory_bytes"] == entry["cpu_units"] == 0
+        assert not pool.reserve(key, {"memory_bytes": 100 * MIB, "cpu_units": 1000})
         assert private.exists()
         assert pool.release(key)
+
+
+def test_resource_reservation_fences_retries_namespaces_and_root_replacement(store, api, monkeypatch):
+    import containment
+    from worker_resources import Capacity, MIB, ResourcePool
+
+    resource = "reservation-owner-test"
+    key = str(uuid.uuid4())
+    cap = Capacity(8 * 1024 * MIB, 0, 8 * 1024 * MIB, 4000, True)
+    budget = {"memory_bytes": 100 * MIB, "cpu_units": 1000}
+    owner = ResourcePool(api.db, identifier=resource)
+    other = ResourcePool(api.db, identifier=resource)
+    other.namespace += 1
+    assert owner.reserve(key, budget, cap)
+    assert owner.reserve(key, budget, cap)
+    assert not owner.reserve(key, {**budget, "cpu_units": 999}, cap)
+    assert not other.reserve(key, budget, cap)
+    assert not other.register(key, os.getpid())
+    assert not other.bind_containment(key, {"inode": 7})
+    assert not other.release(key)
+    assert other.reap() == 0
+    assert owner.summary() == {"reserved_memory_bytes": 100 * MIB, "reserved_cpu_units": 1000}
+    assert owner.bind_containment(key, {"inode": 7})
+    assert not owner.bind_containment(key, {"inode": 8})
+    assert not owner.register(key, os.getpid(), {"inode": 8})
+    assert owner.register(key, os.getpid(), {"inode": 7})
+    assert owner.register(key, os.getpid(), {"inode": 7})
+    assert not owner.register(key, os.getppid(), {"inode": 7})
+    assert not owner.reserve(key, budget, cap)
+    stale = api.db.worker_resources.find_one({"id": resource})["entries"][key]
+    api.db.worker_resources.update_one({"id": resource}, {"$set": {f"entries.{key}.root_start": stale["root_start"] + 1}})
+    monkeypatch.setattr(containment, "reap", lambda *_: True)
+    assert not owner._release(key, stale)
+    assert owner.summary()["reserved_memory_bytes"] == 100 * MIB
+    assert owner.release(key)
+    assert owner.release(key)
+    assert owner.summary() == {"reserved_memory_bytes": 0, "reserved_cpu_units": 0}
 
 
 def test_dead_owner_reaper_removes_only_its_private_temporary_execution_directory(store, api):

@@ -425,21 +425,31 @@ class ResourcePool:
         except DuplicateKeyError:
             pass
 
+    def _owner(self):
+        return {"owner_pid": self.owner["pid"], "owner_start": self.owner["start"], "namespace": self.namespace}
+
+    def _owned_entry(self, execution_id):
+        path = f"entries.{execution_id}"
+        return {"id": self.identifier, **{f"{path}.{field}": value for field, value in self._owner().items()}}
+
     def reserve(self, execution_id, budget, cap=None):
         cap = cap or capacity()
+        cpu = min(budget["cpu_units"], cap.cpu_units)
+        expected = {"execution_id": execution_id, **self._owner(),
+                    "memory_bytes": budget["memory_bytes"], "cpu_units": cpu}
         for _ in range(30):
             doc = self.c.find_one({"id": self.identifier})
             entries = dict(doc["entries"])
             if execution_id in entries:
-                return True
-            cpu = min(budget["cpu_units"], cap.cpu_units)
+                # A retry can acknowledge the same tentative reservation.
+                # An already registered, retired, or foreign nonce cannot
+                # reserve a second execution.
+                return entries[execution_id] == expected
             if sum(e["memory_bytes"] for e in entries.values()) + budget["memory_bytes"] > cap.budget_bytes or \
                     sum(e["cpu_units"] for e in entries.values()) + cpu > cap.cpu_units or \
                     budget["memory_bytes"] > cap.available_bytes or (not cap.reliable and entries):
                 return False
-            entries[execution_id] = {"execution_id": execution_id, "owner_pid": self.owner["pid"],
-                "owner_start": self.owner["start"], "namespace": self.namespace,
-                "memory_bytes": budget["memory_bytes"], "cpu_units": cpu}
+            entries[execution_id] = expected
             res = self.c.update_one({"id": self.identifier, "revision": doc["revision"]},
                 {"$set": {"entries": entries}, "$inc": {"revision": 1}})
             if res.matched_count:
@@ -450,18 +460,24 @@ class ResourcePool:
         p = process_info(pid)
         if not p:
             return False
-        values = {f"entries.{execution_id}.root_pid": pid, f"entries.{execution_id}.root_start": p["start"]}
+        path = f"entries.{execution_id}"
+        values = {f"{path}.root_pid": pid, f"{path}.root_start": p["start"]}
+        query = {**self._owned_entry(execution_id), f"{path}.retired": {"$ne": True},
+                 "$or": [{f"{path}.root_pid": {"$exists": False}},
+                         {f"{path}.root_pid": pid, f"{path}.root_start": p["start"]}]}
         if containment_identity is not None:
-            values[f"entries.{execution_id}.containment"] = containment_identity
-        return bool(self.c.update_one({"id": self.identifier, f"entries.{execution_id}.owner_pid": self.owner["pid"],
-                f"entries.{execution_id}.owner_start": self.owner["start"]},
+            values[f"{path}.containment"] = containment_identity
+            query["$and"] = [{"$or": [{f"{path}.containment": {"$exists": False}},
+                                     {f"{path}.containment": containment_identity}]}]
+        return bool(self.c.update_one(query,
             {"$set": values,
              "$inc": {"revision": 1}}).matched_count)
 
     def bind_containment(self, execution_id, identity):
         from pymongo.errors import PyMongoError
-        query = {"id": self.identifier, f"entries.{execution_id}.owner_pid": self.owner["pid"],
-                 f"entries.{execution_id}.owner_start": self.owner["start"]}
+        path = f"entries.{execution_id}"
+        query = {**self._owned_entry(execution_id), f"{path}.root_pid": {"$exists": False},
+                 "$or": [{f"{path}.containment": {"$exists": False}}, {f"{path}.containment": identity}]}
         try:
             return bool(self.c.update_one(query, {"$set": {f"entries.{execution_id}.containment": identity},
                                                   "$inc": {"revision": 1}}).matched_count)
@@ -472,16 +488,23 @@ class ResourcePool:
             raise
 
     def release(self, execution_id):
+        doc = self.c.find_one({"id": self.identifier}) or {}
+        entry = doc.get("entries", {}).get(execution_id)
+        if entry is None:
+            return True
+        if any(entry.get(field) != value for field, value in self._owner().items()):
+            return False
+        return self._release(execution_id, entry)
+
+    def _release(self, execution_id, entry):
         if marked_processes(execution_id):
             return False
         from containment import reap
-        doc = self.c.find_one({"id": self.identifier}) or {}
-        entry = doc.get("entries", {}).get(execution_id, {})
         if not reap(execution_id, entry.get("containment")):
             return False
-        self.c.update_one({"id": self.identifier, f"entries.{execution_id}": {"$exists": True}},
-            {"$unset": {f"entries.{execution_id}": ""}, "$inc": {"revision": 1}})
-        return True
+        path = f"entries.{execution_id}"
+        return bool(self.c.update_one({"id": self.identifier, path: entry},
+            {"$unset": {path: ""}, "$inc": {"revision": 1}}).matched_count)
 
     def summary(self):
         doc = self.c.find_one({"id": self.identifier}) or {"entries": {}}
@@ -503,12 +526,12 @@ class ResourcePool:
                 if root_gone and not marked_processes(key) and empty(entry.get("containment")) and not entry.get("retired"):
                     # Free compute capacity, retain the live owner's files/entry until it resumes.
                     # An execution launches exactly one root; a retired nonce is never relaunched.
-                    self.c.update_one({"id": self.identifier, f"entries.{key}.root_start": entry["root_start"]},
+                    self.c.update_one({"id": self.identifier, f"entries.{key}": entry},
                         {"$set": {f"entries.{key}.retired": True, f"entries.{key}.memory_bytes": 0,
                                   f"entries.{key}.cpu_units": 0}, "$inc": {"revision": 1}})
                 continue
             terminate_execution(key, root_pid=entry.get("root_pid"), root_start=entry.get("root_start"))
-            if self.release(key):
+            if self._release(key, entry):
                 cleanup_abandoned_files(key)
                 reaped += 1
         return reaped
