@@ -11,7 +11,7 @@ from time import monotonic
 from . import exact_graph_pricing as pricing, exact_plan_guard as guard
 from .canonical import objective_key
 from .branch_price_proof import FORMAT
-from .exact_column_pool import MAX_COLUMNS, MAX_ROUNDS, SCALE, master_matrices
+from .exact_column_pool import MAX_COLUMNS, MAX_ROUNDS, SCALE
 from .price_penalty_proof import FIELDS
 
 MAX_NODES = 32
@@ -19,8 +19,8 @@ MAX_NODES = 32
 
 def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic):
     """Split fractional pattern multiplicities, repricing every child face."""
+    import highspy
     import numpy as np
-    from scipy.optimize import linprog
 
     if type(node_limit) is not int or not 1 <= node_limit <= MAX_NODES:
         raise ValueError("invalid_branch_node_limit")
@@ -28,7 +28,7 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic):
     objective = cp["objectives"][0]
     result = {"status": "unknown", "plan": None, "levels_proven": 0, "search_complete": False,
               "nodes": 0, "branches": 0, "priced_children": 0, "frontier": None, "columns": 0,
-              "bound_prunes": 0, "structural_prunes": 0}
+              "bound_prunes": 0, "structural_prunes": 0, "master_builds": 0, "master_solves": 0}
     if not 1 <= len(parts) <= 24 or not 1 <= len(stocks) <= 12 or objective not in FIELDS:
         return result
     if sum(p["d"] for p in parts)*max(1, *(s["L"] for s in stocks), *(s["cost"] for s in stocks)) >= 2**52:
@@ -36,7 +36,7 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic):
 
     demands = [p["d"] for p in parts]
     finite = {j: i for i, j in enumerate(j for j, stock in enumerate(stocks) if stock["avail"] is not None)}
-    quotas = np.array([stocks[j]["avail"] for j in finite], dtype=np.float64)
+    quotas = [stocks[j]["avail"] for j in finite]
     costs = [1 if objective == "stock_count" else s[FIELDS[objective]] for s in stocks]
     active = []
     max_use = {}
@@ -77,24 +77,69 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic):
         return False
 
     def node(restrictions):
+        # One restricted master per branch face. Native simplex keeps its
+        # basis as we price and append columns. New faces inherit signatures,
+        # but rebuild bounds so sibling restrictions never leak.
+        n = len(demands)
+        model = highspy.Highs()
+        ok = highspy.HighsStatus.kOk
+        ints = lambda values: np.asarray(values, dtype=np.int32)
+        floats = lambda values: np.asarray(values, dtype=np.float64)
+        for name, value in (("output_flag", False), ("threads", 1), ("random_seed", 0), ("solver", "simplex")):
+            if model.setOptionValue(name, value) != ok:
+                return None
+        if model.addRows(n + len(finite), floats(demands + [-highspy.kHighsInf] * len(finite)),
+                         floats(demands + quotas), 0, ints([]), ints([]), floats([])) != ok:
+            return None
+        positions = ints(range(n))
+        zeros = floats([0] * n)
+        ones = floats([1] * n)
+        if model.addCols(n, ones, zeros, floats(demands), n, positions, positions, ones) != ok:
+            return None
+        result["master_builds"] += 1
+        loaded = 0
         shortage = True
         priced_child = False
         for _ in range(MAX_ROUNDS):
             checkpoint()
             uses = [restrictions.get(sig, (0, max_use[sig])) for sig in active]
-            a, b = master_matrices(active, len(parts), finite, checkpoint, shortage=shortage)
-            purchase = [costs[j] for j, _ in active]
-            objective_costs = [0]*len(active) + [1]*len(parts) if shortage else purchase
-            lp = linprog(objective_costs, A_ub=b if finite else None, b_ub=quotas if finite else None,
-                         A_eq=a, b_eq=demands,
-                         bounds=uses + ([(0, d) for d in demands] if shortage else []),
-                         method="highs", options={"time_limit": max(.001, deadline-clock())})
-            if lp.status != 0 or lp.x is None or not all(isfinite(value) for value in lp.x):
+            if loaded < len(active):
+                starts, rows, coeffs = [], [], []
+                for j, pattern in active[loaded:]:
+                    checkpoint()
+                    starts.append(len(rows))
+                    for i, quantity in pattern:
+                        rows.append(i)
+                        coeffs.append(quantity)
+                    if j in finite:
+                        rows.append(n + finite[j])
+                        coeffs.append(1)
+                bounds = uses[loaded:]
+                costs_added = [0 if shortage else costs[j] for j, _ in active[loaded:]]
+                if model.addCols(len(bounds), floats(costs_added), floats([lo for lo, _ in bounds]),
+                                 floats([hi for _, hi in bounds]), len(rows), ints(starts),
+                                 ints(rows), floats(coeffs)) != ok:
+                    return None
+                loaded = len(active)
+            checkpoint()
+            if model.setOptionValue("time_limit", max(.001, deadline-clock())) != ok:
                 return None
-            if shortage and max(lp.x[len(active):], default=0.) <= 1e-7:
+            result["master_solves"] += 1
+            if model.run() != ok or model.getModelStatus() != highspy.HighsModelStatus.kOptimal:
+                return None
+            solution = model.getSolution()
+            if (not solution.value_valid or not solution.dual_valid
+                    or not all(isfinite(v) for v in solution.col_value)):
+                return None
+            if shortage and max(solution.col_value[:n], default=0.) <= 1e-7:
                 shortage = False
+                if (model.changeColsBounds(n, positions, zeros, zeros) != ok
+                        or model.changeColsCost(n, positions, zeros) != ok
+                        or model.changeColsCost(loaded, ints(range(n, n + loaded)),
+                                               floats([costs[j] for j, _ in active])) != ok):
+                    return None
                 continue
-            y, z = lp.eqlin.marginals, lp.ineqlin.marginals
+            y, z = solution.row_dual[:n], solution.row_dual[n:]
             if not all(isfinite(v) for v in (*y, *z)):
                 return None
             profits = [floor(Fraction(str(v))*SCALE) for v in y]
@@ -124,7 +169,7 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic):
                 lower += reduced*(lo if reduced >= 0 else hi)
             leaf = {"scale": SCALE, "profits": profits,
                     "penalties": [rarity.get(j, 0) for j in range(len(stocks))]}
-            return lp.x, -(-lower//SCALE), leaf
+            return solution.col_value[n:], -(-lower//SCALE), leaf
         return None
 
     while pending and result["nodes"] < node_limit and clock() < deadline:

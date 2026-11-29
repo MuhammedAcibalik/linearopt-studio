@@ -1,7 +1,7 @@
 """Integration tests against real canonical, ledger and independent certifier."""
 import time
 import pytest
-from optimization import certification, exact_residual_exchange, exact_plan_guard, price_penalty_proof
+from optimization import certification, exact_residual_exchange, exact_plan_guard, hub, price_penalty_proof, sparse_plan
 from optimization.canonical import ProblemIn, canonicalize, objective_key
 from optimization.exact_k_budget import Budget
 
@@ -49,11 +49,66 @@ def test_exchange_real_physical_guard_and_objective_key():
     assert objective_key(cp["objectives"], early.values) < objective_key(cp["objectives"], base.values)
 
 
+@pytest.mark.parametrize("sparse", [False, True])
+def test_industrial_exchange_conserves_purchase_codes_and_replays_prefix(sparse, monkeypatch):
+    from collections import Counter
+    from itertools import product
+
+    cp = canonicalize(ProblemIn(
+        stocks=[dict(code="S", length_mm=10, quantity=4, unit_cost=2)],
+        parts=[dict(code=code, length_mm=length, quantity=2)
+               for code, length in zip("ABCD", (1, 3, 2, 2), strict=True)],
+        rules=dict(kerf_mm=1, head_trim_mm=0, tail_trim_mm=0, min_remnant_mm=5),
+        constraints=[dict(type="max_pieces_per_pattern", value=2)],
+        objectives=["stock_count", "scrap_length", "distinct_patterns"],
+    ))
+    first = tuple(int(part["code"] in "AB") for part in cp["parts"])
+    second = tuple(1 - count for count in first)
+    original = [(0, first, 2), (0, second, 2)]
+    if sparse:
+        records = [(stock, tuple((i, count) for i, count in enumerate(counts) if count), qty)
+                   for stock, counts, qty in original]
+        original = sparse_plan.decode(cp, sparse_plan.payload(cp, records))
+    pub, report, key = hub._evaluate(cp, original)
+    assert report["valid"]
+    proof = certification.certify(cp, key, enumerate_small=False)
+    assert proof["levels_proven"] == 1
+    entry = dict(solver="constructive", plan=original, published=pub, report=report, key=key)
+    improved, replay = hub._refine_residual(cp, entry, proof, time.monotonic() + 2, lambda: False)
+    assert improved is not entry
+    assert improved["report"]["valid"] and replay["levels_proven"] >= 1
+    assert certification.evaluate_certificates(cp, replay["certificates"], improved["key"])["levels_proven"] >= 1
+    assert sum(row["repetitions"] for row in improved["published"]["patterns"] if row["stock"] == "S") == 4
+
+    # Independent exhaustive two-bar face, including substitution between
+    # the two equally long but differently identified codes.
+    demand = Counter(code for code in "ABCD" for _ in range(2))
+    actual = Counter()
+    for row in improved["published"]["patterns"]:
+        actual.update({code: row["repetitions"] * count for code, count in row["counts"].items()})
+    assert actual == demand
+    lengths = {p["code"]: p["l"] for p in cp["parts"]}
+    expected = []
+    for pair in product("ABCD", repeat=2):
+        if pair[0] == pair[1]:
+            continue
+        other = sorted(set("ABCD") - set(pair))
+        remaining = [1000 - 2 * 100 - sum(lengths[code] for code in bar) for bar in (pair, other)]
+        expected.append(2 * (2000 - sum(lengths.values()) - sum(r for r in remaining if r >= 500)))
+    assert improved["key"][:2] == (4, min(expected))
+
+    def fail_replay(*args):
+        raise certification.Uncertified("simulated_replay_stop")
+
+    monkeypatch.setattr(certification, "replay_on_primal", fail_replay)
+    assert hub._refine_residual(cp, entry, proof, time.monotonic() + 2, lambda: False) == (entry, proof)
+    assert hub._refine_residual(cp, entry, proof, time.monotonic() + 2, lambda: True) == (entry, proof)
+
+
 def test_independent_branch_tree_replays_and_rejects_incomplete_or_forged_faces():
     from copy import deepcopy
     from optimization import exact_branch_price
 
-    pytest.importorskip("scipy.optimize")
     cp = canonicalize(ProblemIn(
         stocks=[dict(code="S", length_mm=10, quantity=2)],
         parts=[dict(code=code, length_mm=5, quantity=1) for code in ("A", "B", "C")],

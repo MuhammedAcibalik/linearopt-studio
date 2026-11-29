@@ -285,7 +285,6 @@ def test_branch_price_reprices_fractional_pattern_on_each_face():
     from time import monotonic
     from optimization import exact_branch_price
 
-    pytest.importorskip("scipy.optimize")
     cp = {
         "parts": [{"code": code, "material": "M", "l": 5, "w": 5, "d": 1} for code in ("A", "B", "C")],
         "stocks": [{"code": "S", "material": "M", "L": 10, "C": 10, "W": 10, "cost": 1, "avail": 2}],
@@ -298,6 +297,7 @@ def test_branch_price_reprices_fractional_pattern_on_each_face():
     assert stopped["status"] == "unknown" and not stopped["search_complete"]
     found = exact_branch_price.solve(cp, monotonic()+3)
     assert found["branches"] >= 1 and found["priced_children"] >= 1
+    assert 0 < found["master_builds"] <= found["nodes"] < found["master_solves"]
     assert found["frontier"] == 0
     assert found["research_root_lower"] == 2
     assert found["status"] == "feasible" and found["levels_proven"] == 0 and not found["search_complete"]
@@ -309,7 +309,6 @@ def test_completed_branch_primary_matches_independent_oracle(seed):
     from time import monotonic
     from optimization import exact_branch_price
 
-    pytest.importorskip("scipy.optimize")
     cp = fixture(seed)
     result = exact_branch_price.solve(cp, monotonic()+2)
     assert not result["search_complete"] and result["levels_proven"] == 0

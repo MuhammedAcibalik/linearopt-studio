@@ -6,10 +6,114 @@ No stock identity or demand changes; the input is an already checked plan.
 from collections import Counter
 
 from .exact_k_budget import Stop
+from .sparse_plan import SparsePlan, decode, payload
 
 MAX_ROWS = 96
 MAX_TYPES = 128
 MAX_MOVES = 12
+MAX_SPARSE_ROWS = 2_048
+MAX_SPARSE_CELLS = 1_250_000
+
+
+def refine_large(cp, plan, budget, is_cancelled):
+    """Concentrate reusable remainder without changing any stock purchase.
+
+    Search only occupied codes, with one-piece moves and swaps. A pair's
+    combined slack bounds its possible gain before visiting any code pairs.
+    """
+    width = len(cp["parts"])
+    source = plan.rows if isinstance(plan, SparsePlan) else plan
+    if not source or len(source) > MAX_SPARSE_ROWS or len(source) * width > MAX_SPARSE_CELLS:
+        return None
+    widths = [part["w"] for part in cp["parts"]]
+    stocks = cp["stocks"]
+    kerf, threshold = cp["rules"]["k"], cp["rules"]["rmin"]
+    max_pieces = cp["constraints"].get("max_pieces_per_pattern", sum(p["d"] for p in cp["parts"]))
+    if not threshold:
+        return None
+
+    def reusable(slack):
+        remainder = slack - kerf
+        return remainder if remainder >= threshold else 0
+
+    def variant(pattern, remove, add):
+        stock, pairs = pattern
+        counts = dict(pairs)
+        if remove >= 0:
+            counts[remove] -= 1
+        if add >= 0:
+            counts[add] = counts.get(add, 0) + 1
+        return stock, tuple(sorted((index, count) for index, count in counts.items() if count))
+
+    rows = Counter()
+    for stock, counts, repetitions in source:
+        budget.tick()
+        pairs = counts if isinstance(plan, SparsePlan) else tuple(
+            (i, count) for i, count in enumerate(counts) if count
+        )
+        rows[stock, pairs] += repetitions
+    changed = False
+    for _ in range(MAX_MOVES):
+        if is_cancelled():
+            return None
+        best = None
+        gain = 0
+        exhausted = False
+        try:
+            data = {}
+            for pattern in rows:
+                stock, counts = pattern
+                budget.tick(len(counts))
+                slack = stocks[stock]["C"] - sum(widths[i] * count for i, count in counts)
+                data[pattern] = slack, sum(count for _, count in counts), reusable(slack)
+            ordered = sorted(rows, key=lambda pattern: (-data[pattern][0], -rows[pattern], pattern))
+            for index, left in enumerate(ordered):
+                if is_cancelled():
+                    return None
+                x, nx, rx = data[left]
+                if x + x < threshold + kerf:
+                    break
+                left_codes = (-1, *(i for i, _ in left[1]))
+                for right_index in range(index + 1, len(ordered)):
+                    budget.tick()
+                    right = ordered[right_index]
+                    y, ny, ry = data[right]
+                    if x + y < threshold + kerf:
+                        break
+                    if stocks[left[0]]["material"] != stocks[right[0]]["material"]:
+                        continue
+                    repetitions = min(rows[left], rows[right])
+                    if (x + y - kerf - rx - ry) * repetitions <= gain:
+                        continue
+                    right_codes = (-1, *(i for i, _ in right[1]))
+                    for a in left_codes:
+                        for b in right_codes:
+                            budget.tick()
+                            if a == b or not 1 <= nx - (a >= 0) + (b >= 0) <= max_pieces:
+                                continue
+                            if not 1 <= ny - (b >= 0) + (a >= 0) <= max_pieces:
+                                continue
+                            shift = (widths[a] if a >= 0 else 0) - (widths[b] if b >= 0 else 0)
+                            if -x <= shift <= y:
+                                improvement = repetitions * (reusable(x + shift) + reusable(y - shift) - rx - ry)
+                                if improvement > gain:
+                                    gain, best = improvement, (left, right, a, b, repetitions)
+        except Stop:
+            exhausted = True
+        if not best:
+            break
+        left, right, a, b, repetitions = best
+        rows[left] -= repetitions
+        rows[right] -= repetitions
+        rows[variant(left, a, b)] += repetitions
+        rows[variant(right, b, a)] += repetitions
+        rows = +rows
+        changed = True
+        if exhausted or len(rows) > MAX_SPARSE_ROWS:
+            break
+    if changed and len(rows) <= MAX_SPARSE_ROWS and not is_cancelled():
+        return decode(cp, payload(cp, [(stock, counts, q) for (stock, counts), q in rows.items()]))
+    return None
 
 
 def improve(cp, checked, budget):

@@ -805,6 +805,12 @@ def _finish_proof(cp, proof, key, assessment, rejected):
     return proof
 
 
+def replay_on_primal(cp, proof, key, deadline, is_cancelled):
+    """Rebuild the receipt for a changed primal from the original witnesses."""
+    assessment = evaluate_certificates(cp, proof["certificates"], key, deadline, is_cancelled)
+    return _finish_proof(cp, dict(proof), key, assessment, proof["rejected_evidence"])
+
+
 def _stock_count_profits(cp):
     """Propose cardinality witnesses for limiting long-stock availability."""
     previous = [1] * len(cp["parts"])

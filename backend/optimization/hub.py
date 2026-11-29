@@ -245,8 +245,35 @@ def _complete(cp, res, started, status, best=None, proof=None, *, deadline=None,
     return res
 
 
+def _refine_residual(cp, best, proof, search_end, is_cancelled):
+    """Spend spare budget only on the first independently unproven residual goal."""
+    level = proof["levels_proven"]
+    if (not 0 < level < len(cp["objectives"])
+            or cp["objectives"][level] not in ("scrap_length", "reusable_remnant")):
+        return best, proof
+    from .exact_k_budget import Budget, Stop
+    from .exact_residual_exchange import refine_large
+
+    now = time.monotonic()
+    search_end = min(search_end, now + .32)
+    if search_end - now < .12:
+        return best, proof
+    phase = Budget(min(search_end - .09, now + .20), 200_000)
+    try:
+        plan = refine_large(cp, best["plan"], phase, is_cancelled)
+        if plan is not None and time.monotonic() < search_end and not is_cancelled():
+            pub, report, key = _evaluate(cp, plan)
+            if key is not None and key[:level] == best["key"][:level] and key[level] < best["key"][level]:
+                replay = certification.replay_on_primal(cp, proof, key, search_end, is_cancelled)
+                if replay["levels_proven"] >= level:
+                    return {**best, "plan": plan, "published": pub, "report": report, "key": key}, replay
+    except (Stop, certification.Uncertified, MemoryError, ValueError):
+        pass
+    return best, proof
+
+
 def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=None, *, deadline=None, initial=None,
-             purchase_witness=None, affine_conditions=(), unified=False):
+             purchase_witness=None, affine_conditions=(), unified=False, residual_end=None):
     """Shared production/test aggregation: only independently checked evidence has proof authority."""
     started = started or time.monotonic()
     selection_started = time.monotonic()
@@ -270,6 +297,14 @@ def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=No
         failed = bool(res["attempts"]) and all(a["outcome"] in ("crashed", "error", "timeout", "ipc_error", "resource_limited") for a in res["attempts"])
         return _complete(cp, res, started, "PROVEN_INFEASIBLE" if proof["infeasible"] else "FAILED" if failed else "UNKNOWN",
                          proof=proof, deadline=deadline, is_cancelled=is_cancelled)
+    if residual_end is not None:
+        refined_at = time.monotonic()
+        original = best
+        best, proof = _refine_residual(cp, best, proof, residual_end, is_cancelled)
+        if best is not original:
+            timings["best_incumbent_s"] = round(time.monotonic() - started, 4)
+        timings["industrial_residual_s"] = round(time.monotonic() - refined_at, 6)
+        res["strategy"]["industrial_residual_improved"] = best is not original
     external = [a for a in res["attempts"] if a["solver"] not in ("exact", "cg")]
     res["fallback_activated"] = best["solver"] == "exact" and bool(external) and all(a["outcome"] in ("crashed", "error", "timeout", "ipc_error", "resource_limited", "unknown", "incompatible") or a.get("verified") is False for a in external)
     return _complete(cp, res, started, "FEASIBLE_NOT_PROVEN", best, proof,
@@ -669,8 +704,12 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         result = _complete(cp, res, t0, "GLOBAL_OPTIMAL", best, proof, deadline=deadline, is_cancelled=is_cancelled)
     else:
         conditions = exact_u_proof.proposals(cp, purchase_witness, inc_key) if use_u_proof else ()
+        residual_end = (deadline - .8
+                        if (use_unified and limit >= 5 and len(cp["parts"]) >= 256 and cp["rules"]["rmin"]
+                            and any(o in ("scrap_length", "reusable_remnant") for o in objs)) else None)
         result = finalize(cp, candidates, res, duals, t0, is_cancelled=is_cancelled, deadline=deadline, initial=initial,
-                          purchase_witness=purchase_witness, affine_conditions=conditions, unified=use_unified)
+                          purchase_witness=purchase_witness, affine_conditions=conditions, unified=use_unified,
+                          residual_end=residual_end)
     if "exact" in observations:
         o = observations["exact"]
         o["verified_fallback_completed"] = result.get("best_solver") not in (None, "exact") and bool(
