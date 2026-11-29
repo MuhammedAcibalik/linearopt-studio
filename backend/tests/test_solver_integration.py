@@ -262,6 +262,61 @@ def test_worker_operator_flag_with_real_portfolio_api_and_mongo(api, store, solv
         stop_worker(server)
 
 
+@pytest.mark.parametrize(
+    ("objective_keys", "quantity", "expected_format"),
+    [
+        (["distinct_patterns"], 1000, "support-cover/v1"),
+        (["stock_count", "total_stock_length", "scrap_length"], 4000, "residual-prefix/v1"),
+    ],
+    ids=["original-code-support", "residual-prefix"],
+)
+def test_worker_persists_unified_proof_and_replays_it(api, store, objective_keys, quantity, expected_format):
+    problem = {
+        "stocks": [{"code": "S", "length_mm": 10000}],
+        "parts": [{"code": f"P{i}", "length_mm": 3000, "quantity": quantity} for i in range(3)],
+        "rules": {"kerf_mm": 1, "min_remnant_mm": 2000},
+        "objectives": objective_keys,
+        "constraints": [{"type": "max_pieces_per_pattern", "value": 1}],
+    }
+    server, endpoint = start_api_process(api)
+    worker = None
+    try:
+        with httpx.Client(base_url=endpoint, timeout=10) as http:
+            submitted = http.post(
+                "/api/jobs", headers=api.headers(),
+                json={"name": "Synthetic unified proof", "problem": problem,
+                      "mode": "portfolio", "time_limit_s": 5},
+            )
+            assert submitted.status_code == 201, submitted.text[:500]
+            job_id = submitted.json()["id"]
+            worker = process(api, "worker", {"org_id": "A", "id": job_id},
+                             execution_env={EXACT_RESEARCH_ENV: EXACT_UNIFIED_RESEARCH_MODE})
+            assert worker.stdout.readline().strip() == "READY"
+            doc = wait_for(store, job_id, lambda row: row["state"] in ("COMPLETED", "FAILED"), timeout=20)
+            assert doc["state"] == "COMPLETED", doc.get("failure_code")
+            result = doc["result"]
+            assert result["status"] == "GLOBAL_OPTIMAL"
+            assert result["certification"]["levels_proven"] == len(objective_keys)
+            witness = next(c for c in result["certification"]["certificates"] if c["format"] == expected_format)
+            if expected_format == "support-cover/v1":
+                assert result["attempts"] == []
+                assert result["objective_vector"][0]["value"] == 3
+            else:
+                assert type(witness["prefix"][1]) is Int64
+                assert witness["prefix"] == [quantity * 3, 1000000 * quantity * 3]
+            assert verified(doc["canonical"], result)
+            assert doc["execution_metrics"]["orphans_remaining"] == 0
+            public = http.get(f"/api/jobs/{job_id}", headers=api.headers())
+            assert public.status_code == 200
+            assert public.json()["result"]["status"] == "GLOBAL_OPTIMAL"
+            assert http.get(f"/api/jobs/{job_id}", headers=api.headers("foreign", "B")).status_code == 404
+            wait_for_admission_release(store, doc)
+            receipt(f"unified-{expected_format.split('/')[0]}-worker", persisted_receipt(doc))
+    finally:
+        if worker is not None:
+            stop_worker(worker)
+        stop_worker(server)
+
 def test_q_worker_retains_verified_purchase_refinement(api, store):
     rng = Random(150_901)
     problem = {
