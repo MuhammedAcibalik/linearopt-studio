@@ -86,6 +86,21 @@ def test_signed_pricing_equals_complete_enumeration(seed):
         assert a in expected and sum(c*y for c,y in zip(a,profits))==actual.value
 
 
+def test_signed_pricing_preserves_nonempty_and_excluded_faces():
+    cp = {
+        "parts": [{"material": "A", "w": w, "d": 1} for w in (4, 2, 3)],
+        "stocks": [{"material": "A", "C": 6, "avail": 1}],
+        "constraints": {"max_pieces_per_pattern": 2},
+    }
+    assert pricing.price(cp, 0, [-2, -2, -3]).pattern == ((1, 1),)
+    with pytest.raises(pricing.PricingLimit):
+        pricing.price(cp, 0, [-2, -2, -3], work_limit=2)
+    best = pricing.price(cp, 0, [7, 0, -3])
+    assert (best.value, best.pattern) == (7, ((0, 1),))
+    alternative = pricing.price_excluding(cp, 0, [7, 0, -3], [best.pattern])
+    assert (alternative.value, alternative.pattern) == (7, ((0, 1), (1, 1)))
+
+
 @pytest.mark.parametrize('seed',range(100))
 def test_arc_paths_are_exact_original_code_patterns(seed):
     cp=fixture(seed); graph=af.build(cp); outgoing=defaultdict(list)

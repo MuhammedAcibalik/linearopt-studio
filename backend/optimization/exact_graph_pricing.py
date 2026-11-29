@@ -39,13 +39,26 @@ def price(cp, stock_index, profits, checkpoint=lambda: None, *, state_limit=MAX_
              if p['material'] == stock['material'] and p['w'] <= stock['C']]
     if not items or stock['avail'] == 0:
         return None
+    checkpoint()
+    work = len(items)
+    if work > work_limit:
+        raise PricingLimit('pricing_work_limit')
+    positive = [item for item in items if item[3] > 0]
+    if not positive:
+        # Nonemptiness is the only lower bound on the contents of this bar.
+        i, _, _, value = max(items, key=lambda item: (item[3], -item[1], -item[0]))
+        return Price(value, ((i, 1),), work, 1)
+    # Dropping every nonpositive piece preserves capacity and cardinality
+    # and cannot lower the best value. This is not valid when a specific
+    # resulting signature is excluded, so the branch trie remains separate.
+    items = positive
     unit = gcd(*(w for _, w, _, _ in items))
     cap = stock['C'] // unit
     cardinality = min(cp['constraints'].get('max_pieces_per_pattern', cap), cap)
     # Retain count only if a physical maximum cannot dominate the cap.
     counted = cardinality < cap // min(w // unit for _, w, _, _ in items)
     states = {(0, 0): (0, ())}
-    work, peak = 0, 1
+    peak = 1
     for i, width, demand, profit in items:
         width //= unit
         remaining = min(demand, cap // width, cardinality)
