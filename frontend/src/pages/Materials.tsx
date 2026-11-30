@@ -232,7 +232,7 @@ export default function Materials() {
               <input name="amount_minor" type="number" min={0} max={10**12} step={1} className={inp} />
             </Field>
           </>}
-          <button type="submit" className="button button-primary" disabled={receiving}>{tr ? "Stok girişi" : "Receive stock"}</button>
+          <button type="submit" className="button button-primary self-end" disabled={receiving}>{tr ? "Stok girişi" : "Receive stock"}</button>
           {receiptError && <p role="alert">{receiptError}</p>}
         </form>}
         {inventory.isError ? <QueryState error={errMsg(inventory.error)} retry={() => void inventory.refetch()} />

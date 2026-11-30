@@ -363,8 +363,13 @@ try {
     await page.route("**/api/inventory/production**", (route) => {
       const request = route.request();
       const url = new URL(request.url());
+      if (request.method() === "GET" && url.pathname.endsWith("/cost")) {
+        return route.fulfill({ json: { policy: "per-bar-proportional/v1",
+          planned: { unpriced_bars: 0, currencies: { TRY: { net_material_minor: "200" } } },
+          actual: { unpriced_bars: 0, currencies: { TRY: { production_minor: productionOrder?.state === "completed" ? "200" : "0" } } } } });
+      }
       if (request.method() === "GET") return route.fulfill({ json: { revision, order: productionOrder,
-        required: productionOrder ? [] : [required], lots: productionOrder ? [] : [
+        required: productionOrder ? [] : [required], lots_total: productionOrder ? 0 : 1, lots: productionOrder ? [] : [
           { id: "lot-x", material_code: "AL", length_units: 600000, available: 1, location: "Production rack" },
         ] } });
       assert(request.headers()["idempotency-key"]);
@@ -385,6 +390,8 @@ try {
     await page.getByRole("combobox", { name: /STOCK-X/ }).selectOption("lot-x");
     await page.getByRole("button", { name: "Approve plan and reserve stock" }).click();
     await expect(page.getByText("Approved · Stock reserved")).toBeVisible();
+    const record = page.getByText("Production record", { exact: true });
+    await expect(record).toBeVisible();
     const actual = page.getByLabel(/Actual quantity/);
     await actual.fill("2");
     await page.getByLabel("Remnant storage location").fill("Remnant rack");
@@ -394,8 +401,9 @@ try {
     await actual.fill("1");
     await page.getByRole("button", { name: "Record consumption and complete" }).click();
     await expect(page.getByText("Completed · Stock consumption recorded")).toBeVisible();
+    await expect(page.getByText("TRY · 200 / 200", { exact: true })).toBeVisible();
     if (phase === "after") await page.screenshot({ path: path.join(evidence, "production-handoff.png") });
-    await handoff.press("Enter");
+    await record.press("Enter");
     await page.unroute("**/api/inventory/production**");
     cases.push("production_handoff_verified_lot_and_actual_count");
 
