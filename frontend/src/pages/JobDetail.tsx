@@ -26,23 +26,32 @@ const btn2 = "button";
 
 function Production({ id, orgId }: { id: string; orgId: string }) {
   const { lang, mm, num } = useI18n();
+  const { can } = useWorkspace();
   const tr = lang === "tr";
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [rack, setRack] = useState("");
+  const [lotPage, setLotPage] = useState(0);
+  const [location, setLocation] = useState("");
   const [cutPage, setCutPage] = useState(0);
   const pending = useRef<{ signature: string; key: string } | null>(null);
   const root = "/inventory/production";
   const query = useQuery({
-    queryKey: ["production-handoff", orgId, id],
+    queryKey: ["production-handoff", orgId, id, lotPage, location],
     enabled: open,
     queryFn: async ({ signal }) => (await api.get<Handoff>(`${root}/jobs/${id}`, {
-      headers: { "X-Org-Id": orgId }, signal,
+      headers: { "X-Org-Id": orgId }, signal, params: { offset: lotPage * 100, lot_location: location || undefined },
     })).data,
   });
   const data = query.data;
   const order = data?.order;
+  const costs = useQuery({
+    queryKey: ["production-cost", orgId, order?.id, data?.revision],
+    enabled: open && !!order && can("cost:read"),
+    queryFn: async ({signal}) => (await api.get<components["schemas"]["ProductionCost"]>(
+      `${root}/${order?.id}/cost`, {headers: {"X-Org-Id": orgId}, signal})).data,
+  });
   const sales = useQuery({
     queryKey: ["sales", orgId],
     enabled: open && !!data && !order,
@@ -60,7 +69,7 @@ function Production({ id, orgId }: { id: string; orgId: string }) {
   const remaining = data?.remaining || [];
   const cutOffset = Math.min(cutPage, Math.max(0, Math.ceil(remaining.length / 32) - 1)) * 32;
   const cuts = remaining.slice(cutOffset, cutOffset + 32);
-  const label = tr ? "Üretime aktar" : "Release to production";
+  const label = order ? (tr ? "Üretim kaydı" : "Production record") : (tr ? "Üretime aktar" : "Release to production");
   const save = async (route: string, body: object) => {
     if (!data || busy) return;
     const payload = { ...body, expected_revision: data.revision };
@@ -93,6 +102,29 @@ function Production({ id, orgId }: { id: string; orgId: string }) {
           completed: tr ? "Tamamlandı · Stok tüketimi kaydedildi" : "Completed · Stock consumption recorded",
           cancelled: tr ? "İptal edildi · Rezervasyon kaldırıldı" : "Cancelled · Stock released",
         }[order.state]}</p>}
+        {costs.data?.policy && <dl>
+          <dt>{tr ? "Planlanan / gerçekleşen maliyet (küçük para birimi)" : "Planned / actual cost (minor units)"}</dt>
+          {Object.keys({...costs.data.planned?.currencies, ...costs.data.actual?.currencies}).map((code) =>
+            <dd key={code}>{code} · {costs.data.planned?.currencies[code]?.net_material_minor ?? "—"} / {
+              costs.data.actual?.currencies[code]?.production_minor ?? "—"}</dd>)}
+          <dd>{tr ? "Fiyatsız çubuk" : "Unpriced bars"} · {costs.data.planned?.unpriced_bars} / {costs.data.actual?.unpriced_bars}</dd>
+        </dl>}
+        {data && !order && (location || data.lots_total > 100) && <form className="flex flex-wrap gap-2" onSubmit={(event) => {
+          event.preventDefault();
+          setLocation(String(new FormData(event.currentTarget).get("location")).trim());
+          setRack(""); setLotPage(0);
+        }}>
+          <Field label={tr ? "Tam konum adı" : "Exact location name"}>
+            <input name="location" maxLength={100} className={inp} defaultValue={location} />
+          </Field>
+          <button className="button">{tr ? "Konumu süz" : "Filter location"}</button>
+          <button type="button" className="button" disabled={!lotPage} onClick={() => {
+            setRack(""); setLotPage(lotPage - 1);
+          }}>{tr ? "Önceki lotlar" : "Previous lots"}</button>
+          <button type="button" className="button" disabled={(lotPage + 1) * 100 >= data.lots_total} onClick={() => {
+            setRack(""); setLotPage(lotPage + 1);
+          }}>{tr ? "Sonraki lotlar" : "Next lots"}</button>
+        </form>}
         {data && !order && <form key={data.revision} className="space-y-2" onSubmit={(event) => {
           event.preventDefault();
           const values = new FormData(event.currentTarget);

@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 import core
 from cutting_reports import Pdf, ReportLimit, Workbook, XLSX
+from inventory import InventoryStore, identity as inventory_identity
 from job_store import JobStore, request_fingerprint, submission_id
 from throttling import Throttle
 
@@ -21,6 +22,7 @@ from optimization import hub
 from optimization.canonical import InvalidInput, ProblemIn, UnsupportedConstraint, canonicalize
 import presentation
 import part_import
+import production_cost
 
 router = APIRouter(prefix="/api")
 LEGACY_RESPONSE_LIMIT = 8 * 1024 * 1024
@@ -288,6 +290,19 @@ async def export_cutting_report(jid: str, extension: Literal["pdf", "xlsx"], lan
         for entry in result.get("objective_vector", []):
             if "value" in entry:
                 report.add((entry["key"], entry["value"], ("Kanıtlı" if tr else "Proven") if entry["proven"] else "—"))
+        if p.can("cost:read") and p.can("material:read"):
+            order_id = inventory_identity("production", jid)
+            inventory = await InventoryStore(core.db, p).read(f"orders.{order_id}")
+            order = inventory.get("orders", {}).get(order_id, {})
+            if accounting := order.get("accounting"):
+                book = production_cost.present(accounting)
+                report.add(("Üretim maliyeti" if tr else "Production cost",
+                            "Küçük para birimi" if tr else "Minor units"))
+                for key, title in (("planned", "Planlanan" if tr else "Planned"),
+                                   ("actual", "Gerçekleşen" if tr else "Actual")):
+                    report.add((title, "Fiyatsız çubuk" if tr else "Unpriced bars", book[key]["unpriced_bars"]))
+                    for currency, fields in book[key]["currencies"].items():
+                        report.add((title, currency, fields.get("production_minor", fields.get("net_material_minor", "—"))))
         report.add(("Desen", "Stok", "Stok boyu (mm)", "Tekrar", "Parça", "Çubuk başına", "Parça (mm)", "Artık (mm)", "Fire (mm)")
                    if tr else ("Pattern", "Stock", "Stock length (mm)", "Repetitions", "Part", "Pieces per bar", "Part (mm)", "Remnant (mm)", "Scrap (mm)"))
         for offset in range(0, first["total"], MAX_PAGE_PATTERNS):

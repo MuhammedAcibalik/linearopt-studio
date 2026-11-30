@@ -207,7 +207,29 @@ jobs:
                     "remaining_descendants", "unrelated_container_healthy", "privileged", "boundary")
           print("::notice title=Kernel OOM evidence::" + json.dumps({k: result[k] for k in fields}, sort_keys=True))
           PYTHON
+      - name: Start an isolated transaction test replica set
+        timeout-minutes: 2
+        run: |
+          replica="${MONGODB_CONTAINER}-inventory"
+          docker run --detach --name "$replica" --network "container:$MONGODB_CONTAINER" --memory 1g \
+            "$MONGO_IMAGE" --port 27028 --bind_ip_all --replSet lo017 --wiredTigerCacheSizeGB 0.25
+          for attempt in $(seq 1 30); do
+            if docker exec "$replica" mongosh --quiet --port 27028 --eval 'db.adminCommand({ping:1}).ok'; then break; fi
+            sleep 2
+          done
+          docker exec "$replica" mongosh --quiet --port 27028 --eval '
+            if (rs.initiate({_id:"lo017",members:[{_id:0,host:"127.0.0.1:27028"}]}).ok !== 1) quit(1);
+          '
+          for attempt in $(seq 1 30); do
+            if docker exec "$replica" mongosh --quiet --port 27028 --eval '
+              if (!db.hello().isWritablePrimary) quit(1);
+            '; then exit 0; fi
+            sleep 2
+          done
+          exit 1
       - name: Test isolated structural Exact, authorization, integrity, workers and mathematical certification
+        env:
+          RUN_INVENTORY_REPLICA_TESTS: '1'
         run: |
           bash backend/scripts/ci_backend.sh 2>&1 | tee "$RUNNER_TEMP/backend-execution.log"
       - name: Qualify the full Exact research portfolio when requested
@@ -369,6 +391,7 @@ jobs:
           name: synthetic-backend-results
           path: |
             ${{ runner.temp }}/backend-results.xml
+            ${{ runner.temp }}/inventory-replica.xml
             ${{ runner.temp }}/exact-full-portfolio.xml
             ${{ runner.temp }}/exact-integration/*.json
             ${{ runner.temp }}/development-soak.json
@@ -386,6 +409,9 @@ jobs:
       - name: Remove only this job's disposable MongoDB
         if: always()
         run: |
+          if docker container inspect "${MONGODB_CONTAINER}-inventory" >/dev/null 2>&1; then
+            docker rm --force --volumes "${MONGODB_CONTAINER}-inventory"
+          fi
           if docker container inspect "${MONGODB_CONTAINER}-recovery" >/dev/null 2>&1; then
             docker rm --force --volumes "${MONGODB_CONTAINER}-recovery"
           fi

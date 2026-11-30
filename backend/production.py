@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 
 from fastapi import HTTPException
+import production_cost
 
 
 def identity(*parts):
@@ -42,6 +43,9 @@ def remnant_record(order, lot, length, quantity, location, run_id=None):
                 source_job_id=order["job_id"])
     if run_id:
         spec["source_run_id"] = run_id
+    if basis := lot.get("unit_cost"):
+        spec["unit_cost"] = {"currency": basis["currency"],
+            "amount_minor": production_cost.proportional(basis["amount_minor"], length, lot["length_units"])}
     return lot_record(lot_id, spec)
 
 
@@ -67,18 +71,23 @@ def pattern_manifest(patterns, stock):
     return manifest
 
 
-def pattern_snapshot(plan):
+def pattern_snapshot(plan, *, include_scrap=False):
     patterns = {row["id"]: {
         "stock_code": row["stock"], "repetitions": row["repetitions"],
         "counts": row["counts"], "remnant_units": row["metrics"]["remnant"],
     } for row in plan["patterns"]}
     if len(patterns) != len(plan["patterns"]):
         raise ValueError("Repeated cutting pattern identity")
+    if include_scrap:
+        for row in plan["patterns"]:
+            patterns[row["id"]]["scrap_units"] = row["metrics"]["scrap"]
     return patterns
 
 
 def progress(order):
     planned = Counter({(row["pattern_id"], row["lot_id"]): row["repetitions"] for row in order["manifest"]})
+    if "_executed" in order:
+        return planned, Counter({(row["pattern_id"], row["lot_id"]): row["repetitions"] for row in order["_executed"]})
     executed = Counter()
     for run in order["runs"].values():
         for row in run["cuts"]:
@@ -106,7 +115,11 @@ def record_run(lots, order, movement_id, cuts, location):
     for (lot_id, length), quantity in remnants.items():
         remnant = remnant_record(order, lots[lot_id], length, quantity, location, movement_id)
         lots[remnant["id"]] = remnant
-    order["runs"][movement_id] = {"cuts": cuts, "parts": dict(parts), "location": location}
+    run = {"cuts": cuts, "parts": dict(parts), "location": location}
+    if "accounting" in order:
+        run["cost"] = production_cost.material(lots, order["patterns"], cuts)
+        production_cost.add(order["accounting"]["actual"], run["cost"])
+    order["runs"][movement_id] = run
     executed.update(requested)
     order["state"] = "completed" if executed == planned else "partially_completed"
     order["actual_bars"] = executed.total()

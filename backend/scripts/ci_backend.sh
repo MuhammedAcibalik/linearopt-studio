@@ -41,7 +41,7 @@ fi
   --mount "type=bind,src=$RUNNER_TEMP/mongodb-tools,dst=/run/mongodb-tools,readonly" \
   --mount "type=bind,src=$RUNNER_TEMP/prometheus-tools,dst=/run/prometheus-tools,readonly" \
   --workdir "$GITHUB_WORKSPACE/backend" \
-  --env RUNNER_TEMP --env RUN_FULL_EXACT_PORTFOLIO="$ci_full_portfolio" --env RUN_PERF_BENCHMARK --env RUN_DEVELOPMENT_SOAK --env PYTHONDONTWRITEBYTECODE=1 \
+  --env RUNNER_TEMP --env RUN_FULL_EXACT_PORTFOLIO="$ci_full_portfolio" --env RUN_PERF_BENCHMARK --env RUN_DEVELOPMENT_SOAK --env RUN_INVENTORY_REPLICA_TESTS --env PYTHONDONTWRITEBYTECODE=1 \
   --env AUTHZ_TEST_MONGO_URL=mongodb://127.0.0.1:27018 --env MONGO_URL=mongodb://127.0.0.1:27018 \
   --env RECOVERY_TEST_MONGO_URL=mongodb://127.0.0.1:27019 \
   --env PROMETHEUS_BIN=/run/prometheus-tools/prometheus --env PROMTOOL_BIN=/run/prometheus-tools/promtool \
@@ -95,6 +95,10 @@ for filename in ("backend-structural.xml", "backend-other.xml"):
 ElementTree.ElementTree(report).write(directory / "backend-results.xml", encoding="utf-8", xml_declaration=True)
 PYTHON
     if [ "$test_status" -ne 0 ]; then exit "$test_status"; fi
+    if [ "${RUN_INVENTORY_REPLICA_TESTS:-0}" = 1 ]; then
+      /tmp/linearopt-ci-python/bin/python -m pytest tests/test_inventory_partition.py \
+        -q --tb=short -p no:cacheprovider --junitxml="$RUNNER_TEMP/inventory-replica.xml"
+    fi
     if [ "${RUN_PERF_BENCHMARK:-0}" = 1 ]; then
       /tmp/linearopt-ci-python/bin/python scripts/benchmark_industrial.py \
         --output "$RUNNER_TEMP/industrial-performance.json" --label hosted-committed-code \

@@ -234,6 +234,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/inventory/production/{order_id}/cost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Order Cost */
+        get: operations["order_cost_api_inventory_production__order_id__cost_get"];
+        put?: never;
+        /** Post Order Cost */
+        post: operations["post_order_cost_api_inventory_production__order_id__cost_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/inventory/production/{order_id}/runs": {
         parameters: {
             query?: never;
@@ -629,6 +647,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orgs/current/usage/period": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reconcile Usage Period */
+        get: operations["reconcile_usage_period_api_orgs_current_usage_period_get"];
+        put?: never;
+        /** Close Usage Period */
+        post: operations["close_usage_period_api_orgs_current_usage_period_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -981,6 +1017,15 @@ export interface components {
             /** Publishable Key */
             publishable_key: string;
         };
+        /** ClosedUsageStatus */
+        ClosedUsageStatus: {
+            /** Currency */
+            currency: string;
+            /** Matches Current */
+            matches_current: boolean;
+            /** Worker Subtotal Minor */
+            worker_subtotal_minor: string | null;
+        };
         /** CompleteIn */
         CompleteIn: {
             /** Actual Bars */
@@ -1006,6 +1051,42 @@ export interface components {
             type: string;
             /** Value */
             value?: number | null;
+        };
+        /** CostEntry */
+        CostEntry: {
+            /** Amount Minor */
+            amount_minor: number;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "labor" | "other";
+            /** Currency */
+            currency: string;
+            /** Expected Revision */
+            expected_revision?: number | null;
+            /** Reason */
+            reason: string;
+        };
+        /** CostReversal */
+        CostReversal: {
+            /** Expected Revision */
+            expected_revision?: number | null;
+            /** Reason */
+            reason: string;
+            /** Reverses */
+            reverses: string;
+        };
+        /** CostSummary */
+        CostSummary: {
+            /** Currencies */
+            currencies: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
+            /** Unpriced Bars */
+            unpriced_bars: number;
         };
         /** Customer */
         Customer: {
@@ -1518,7 +1599,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "receive" | "reserve" | "release" | "approve" | "start" | "record_run" | "complete" | "cancel" | "customer" | "sale_create" | "sale_revise" | "sale_deliver";
+            action: "receive" | "reserve" | "release" | "approve" | "start" | "record_run" | "complete" | "cancel" | "customer" | "sale_create" | "sale_revise" | "sale_deliver" | "cost_adjust";
             /** At */
             at: string;
             /** Customer Id */
@@ -1824,10 +1905,19 @@ export interface components {
             /** Unit Cost */
             unit_cost?: string | number | null;
         };
+        /** ProductionCost */
+        ProductionCost: {
+            actual: components["schemas"]["CostSummary"] | null;
+            planned: components["schemas"]["CostSummary"] | null;
+            /** Policy */
+            policy: "per-bar-proportional/v1" | null;
+        };
         /** ProductionHandoff */
         ProductionHandoff: {
             /** Lots */
             lots: components["schemas"]["Lot"][];
+            /** Lots Total */
+            lots_total: number;
             order: components["schemas"]["Order"] | null;
             /** Patterns */
             patterns?: {
@@ -1962,6 +2052,7 @@ export interface components {
             quantity: number;
             /** Stock Id */
             stock_id: string;
+            unit_cost?: components["schemas"]["UnitCost"] | null;
         };
         /** RecordRun */
         RecordRun: {
@@ -2317,6 +2408,28 @@ export interface components {
             /** Reserved Jobs */
             reserved_jobs: number;
         };
+        /** UnitCost */
+        UnitCost: {
+            /** Amount Minor */
+            amount_minor: number;
+            /** Currency */
+            currency: string;
+        };
+        /** UsageClose */
+        UsageClose: {
+            /** Closed At */
+            closed_at: string;
+            measurements: components["schemas"]["UsagePeriod"];
+            /** Month */
+            month: string;
+            /** Network Bytes */
+            network_bytes: string | null;
+            rates: components["schemas"]["UsageRates"];
+            /** Storage Byte Hours */
+            storage_byte_hours: string | null;
+            /** Worker Subtotal Minor */
+            worker_subtotal_minor: string | null;
+        };
         /** UsageMetric */
         UsageMetric: {
             /** Missing */
@@ -2325,6 +2438,26 @@ export interface components {
             observed: number;
             /** Total */
             total: string | null;
+        };
+        /** UsageOverview */
+        UsageOverview: {
+            /** Attempts */
+            attempts: number;
+            closed?: components["schemas"]["ClosedUsageStatus"] | null;
+            /** Metrics */
+            metrics: {
+                [key: string]: components["schemas"]["UsageMetric"];
+            };
+            /** Month */
+            month: string;
+            /** Outcomes */
+            outcomes: {
+                [key: string]: number;
+            };
+            /** Recorded Report Responses */
+            recorded_report_responses: number;
+            /** Report Payload Bytes */
+            report_payload_bytes: string | null;
         };
         /** UsagePeriod */
         UsagePeriod: {
@@ -2344,6 +2477,34 @@ export interface components {
             recorded_report_responses: number;
             /** Report Payload Bytes */
             report_payload_bytes: string | null;
+        };
+        /** UsageRates */
+        UsageRates: {
+            /** Cpu Second Minor */
+            cpu_second_minor: number;
+            /** Currency */
+            currency: string;
+            /** Gib Hour Minor */
+            gib_hour_minor: number;
+            /** Tariff */
+            tariff: string;
+        };
+        /** UsageReconciliation */
+        UsageReconciliation: {
+            /** Closed At */
+            closed_at: string;
+            /** Matches Current */
+            matches_current: boolean;
+            measurements: components["schemas"]["UsagePeriod"];
+            /** Month */
+            month: string;
+            /** Network Bytes */
+            network_bytes: string | null;
+            rates: components["schemas"]["UsageRates"];
+            /** Storage Byte Hours */
+            storage_byte_hours: string | null;
+            /** Worker Subtotal Minor */
+            worker_subtotal_minor: string | null;
         };
         /** UserProfileOut */
         UserProfileOut: {
@@ -3337,7 +3498,11 @@ export interface operations {
     };
     production_handoff_api_inventory_production_jobs__job_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                offset?: number;
+                limit?: number;
+                lot_location?: string | null;
+            };
             header?: never;
             path: {
                 job_id: string;
@@ -3530,6 +3695,182 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Movement"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    order_cost_api_inventory_production__order_id__cost_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionCost"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    post_order_cost_api_inventory_production__order_id__cost_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CostEntry"] | components["schemas"]["CostReversal"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5667,7 +6008,181 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UsagePeriod"];
+                    "application/json": components["schemas"]["UsageOverview"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    reconcile_usage_period_api_orgs_current_usage_period_get: {
+        parameters: {
+            query: {
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageReconciliation"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
+    close_usage_period_api_orgs_current_usage_period_post: {
+        parameters: {
+            query: {
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UsageRates"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageClose"];
                 };
             };
             /** @description Bad Request */

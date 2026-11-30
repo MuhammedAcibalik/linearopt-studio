@@ -4,6 +4,17 @@ from pymongo import ASCENDING, DESCENDING, IndexModel
 VERSION = "linearopt-storage/5.1"
 
 INDEXES = {
+    "inventory_records": [
+        IndexModel([("org_id", ASCENDING), ("kind", ASCENDING), ("key", ASCENDING)],
+                   name="inventory_entity", unique=True),
+        IndexModel([("org_id", ASCENDING), ("kind", ASCENDING), ("ordinal", ASCENDING), ("key", ASCENDING)],
+                   name="inventory_order"),
+        IndexModel([("org_id", ASCENDING), ("kind", ASCENDING), ("data.material_code", ASCENDING),
+                    ("data.length_units", ASCENDING), ("data.location", ASCENDING), ("data.available", ASCENDING)],
+                   name="inventory_lot_geometry", partialFilterExpression={"kind": "lots"}),
+        IndexModel([("org_id", ASCENDING), ("kind", ASCENDING), ("order_id", ASCENDING)],
+                   name="inventory_runs_for_order", partialFilterExpression={"kind": "runs"}),
+    ],
     "inventory_archive": [
         IndexModel([("org_id", ASCENDING), ("first", ASCENDING)], name="org_first", unique=True),
         IndexModel([("org_id", ASCENDING), ("receipt_ids", ASCENDING)], name="org_receipt", unique=True),

@@ -45,11 +45,11 @@ async def prepare(archive, snapshot):
         del snapshot["movements"][key]
 
 
-async def archived_receipt(archive, org, through, movement_id):
+async def archived_receipt(archive, org, through, movement_id, *, session=None):
     if not through:
         return None
     row = await archive.find_one({"org_id": org, "receipt_ids": movement_id, "last": {"$lte": through}},
-                                 {f"rows.{movement_id}": 1})
+                                 {f"rows.{movement_id}": 1}, session=session)
     return row["rows"][movement_id] if row else None
 
 
@@ -60,9 +60,7 @@ def valid_segments(database, inventory):
     collection = database[COLLECTION]
     for stored in collection.find({"org_id": org}).sort("first", 1):
         rows = stored["rows"]
-        if (stored != segment(org, first, rows) or len(rows) != BLOCK
-                or [row["response"]["revision"] for row in rows.values()] != list(range(first, first + BLOCK))
-                or any(row["response"]["id"] != key or not row["actor"] for key, row in rows.items())):
+        if not matches_segment(stored, org, first):
             return False
         if first > through:
             # A crash between prepare and CAS leaves at most the next block.
@@ -72,6 +70,30 @@ def valid_segments(database, inventory):
         if stored["last"] > through:
             return False
         first += BLOCK
+    return first == through + 1
+
+
+def matches_segment(stored, org, first):
+    rows = stored["rows"]
+    return (stored == segment(org, first, rows) and len(rows) == BLOCK
+            and [row["response"]["revision"] for row in rows.values()] == list(range(first, first + BLOCK))
+            and all(row["response"]["id"] == key and row["actor"] for key, row in rows.items()))
+
+
+async def migration_archive_fence(archive, snapshot, session):
+    org, through = snapshot["org_id"], snapshot.get("archived_through", 0)
+    first, prepared = 1, False
+    async for block in archive.find({"org_id": org}, session=session).sort("first", 1):
+        if prepared or not matches_segment(block, org, first):
+            return False
+        if first > through:
+            prepared = True
+            if any(snapshot["movements"].get(key) != value for key, value in block["rows"].items()):
+                return False
+        else:
+            if block["last"] > through:
+                return False
+            first += BLOCK
     return first == through + 1
 
 

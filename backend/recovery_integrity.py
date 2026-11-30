@@ -13,7 +13,10 @@ from project_store import ProjectStore
 from organization_store import OrganizationStore, valid_account, valid_intent
 from inventory import valid_inventory
 from inventory_archive import ReceiptLookup, valid_segments
+from inventory_partition import COLLECTION as INVENTORY_RECORDS, restored_inventory
 from production import pattern_snapshot
+from usage_accounting import PERIOD_COLLECTION, valid_period
+from billing_sandbox import valid_ledger as valid_subscription_ledger
 
 
 def _native_integers(value):
@@ -40,12 +43,18 @@ def validate(database):
     def defect(kind): issues[kind] = issues.get(kind, 0) + 1
     orgs = {o["id"] for o in database.organizations.find({}, {"id": 1})}
     users = {u["user_id"] for u in database.users.find({}, {"user_id": 1})}
-    for doc in database.inventory.find({}):
+    for root in database.inventory.find({}):
+        partitioned = "partition" in root
         try:
-            valid = (doc.get("org_id") in orgs and valid_segments(database, doc)
-                     and valid_inventory(_native_integers(doc), ReceiptLookup(database.inventory_archive, doc)))
+            doc = restored_inventory(database, root) if partitioned else root
+            max_lots = {"max_lots": None} if partitioned else {}
+            reconciled = (partitioned and doc["revision"] == 0 and not any(
+                doc[kind] for kind in ("lots", "reservations", "orders", "customers", "sales", "movements")
+            )) or valid_inventory(_native_integers(doc), ReceiptLookup(database.inventory_archive, doc), **max_lots)
+            valid = doc.get("org_id") in orgs and valid_segments(database, doc) and reconciled
         except (TypeError, ValueError, KeyError):
             valid = False
+            doc = root
         if not valid:
             defect("inventory_ledger")
         for order in doc.get("orders", {}).values():
@@ -55,13 +64,26 @@ def validate(database):
                 result = database.jobs.find_one({"org_id": doc["org_id"], "id": order["job_id"], "state": "COMPLETED"},
                                                 {"result.plan": 1, "result.solution_hash": 1})["result"]
                 if (result["solution_hash"] != order["solution_hash"]
-                        or pattern_snapshot(result["plan"]) != order["patterns"]):
+                        or pattern_snapshot(result["plan"], include_scrap=any(
+                            "scrap_units" in pattern for pattern in order["patterns"].values()
+                        )) != order["patterns"]):
                     defect("production_plan_lineage")
             except (KeyError, TypeError, ValueError):
                 defect("production_plan_lineage")
     for org_id in database.inventory_archive.distinct("org_id"):
         if not database.inventory.find_one({"_id": org_id, "org_id": org_id}, {"_id": 1}):
             defect("orphan_inventory_archive")
+    for org_id in database[INVENTORY_RECORDS].distinct("org_id"):
+        if not database.inventory.find_one({"_id": org_id, "org_id": org_id, "partition": 2}, {"_id": 1}):
+            defect("orphan_inventory_records")
+    for ledger in database[PERIOD_COLLECTION].find({}):
+        if ledger.get("org_id") not in orgs or not valid_period(ledger):
+            defect("usage_period_ledger")
+    for ledger in database.billing_sandbox.find({}):
+        if (not valid_subscription_ledger(ledger) or not database.organizations.find_one({
+            "id": ledger["_id"], "billing_sandbox_account": ledger["account"],
+        }, {"_id": 1})):
+            defect("sandbox_subscription_ledger")
     accounting_fields=('organization_protocol','organization_revision','organization_ids',
                        'organization_pending','organization_pending_count')
     for user in database.users.find({'$or':[{field:{'$exists':True}} for field in accounting_fields]}):

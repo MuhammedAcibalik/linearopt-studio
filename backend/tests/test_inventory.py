@@ -149,6 +149,35 @@ def test_reports_and_metering_preserve_financial_scope_and_missing_values(api):
     assert api.client.get(usage, headers=api.headers("foreign", "B")).json()["report_payload_bytes"] is None
 
 
+def test_usage_close_is_immutable_scoped_and_reconciles_late_receipts(api):
+    from usage_accounting import valid_period
+
+    endpoint = "/api/orgs/current/usage/period?month=2020-01"
+    rates = {"tariff": "synthetic-v1", "currency": "TRY", "cpu_second_minor": 3, "gib_hour_minor": 2}
+    usage = {"settled_at": datetime(2020, 1, 2, tzinfo=timezone.utc), "outcome": "retry",
+             "cgroup_cpu_observed_us": 500000, "cgroup_memory_byte_ms_observed": Int64(2**30 * 3_600_000 // 4)}
+    api.db.jobs.update_one({"org_id": "A"}, {"$set": {"usage_receipts_v1": {"g1": usage}}})
+    assert api.client.post(endpoint, headers=api.headers("financial_viewer"), json=rates).status_code == 403
+    owner = api.headers()
+    response = api.client.post(endpoint, headers=owner, json=rates)
+    assert response.status_code == 200, response.json()
+    closed = response.json()
+    assert closed["worker_subtotal_minor"] == "2" and closed["measurements"]["outcomes"] == {"retry": 1}
+    assert closed["storage_byte_hours"] is closed["network_bytes"] is None
+    assert api.client.post(endpoint, headers=owner, json=rates).json() == closed
+    assert api.client.post(endpoint, headers=owner, json={**rates, "tariff": "later"}).status_code == 409
+    assert api.client.get(endpoint, headers=api.headers("foreign", "B")).status_code == 404
+    assert api.client.get(endpoint, headers=api.headers("viewer")).status_code == 403
+    assert api.client.get(endpoint, headers=owner).json()["matches_current"] is True
+    api.db.jobs.update_one({"org_id": "A"}, {"$set": {"usage_receipts_v1.g2": {
+        "settled_at": usage["settled_at"], "outcome": "cancelled",
+    }}})
+    drift = api.client.get(endpoint, headers=owner).json()
+    assert drift["matches_current"] is False and drift["worker_subtotal_minor"] == "2"
+    doc = api.db.usage_periods.find_one({"org_id": "A"})
+    assert valid_period(doc) and not valid_period({**doc, "worker_subtotal_minor": "0"})
+
+
 def test_real_worker_plan_requires_approval_before_consumption_and_reuses_remnant(api):
     lot = call(api, "/lots", "receive-production", receive(api, 4)).json()["lot_id"]
     request = {"name": "Scoped synthetic production", "project_id": "project-A", "time_limit_s": 3,
@@ -215,8 +244,11 @@ def upload(api, fmt, content, locale="en", role="planner"):
 
 @pytest.mark.parametrize("cancel", [False, True])
 def test_multi_lot_worker_manifest_and_replayed_partial_runs(api, cancel):
-    first = call(api, "/lots", "first", receive(api, 2)).json()["lot_id"]
-    second = call(api, "/lots", "second", {**receive(api, 1), "location": "Rack 2"}).json()["lot_id"]
+    one = {**receive(api, 2), "unit_cost": {"currency": "TRY", "amount_minor": 1011}}
+    two = {**receive(api, 1), "location": "Rack 2", "unit_cost": {"currency": "EUR", "amount_minor": 500}}
+    assert call(api, "/lots", "denied-price", one, "inventory_manager").status_code == 403
+    first = call(api, "/lots", "first", one).json()["lot_id"]
+    second = call(api, "/lots", "second", two).json()["lot_id"]
     customer = call(api, "/customers", "buyer", {"name": "Sentetik alıcı"}).json()["customer_id"]
     commercial = {"customer_id": customer, "reference": "SO-01", "due": "2026-12-15",
                   "lines": [{"code": "P", "material": "M", "length_units": 70000, "quantity": 3}]}
@@ -261,6 +293,29 @@ def test_multi_lot_worker_manifest_and_replayed_partial_runs(api, cancel):
     assert call(api, path + "/runs", "run-one", run).json() == applied.json()
     after = api.client.get(handoff, headers=api.headers()).json()
     assert after["order"]["state"] == "partially_completed" and after["order"]["actual_bars"] == 1
+    cost_url = "/api/inventory" + path + "/cost"
+    assert "unit_cost" not in after["lots"][0]
+    assert api.client.get(cost_url, headers=api.headers("inventory_manager")).status_code == 403
+    assert api.client.get(cost_url, headers=api.headers("foreign", "B")).status_code == 404
+    cost = api.client.get(cost_url, headers=api.headers()).json()
+    assert cost["planned"]["currencies"]["TRY"]["net_material_minor"] == "1416"
+    assert cost["actual"]["currencies"]["TRY"]["production_minor"] == "708"
+    assert "EUR" not in cost["actual"]["currencies"]
+    purchase = {"category": "labor", "currency": "TRY", "amount_minor": 99, "reason": "Synthetic labor"}
+    fee = call(api, path + "/cost", "fee", purchase)
+    assert fee.status_code == 201
+    assert call(api, path + "/cost", "fee", purchase).json() == fee.json()
+    correction = {"reverses": fee.json()["id"], "reason": "Reverse synthetic labor"}
+    assert call(api, path + "/cost", "reverse", correction).status_code == 201
+    assert call(api, path + "/cost", "double-reverse", correction).status_code == 409
+    assert api.client.get(cost_url, headers=api.headers()).json()["actual"]["currencies"]["TRY"]["production_minor"] == "708"
+    for role, expected in (("owner", True), ("viewer", False)):
+        report = api.client.get(f"/api/jobs/{job_id}/cutting-report.xlsx", headers=api.headers(role))
+        assert report.status_code == 200, report.text[:150]
+        with ZipFile(BytesIO(report.content)) as workbook:
+            xml = workbook.read("xl/worksheets/sheet1.xml")
+            assert ("Üretim maliyeti".encode() in xml) is expected
+            assert (b">708<" in xml) is expected
     assert call(api, path + "/runs", "run-two", run).status_code == 201
     assert call(api, path + "/runs", "run-over", run).status_code == 422
     after = api.client.get(handoff, headers=api.headers()).json()
@@ -280,6 +335,7 @@ def test_multi_lot_worker_manifest_and_replayed_partial_runs(api, cancel):
     remnants = [lot for lot in doc["lots"].values() if lot.get("source_lot_id") == first]
     assert len(remnants) == 2 and len({lot["source_run_id"] for lot in remnants}) == 2
     assert all(lot["length_units"] == 30000 and lot["received"] == 1 for lot in remnants)
+    assert all(lot["unit_cost"] == {"currency": "TRY", "amount_minor": 303} for lot in remnants)
     doc["lots"][remnants[0]["id"]]["source_run_id"] = remnants[1]["source_run_id"]
     assert not valid_inventory(doc)
 
@@ -341,6 +397,7 @@ def test_signed_sandbox_reorders_events_and_cannot_change_entitlements(api, monk
     from hmac import new
     import json
     from time import time
+    from billing_sandbox import valid_ledger
 
     key = "sandbox-fixture-" * 4
     path = "/api/billing/sandbox/events"
@@ -374,4 +431,6 @@ def test_signed_sandbox_reorders_events_and_cannot_change_entitlements(api, monk
     assert send(8, "cancel").json()["state"] == "cancelled"
     doc = api.db.billing_sandbox.find_one({"_id": "A"})
     assert (doc["paid_minor"], doc["refunded_minor"], doc["cursor"]) == (300, 125, 8)
+    assert valid_ledger(doc)
+    assert not valid_ledger({**doc, "refunded_minor": 126})
     assert api.db.organizations.find_one({"id": "A"}) == original

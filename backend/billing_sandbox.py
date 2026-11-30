@@ -59,12 +59,46 @@ def apply_event(doc, event):
     return True
 
 
+def digest_event(payload):
+    return sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def valid_ledger(doc):
+    """Replay the signed-sandbox receipt book during offline reconciliation."""
+    try:
+        events = doc["events"]
+        if doc["revision"] != len(events) or len(events) > MAX_EVENTS:
+            return False
+        ordered = {}
+        state = {"state": "pending", "currency": None, "paid_minor": 0, "refunded_minor": 0}
+        cursor = 0
+        for event_id, row in events.items():
+            event = Event.model_validate(row["payload"])
+            slot = str(event.sequence)
+            if (event.event_id != event_id or event.account != doc["account"] or slot in ordered
+                    or row["digest"] != digest_event(event.model_dump())):
+                return False
+            ordered[slot] = event_id
+        if ordered != doc["sequence_ids"]:
+            return False
+        while key := ordered.get(str(cursor + 1)):
+            row = events[key]
+            expected = "applied" if apply_event(state, row["payload"]) else "rejected"
+            if row["status"] != expected:
+                return False
+            cursor += 1
+        return (doc["cursor"] == cursor and all(doc[key] == value for key, value in state.items())
+                and all(events[key]["status"] == "buffered" for slot, key in ordered.items() if int(slot) > cursor))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 async def accept(database, org, event):
     collection = database.billing_sandbox.with_options(
         write_concern=DURABLE, read_concern=ReadConcern("majority"), read_preference=ReadPreference.PRIMARY,
     )
     payload = event.model_dump()
-    digest = sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    digest = digest_event(payload)
     for _ in range(12):
         doc = await collection.find_one({"_id": org})
         if not doc:

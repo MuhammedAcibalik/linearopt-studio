@@ -15,7 +15,7 @@ function MeasuredUsage({orgId}: {orgId: string}) {
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
   const query = useQuery({
     queryKey: ["usage", orgId, month], enabled: open && !!month,
-    queryFn: async () => (await api.get<components["schemas"]["UsagePeriod"]>("/orgs/current/usage",
+    queryFn: async () => (await api.get<components["schemas"]["UsageOverview"]>("/orgs/current/usage",
       {headers: {"X-Org-Id": orgId}, params: {month}})).data,
   });
   const labels = tr ? ["Çalışma (ms)", "CPU (µs)", "Bellek (bayt·ms)", "Bellek ölçüm süresi (ms)", "Sonuç (bayt)"]
@@ -36,6 +36,10 @@ function MeasuredUsage({orgId}: {orgId: string}) {
           <dd>{format(query.data?.metrics[field]?.total)} · {query.data?.metrics[field]?.missing} {tr ? "eksik gözlem" : "missing observations"}</dd>
         </div>)}</dl>
         <p>{tr ? "Hazırlanan PDF/XLSX (bayt)" : "Prepared PDF/XLSX (bytes)"} · {format(query.data.report_payload_bytes)}</p>
+        {query.data.closed && <p>{tr ? "Kapanışta ölçülen Worker maliyeti" : "Closed observed Worker cost"} · {
+          query.data.closed.currency} {format(query.data.closed.worker_subtotal_minor)} ({
+            tr ? "küçük birim" : "minor units"}) · {query.data.closed.matches_current
+          ? (tr ? "Mutabakat sağlandı" : "Reconciled") : (tr ? "Yeni kayıt var" : "Receipts changed")}</p>}
       </>}
     </div>}
   </details>;

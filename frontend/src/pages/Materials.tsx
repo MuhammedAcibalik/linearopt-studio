@@ -191,8 +191,14 @@ export default function Materials() {
             const data = new FormData(form);
             const profile = profiles.find(({ value }) => value === data.get("profile"));
             if (!profile?.stock_id) return;
+            const currency = data.get("currency"), amount = data.get("amount_minor");
+            if (Boolean(currency) !== Boolean(amount)) {
+              setReceiptError(tr ? "Para birimini ve birim maliyeti birlikte girin." : "Enter both currency and unit cost.");
+              return;
+            }
             const body = { material_id: profile.material_id, stock_id: profile.stock_id,
-              location: String(data.get("location")).trim(), quantity: Number(data.get("quantity")) };
+              location: String(data.get("location")).trim(), quantity: Number(data.get("quantity")),
+              ...(currency && amount ? {unit_cost: {currency: String(currency), amount_minor: Number(amount)}} : {}) };
             const signature = JSON.stringify([orgId, body]);
             if (pendingReceipt.current?.signature !== signature) pendingReceipt.current = { signature, key: crypto.randomUUID() };
             setReceiving(true);
@@ -218,6 +224,14 @@ export default function Materials() {
           </Field>
           <Field label={tr ? "Depo konumu" : "Storage location"}><input required name="location" maxLength={100} className={inp} /></Field>
           <Field label={tr ? "Adet" : "Quantity"}><input required name="quantity" type="number" min={1} max={10**12} className={inp} /></Field>
+          {financial && <>
+            <Field label={tr ? "Para birimi (ör. TRY)" : "Currency (e.g. TRY)"}>
+              <input name="currency" pattern="[A-Z]{3}" maxLength={3} className={inp} />
+            </Field>
+            <Field label={tr ? "Birim maliyet (ör. kuruş)" : "Unit cost (minor units)"}>
+              <input name="amount_minor" type="number" min={0} max={10**12} step={1} className={inp} />
+            </Field>
+          </>}
           <button type="submit" className="button button-primary" disabled={receiving}>{tr ? "Stok girişi" : "Receive stock"}</button>
           {receiptError && <p role="alert">{receiptError}</p>}
         </form>}

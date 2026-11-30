@@ -10,6 +10,8 @@ from pymongo.read_concern import ReadConcern
 
 from job_store import DURABLE
 import inventory_archive
+from inventory_partition import PartitionedInventory, VERSION as PARTITION_VERSION
+import production_cost
 from production import identity, lot_record, remnant_record, require_item, reserve, settle, settle_production
 
 COLLECTION = "inventory"
@@ -59,7 +61,12 @@ def transition(doc, movement_id, action, body):
                 raise HTTPException(422, "Inventory lot does not match the verified stock geometry")
             reserve(lot, row["quantity"])
         orders[order_id] = {"id": order_id, **body, "state": "approved"}
+        production_cost.initialize(orders[order_id], lots)
         changes.update(order_id=order_id, quantity=sum(row["quantity"] for row in body["stock"]))
+    elif action == "cost_adjust":
+        order = require_item(orders, body["order_id"])
+        production_cost.adjust(order, movement_id, body["entry"], body["expected_revision"])
+        changes.update(order_id=order["id"], quantity=0)
     elif action in ("start", "record_run", "complete", "cancel"):
         order = require_item(orders, body["order_id"])
         quantity = settle_production(lots, order, movement_id, action, body)
@@ -159,7 +166,7 @@ def checked_production(order, lots, movements, held, consumed, remnants):
     return True
 
 
-def valid_inventory(doc, receipts=None):
+def valid_inventory(doc, receipts=None, *, max_lots=MAX_LOTS):
     """Check restored quantities, holds and the immutable movement sequence."""
 
     try:
@@ -168,7 +175,7 @@ def valid_inventory(doc, receipts=None):
         revision = doc["revision"]
         through = doc.get("archived_through", 0)
         if (doc["_id"] != doc["org_id"] or not 0 <= through < revision or not 0 < revision - through <= MAX_MOVEMENTS
-                or len(lots) > MAX_LOTS or (through and receipts is None)):
+                or (max_lots is not None and len(lots) > max_lots) or (through and receipts is None)):
             return False
         if sorted(row["response"]["revision"] for row in movements.values()) != list(range(through + 1, revision + 1)):
             return False
@@ -184,7 +191,8 @@ def valid_inventory(doc, receipts=None):
         for key, order in doc["orders"].items():
             if (key != order["id"] or key != identity("production", order["job_id"])
                     or not checked_production(order, lots, movements if receipts is None else receipts,
-                                              held, consumed, remnants)):
+                                              held, consumed, remnants)
+                    or not production_cost.valid(order, lots, movements if receipts is None else receipts)):
                 return False
         sales, customers = doc.get("sales", {}), doc.get("customers", {})
         for key, sale in sales.items():
@@ -219,13 +227,13 @@ def valid_inventory(doc, receipts=None):
                 parent_lot = lots[parent]
                 expected = remnants[key]
                 fields = ("received", "length_units", "source_lot_id", "source_job_id", "source_run_id",
-                          "material_id", "material_code", "stock_id")
+                          "material_id", "material_code", "stock_id", "unit_cost")
                 if (parent_lot["length_units"] <= lot["length_units"]
                         or any(lot.get(field) != expected.get(field) for field in fields)
                         or ("source_run_id" in expected and lot["location"] != expected["location"])):
                     return False
         return True
-    except (KeyError, TypeError, ValueError, StopIteration):
+    except (KeyError, TypeError, ValueError, StopIteration, HTTPException):
         return False
 
 
@@ -238,12 +246,60 @@ class InventoryStore:
         self.org = principal.org_id
         self.actor = principal.user_id
 
-    async def read(self, *fields):
-        project = dict.fromkeys((*fields, "revision"), 1) if fields else None
+    async def _root(self, *fields):
+        project = dict.fromkeys((*fields, "revision", "partition"), 1) if fields else None
         return await self.c.find_one({"_id": self.org, "org_id": self.org}, project) or empty(self.org)
 
+    def partition(self, root):
+        version = root.get("partition")
+        if version is None:
+            return None
+        if version != PARTITION_VERSION:
+            raise HTTPException(503, "Inventory layout is not supported")
+        return PartitionedInventory(self)
+
+    async def read(self, *fields):
+        root = await self._root(*fields)
+        selected = self.partition(root)
+        return await selected.selected(fields) if selected else root
+
+    async def page(self, kind, offset, limit, *, reverse=False):
+        root = await self._root("revision")
+        selected = self.partition(root)
+        if selected:
+            return await selected.page(kind, offset, limit, reverse=reverse)
+        doc = await self._root(kind)
+        if selected := self.partition(doc):
+            return await selected.page(kind, offset, limit, reverse=reverse)
+        values = list(doc.get(kind, {}).values())
+        if reverse:
+            values.reverse()
+        return {"revision": doc["revision"], "items": values[offset:offset+limit], "total": len(values)}
+
+    async def lots_for_order(self, order_id, required=None, *, offset=0, limit=512, location=None):
+        root = await self._root(f"orders.{order_id}")
+        if selected := self.partition(root):
+            return await selected.lots_for_order(order_id, required, offset, limit, location)
+        order = root.get("orders", {}).get(order_id)
+        if required is None and (order is None or "manifest" not in order):
+            return root["revision"], order, [], 0
+        doc = await self._root("lots", f"orders.{order_id}")
+        if selected := self.partition(doc):
+            return await selected.lots_for_order(order_id, required, offset, limit, location)
+        order = doc.get("orders", {}).get(order_id)
+        if order is not None:
+            lots = [doc["lots"][key] for key in dict.fromkeys(row["lot_id"] for row in order["stock"])]
+            return doc["revision"], order, lots, len(lots)
+        dimensions = {(row["material_code"], row["length_units"]) for row in (required or [])}
+        lots = [lot for lot in doc.get("lots", {}).values() if lot["available"]
+                and (location is None or lot["location"] == location)
+                and (lot["material_code"], lot["length_units"]) in dimensions]
+        return doc["revision"], None, lots[offset:offset+limit], len(lots)
+
     async def movement_page(self, offset, limit):
-        snapshot = await self.read("movements", "archived_through")
+        snapshot = await self._root("movements", "archived_through")
+        if selected := self.partition(snapshot):
+            return await selected.movement_page(offset, limit)
         high = snapshot["revision"] - offset
         low = max(1, high - limit + 1)
         hot = [row["response"] for row in snapshot["movements"].values() if low <= row["response"]["revision"] <= high]
@@ -260,13 +316,13 @@ class InventoryStore:
         payload = None
         try:
             for _ in range(30):
-                current = await self.read()
+                current = await self._root()
+                if selected := self.partition(current):
+                    return await selected.commit(action, movement_id, fingerprint, command, prepare, transition)
                 prior = current["movements"].get(movement_id) or await inventory_archive.archived_receipt(
                     self.archive, self.org, current.get("archived_through", 0), movement_id)
                 if prior:
-                    if prior["request_hash"] != fingerprint:
-                        raise HTTPException(409, "Idempotency key already identifies another movement")
-                    return prior["response"]
+                    return self.replay(prior, fingerprint)
                 revision = current["revision"]
                 expected = command.get("expected_revision")
                 if expected is not None and expected != revision:
@@ -294,7 +350,9 @@ class InventoryStore:
                 except DuplicateKeyError:
                     continue
                 except PyMongoError:
-                    latest = await self.read()
+                    latest = await self._root()
+                    if selected := self.partition(latest):
+                        return await selected.commit(action, movement_id, fingerprint, command, prepare, transition)
                     observed = latest["movements"].get(movement_id) or await inventory_archive.archived_receipt(
                         self.archive, self.org, latest.get("archived_through", 0), movement_id)
                     if observed and observed["request_hash"] == fingerprint:
@@ -303,3 +361,9 @@ class InventoryStore:
         except PyMongoError:
             raise HTTPException(503, "Inventory write outcome unavailable, retry with the same key") from None
         raise HTTPException(409, "Inventory changed concurrently, retry the same request")
+
+    @staticmethod
+    def replay(prior, fingerprint):
+        if prior["request_hash"] != fingerprint:
+            raise HTTPException(409, "Idempotency key already identifies another movement")
+        return prior["response"]

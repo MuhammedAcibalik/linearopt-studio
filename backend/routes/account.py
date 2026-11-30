@@ -1,8 +1,8 @@
 import os
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
-from typing import Optional
-from pydantic import BaseModel, Field, ValidationError
+from typing import Annotated, Optional
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pymongo.errors import PyMongoError
 
 import billing_sandbox
@@ -42,13 +42,69 @@ class UsagePeriod(BaseModel):
     recorded_report_responses: int
 
 
-@router.get("/orgs/current/usage", response_model=UsagePeriod, responses=ERROR_RESPONSES)
-async def measured_usage(month: str = Query(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$"),
-                         p: Principal = Depends(require("cost:read"))):
+Month = Annotated[str, Query(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")]
+
+
+class UsageRates(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tariff: str = Field(min_length=1, max_length=80)
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    cpu_second_minor: int = Field(strict=True, ge=0, le=10**9)
+    gib_hour_minor: int = Field(strict=True, ge=0, le=10**9)
+
+
+class UsageClose(BaseModel):
+    month: str
+    rates: UsageRates
+    closed_at: str
+    measurements: UsagePeriod
+    worker_subtotal_minor: str | None
+    storage_byte_hours: str | None
+    network_bytes: str | None
+
+
+class UsageReconciliation(UsageClose):
+    matches_current: bool
+
+
+class ClosedUsageStatus(BaseModel):
+    currency: str
+    worker_subtotal_minor: str | None
+    matches_current: bool
+
+
+class UsageOverview(UsagePeriod):
+    closed: ClosedUsageStatus | None = None
+
+
+@router.get("/orgs/current/usage", response_model=UsageOverview, responses=ERROR_RESPONSES)
+async def measured_usage(month: Month, p: Principal = Depends(require("cost:read"))):
     try:
-        return await usage_accounting.rollup(db, p.org_id, *usage_accounting.interval(month))
+        measures = await usage_accounting.rollup(db, p.org_id, *usage_accounting.interval(month))
+        if closed := await usage_accounting.read_period(db, p.org_id, month):
+            public = usage_accounting.public_period(closed)
+            return {**measures, "closed": {"currency": public["rates"]["currency"],
+                "worker_subtotal_minor": public["worker_subtotal_minor"], "matches_current": public["measurements"] == measures}}
+        return measures
     except PyMongoError:
         raise HTTPException(503, "Usage measurements unavailable") from None
+
+
+@router.post("/orgs/current/usage/period", response_model=UsageClose, responses=ERROR_RESPONSES,
+             dependencies=[Depends(require("org:manage"))])
+async def close_usage_period(month: Month, rates: UsageRates, p: Principal = Depends(require("cost:read"))):
+    try:
+        return await usage_accounting.close_period(db, p.org_id, p.user_id, month, rates.model_dump())
+    except PyMongoError:
+        raise HTTPException(503, "Usage close outcome unavailable, retry with the same tariff") from None
+
+
+@router.get("/orgs/current/usage/period", response_model=UsageReconciliation, responses=ERROR_RESPONSES)
+async def reconcile_usage_period(month: Month, p: Principal = Depends(require("cost:read"))):
+    try:
+        return await usage_accounting.reconcile_period(db, p.org_id, month)
+    except PyMongoError:
+        raise HTTPException(503, "Usage reconciliation unavailable") from None
 
 
 @router.post("/billing/sandbox/events", response_model=SandboxReceipt, responses=ERROR_RESPONSES)

@@ -766,6 +766,36 @@
         "title": "ClerkConfigOut",
         "type": "object"
       },
+      "ClosedUsageStatus": {
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "matches_current": {
+            "title": "Matches Current",
+            "type": "boolean"
+          },
+          "worker_subtotal_minor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Subtotal Minor"
+          }
+        },
+        "required": [
+          "currency",
+          "worker_subtotal_minor",
+          "matches_current"
+        ],
+        "title": "ClosedUsageStatus",
+        "type": "object"
+      },
       "CompleteIn": {
         "additionalProperties": false,
         "properties": {
@@ -861,6 +891,118 @@
           "type"
         ],
         "title": "ConstraintIn",
+        "type": "object"
+      },
+      "CostEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_minor": {
+            "maximum": 1000000000000.0,
+            "minimum": 1.0,
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "category": {
+            "enum": [
+              "labor",
+              "other"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
+          "reason": {
+            "maxLength": 250,
+            "minLength": 1,
+            "pattern": "^\\S(?:.*\\S)?$",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "currency",
+          "amount_minor",
+          "reason"
+        ],
+        "title": "CostEntry",
+        "type": "object"
+      },
+      "CostReversal": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
+          "reason": {
+            "maxLength": 250,
+            "minLength": 1,
+            "pattern": "^\\S(?:.*\\S)?$",
+            "title": "Reason",
+            "type": "string"
+          },
+          "reverses": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Reverses",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reverses",
+          "reason"
+        ],
+        "title": "CostReversal",
+        "type": "object"
+      },
+      "CostSummary": {
+        "properties": {
+          "currencies": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Currencies",
+            "type": "object"
+          },
+          "unpriced_bars": {
+            "title": "Unpriced Bars",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unpriced_bars",
+          "currencies"
+        ],
+        "title": "CostSummary",
         "type": "object"
       },
       "Customer": {
@@ -2748,7 +2890,8 @@
               "customer",
               "sale_create",
               "sale_revise",
-              "sale_deliver"
+              "sale_deliver",
+              "cost_adjust"
             ],
             "title": "Action",
             "type": "string"
@@ -3803,6 +3946,49 @@
         "title": "ProblemStockOut",
         "type": "object"
       },
+      "ProductionCost": {
+        "properties": {
+          "actual": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "planned": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "const": "per-bar-proportional/v1",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy"
+          }
+        },
+        "required": [
+          "policy",
+          "planned",
+          "actual"
+        ],
+        "title": "ProductionCost",
+        "type": "object"
+      },
       "ProductionHandoff": {
         "properties": {
           "lots": {
@@ -3811,6 +3997,10 @@
             },
             "title": "Lots",
             "type": "array"
+          },
+          "lots_total": {
+            "title": "Lots Total",
+            "type": "integer"
           },
           "order": {
             "anyOf": [
@@ -3866,7 +4056,8 @@
           "revision",
           "order",
           "required",
-          "lots"
+          "lots",
+          "lots_total"
         ],
         "title": "ProductionHandoff",
         "type": "object"
@@ -4236,6 +4427,16 @@
             "minLength": 1,
             "title": "Stock Id",
             "type": "string"
+          },
+          "unit_cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnitCost"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -5504,6 +5705,90 @@
         "title": "TenantExecutionUsageOut",
         "type": "object"
       },
+      "UnitCost": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_minor": {
+            "maximum": 1000000000000.0,
+            "minimum": 0.0,
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "amount_minor"
+        ],
+        "title": "UnitCost",
+        "type": "object"
+      },
+      "UsageClose": {
+        "properties": {
+          "closed_at": {
+            "title": "Closed At",
+            "type": "string"
+          },
+          "measurements": {
+            "$ref": "#/components/schemas/UsagePeriod"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "network_bytes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network Bytes"
+          },
+          "rates": {
+            "$ref": "#/components/schemas/UsageRates"
+          },
+          "storage_byte_hours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storage Byte Hours"
+          },
+          "worker_subtotal_minor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Subtotal Minor"
+          }
+        },
+        "required": [
+          "month",
+          "rates",
+          "closed_at",
+          "measurements",
+          "worker_subtotal_minor",
+          "storage_byte_hours",
+          "network_bytes"
+        ],
+        "title": "UsageClose",
+        "type": "object"
+      },
       "UsageMetric": {
         "properties": {
           "missing": {
@@ -5532,6 +5817,67 @@
           "missing"
         ],
         "title": "UsageMetric",
+        "type": "object"
+      },
+      "UsageOverview": {
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "closed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClosedUsageStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/UsageMetric"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "outcomes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Outcomes",
+            "type": "object"
+          },
+          "recorded_report_responses": {
+            "title": "Recorded Report Responses",
+            "type": "integer"
+          },
+          "report_payload_bytes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Payload Bytes"
+          }
+        },
+        "required": [
+          "month",
+          "attempts",
+          "outcomes",
+          "metrics",
+          "report_payload_bytes",
+          "recorded_report_responses"
+        ],
+        "title": "UsageOverview",
         "type": "object"
       },
       "UsagePeriod": {
@@ -5583,6 +5929,109 @@
           "recorded_report_responses"
         ],
         "title": "UsagePeriod",
+        "type": "object"
+      },
+      "UsageRates": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_second_minor": {
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Cpu Second Minor",
+            "type": "integer"
+          },
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          },
+          "gib_hour_minor": {
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Gib Hour Minor",
+            "type": "integer"
+          },
+          "tariff": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Tariff",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tariff",
+          "currency",
+          "cpu_second_minor",
+          "gib_hour_minor"
+        ],
+        "title": "UsageRates",
+        "type": "object"
+      },
+      "UsageReconciliation": {
+        "properties": {
+          "closed_at": {
+            "title": "Closed At",
+            "type": "string"
+          },
+          "matches_current": {
+            "title": "Matches Current",
+            "type": "boolean"
+          },
+          "measurements": {
+            "$ref": "#/components/schemas/UsagePeriod"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "network_bytes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network Bytes"
+          },
+          "rates": {
+            "$ref": "#/components/schemas/UsageRates"
+          },
+          "storage_byte_hours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storage Byte Hours"
+          },
+          "worker_subtotal_minor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Subtotal Minor"
+          }
+        },
+        "required": [
+          "month",
+          "rates",
+          "closed_at",
+          "measurements",
+          "worker_subtotal_minor",
+          "storage_byte_hours",
+          "network_bytes",
+          "matches_current"
+        ],
+        "title": "UsageReconciliation",
         "type": "object"
       },
       "UserProfileOut": {
@@ -6902,6 +7351,47 @@
               "title": "Job Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 512,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lot_location",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 120,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lot Location"
+            }
           }
         ],
         "responses": {
@@ -7227,6 +7717,232 @@
           }
         },
         "summary": "Complete Production"
+      }
+    },
+    "/api/inventory/production/{order_id}/cost": {
+      "get": {
+        "operationId": "order_cost_api_inventory_production__order_id__cost_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductionCost"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Order Cost"
+      },
+      "post": {
+        "operationId": "post_order_cost_api_inventory_production__order_id__cost_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_.:-]{1,100}$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CostEntry"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CostReversal"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Movement"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Post Order Cost"
       }
     },
     "/api/inventory/production/{order_id}/runs": {
@@ -9863,7 +10579,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UsagePeriod"
+                  "$ref": "#/components/schemas/UsageOverview"
                 }
               }
             },
@@ -9941,6 +10657,214 @@
           }
         },
         "summary": "Measured Usage"
+      }
+    },
+    "/api/orgs/current/usage/period": {
+      "get": {
+        "operationId": "reconcile_usage_period_api_orgs_current_usage_period_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+              "title": "Month",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageReconciliation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Reconcile Usage Period"
+      },
+      "post": {
+        "operationId": "close_usage_period_api_orgs_current_usage_period_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+              "title": "Month",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsageRates"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageClose"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Close Usage Period"
       }
     },
     "/api/projects": {
