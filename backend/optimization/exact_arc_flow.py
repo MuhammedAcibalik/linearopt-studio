@@ -116,11 +116,21 @@ def decompose(cp, graph, flow, checkpoint=lambda: None):
     pieces = sum(p['d'] for p in cp['parts'])
     if any(q > pieces for q in flow):
         raise ValueError('oversized_flow')
+    # If every path carries exactly one physical piece, part-edge flow gives
+    # the pattern multiplicities. There is no need to retrace shared zero arcs.
+    widths = {}
+    for part in cp['parts']:
+        key, width = part['material'], part['w']
+        widths[key] = min(widths.get(key, width), width)
+    single_piece = cp['constraints'].get('max_pieces_per_pattern') == 1 or all(
+        cp['stocks'][j]['C'] < 2 * widths[cp['stocks'][j]['material']] for j, _, _ in graph.endpoints
+    )
     remaining = list(flow)
     balances = [0] * graph.nodes
     demand = [0] * len(cp['parts'])
     outgoing = defaultdict(list)
-    for e, (tail, head, i, q, _, _) in enumerate(graph.arcs):
+    individual = Counter()
+    for e, (tail, head, i, q, stock, _) in enumerate(graph.arcs):
         if e % 64 == 0:
             checkpoint()
         amount = remaining[e]
@@ -129,18 +139,41 @@ def decompose(cp, graph, flow, checkpoint=lambda: None):
             balances[head] += amount
             if i >= 0:
                 demand[i] += q*amount
-            outgoing[tail].append(e)
+            if single_piece:
+                if q:
+                    if q != 1 or i < 0:
+                        raise ValueError('invalid_single_piece_flow')
+                    individual[stock, i] += amount
+            else:
+                outgoing[tail].append(e)
     if demand != [p['d'] for p in cp['parts']]:
         raise ValueError('flow_demand')
     terminals = set()
+    bars = 0
     for j, source, sink in graph.endpoints:
         terminals.update((source,sink))
         q = -balances[source]
         available = cp['stocks'][j]['avail']
         if q < 0 or q != balances[sink] or (available is not None and q > available):
             raise ValueError('flow_stock_balance')
+        bars += q
     if any(v for i,v in enumerate(balances) if i not in terminals):
         raise ValueError('flow_conservation')
+    if single_piece:
+        if individual.total() != bars:
+            raise ValueError('flow_stock_balance')
+        n = len(demand)
+        if len(individual) > MAX_ROWS or n * len(individual) > MAX_CELLS or 8 * len(individual) > MAX_SEGMENTS:
+            raise GraphLimit('flow_publication_limit')
+        if len(graph.arcs) + (n + 3) * len(individual) > MAX_WORK:
+            raise GraphLimit('flow_decomposition_work')
+        plan = []
+        for (stock, part), quantity in sorted(individual.items(), key=lambda item: (item[0][0], -item[0][1])):
+            checkpoint()
+            counts = [0] * n
+            counts[part] = 1
+            plan.append((stock, tuple(counts), quantity))
+        return plan
     rows = Counter()
     segments = work = 0
     for j, source, sink in graph.endpoints:

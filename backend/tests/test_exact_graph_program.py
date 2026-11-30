@@ -218,6 +218,26 @@ def test_flow_replay_rejects_noninteger_invalid_and_missing_demand():
         with pytest.raises(ValueError):am.verify_flow(m,flow)
 
 
+def test_single_piece_projection_replays_480_types_with_finite_and_unlimited_stock():
+    from time import monotonic
+    from optimization.canonical import ProblemIn, canonicalize
+    from optimization import exact_plan_guard
+
+    cp = canonicalize(ProblemIn(
+        parts=[{"code": f"P{i:04}", "length_mm": 501+i, "quantity": 2+i%4, "material": f"M{i%2}"}
+               for i in range(480)],
+        stocks=[{"code": f"{prefix}-{i}", "material": f"M{i}", "length_mm": 1000,
+                 "quantity": supply, "unit_cost": cost}
+                for i in range(2) for prefix, supply, cost in (("finite", 1440, 2), ("backup", None, 4))],
+        objectives=["material_cost", "stock_count", "scrap_length"],
+    ))
+    result = am.solve_research(cp, monotonic() + 3)
+    assert result["status"] == "feasible" and result["levels_proven"] == 0
+    assert not result["search_complete"] and len(result["plan"]) == 480
+    checked = exact_plan_guard.check(cp, result["plan"], monotonic() + 2, publication=True)
+    assert checked is not None and checked.values["stock_count"] == 1680
+
+
 def test_branch_price_can_reuse_a_verified_incumbent_without_claiming_a_closed_tree():
     pytest.importorskip("highspy")
     from time import monotonic
