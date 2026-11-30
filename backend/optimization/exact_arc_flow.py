@@ -71,13 +71,22 @@ def build(cp, checkpoint=lambda: None, *, node_limit=MAX_NODES, arc_limit=MAX_AR
         # Count can be omitted if it cannot bind. All remaining terminal
         # metrics depend on physical load alone.
         counted = maxp < cap // min(w // g for _, w, _ in items)
+        suffix_min = [cap + 1] * (len(items) + 1)
+        for i in range(len(items) - 1, -1, -1):
+            suffix_min[i] = min(items[i][1] // g, suffix_min[i + 1])
         source = node()
         layer = {(0, 0): source}
-        for i, w, d in items:
+        finished = []
+        for position, (i, w, d) in enumerate(items):
             checkpoint()
             new = {}
             w //= g
             for (load, count), tail in layer.items():
+                # Only zero decisions remain on this path. The physical
+                # terminal remnant depends on load, not skipped layers.
+                if load and (cap - load < suffix_min[position] or (counted and count == maxp)):
+                    finished.append((load, tail))
+                    continue
                 limit = min(d, (cap-load)//w, maxp-count if counted else d)
                 for q in range(limit + 1):
                     state = (load+q*w, count+q if counted else 0)
@@ -86,10 +95,10 @@ def build(cp, checkpoint=lambda: None, *, node_limit=MAX_NODES, arc_limit=MAX_AR
                     arc(tail, new[state], i, q, j)
             layer = new
         sink = node()
-        for (load, _), tail in layer.items():
-            if load:
-                rem = max(0, s['C'] - load*g - k)
-                arc(tail, sink, -1, 0, j, rem if rmin and rem >= rmin else 0)
+        finished.extend((load, tail) for (load, _), tail in layer.items() if load)
+        for load, tail in finished:
+            rem = max(0, s['C'] - load*g - k)
+            arc(tail, sink, -1, 0, j, rem if rmin and rem >= rmin else 0)
         endpoints.append((j, source, sink))
     checkpoint()
     return Graph(tuple(arcs), nodes, tuple(endpoints), work)

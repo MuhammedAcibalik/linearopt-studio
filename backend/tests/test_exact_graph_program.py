@@ -218,6 +218,23 @@ def test_flow_replay_rejects_noninteger_invalid_and_missing_demand():
         with pytest.raises(ValueError):am.verify_flow(m,flow)
 
 
+def test_branch_price_can_reuse_a_verified_incumbent_without_claiming_a_closed_tree():
+    pytest.importorskip("highspy")
+    from time import monotonic
+    from optimization import exact_branch_price
+
+    cp = fixture(21)
+    seed = next(iter(all_plans(cp)))
+    found = exact_branch_price.solve(cp, monotonic() + 2, incumbent=seed, node_limit=1)
+    assert found["seeded_columns"] and found["status"] == "feasible"
+    assert metrics(cp, found["plan"])["material_cost"] <= metrics(cp, seed)["material_cost"]
+    assert found["levels_proven"] == 0 and not found["search_complete"]
+    if found["frontier"]:
+        assert "research_certificate" not in found
+    invalid = [(0, (0,) * len(cp["parts"]), 1)]
+    assert "seeded_columns" not in exact_branch_price.solve(cp, monotonic() + 2, incumbent=invalid)
+
+
 class Budget:
     def __init__(self,limit=1000000):self.work=0;self.limit=limit
     def tick(self,n=1):

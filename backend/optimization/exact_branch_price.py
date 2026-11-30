@@ -17,7 +17,7 @@ from .price_penalty_proof import FIELDS
 MAX_NODES = 32
 
 
-def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic):
+def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic, incumbent=None):
     """Split fractional pattern multiplicities, repricing every child face."""
     import highspy
     import numpy as np
@@ -45,6 +45,7 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic):
     tree = [None]
     pending = deque([(0, {})])
     unresolved = 0
+    seeded = False
 
     def checkpoint():
         if clock() >= deadline:
@@ -60,6 +61,19 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic):
         active.append(signature)
         max_use[signature] = limit
         by_stock[stock].append(pattern)
+
+    if incumbent is not None:
+        try:
+            checked = guard.check(cp, incumbent, min(deadline, monotonic() + .08), publication=True)
+            if checked is not None and len(checked.plan) <= MAX_COLUMNS:
+                for stock, dense, _ in checked.plan:
+                    add((stock, tuple((i, count) for i, count in enumerate(dense) if count)))
+                best = objective_key(cp["objectives"], checked.values)
+                result.update(status="feasible", plan=checked.plan, seeded_columns=len(active))
+                seeded = True
+        except (guard.PlanStop, pricing.PricingLimit, ValueError, TypeError, MemoryError):
+            # Seed admission supplies neither a lower bound nor a completed search.
+            pass
 
     def impossible_minimum(restrictions):
         remaining = demands.copy()
@@ -94,11 +108,12 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic):
         positions = ints(range(n))
         zeros = floats([0] * n)
         ones = floats([1] * n)
-        if model.addCols(n, ones, zeros, floats(demands), n, positions, positions, ones) != ok:
+        shortage = not (seeded and not restrictions)
+        if model.addCols(n, ones if shortage else zeros, zeros, floats(demands) if shortage else zeros,
+                         n, positions, positions, ones) != ok:
             return None
         result["master_builds"] += 1
         loaded = 0
-        shortage = True
         priced_child = False
         for _ in range(MAX_ROUNDS):
             checkpoint()
