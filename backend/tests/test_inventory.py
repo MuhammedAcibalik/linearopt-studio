@@ -1,9 +1,15 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from io import BytesIO
 from threading import Barrier
+from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile
 
+import pytest
+from bson.int64 import Int64
+
 from inventory import valid_inventory
+from inventory_archive import ReceiptLookup, valid_segments
 from presentation import stock_id
 from test_authorization import api, mongo_store, no_money
 from test_worker_reliability import process, stop_worker, wait_for
@@ -59,6 +65,88 @@ def test_inventory_contention_replay_release_and_tenant_fence(api):
     no_money(page.json())
     foreign = api.client.get("/api/inventory/lots", headers=api.headers("foreign", "B"))
     assert foreign.json()["items"] == []
+
+
+def test_archive_crash_retry_and_paged_receipts(api, monkeypatch):
+    from pymongo.asynchronous.collection import AsyncCollection
+    from pymongo.errors import AutoReconnect
+
+    monkeypatch.setattr("inventory_archive.BLOCK", 4)
+    body = receive(api, 1)
+    receipts = [call(api, "/lots", f"archive-{i}", body).json() for i in range(8)]
+    original = AsyncCollection.replace_one
+    failed = False
+
+    async def disconnect(self, *args, **kwargs):
+        nonlocal failed
+        if self.name == "inventory" and not failed:
+            failed = True
+            raise AutoReconnect("fixture uncommitted CAS")
+        return await original(self, *args, **kwargs)
+
+    monkeypatch.setattr(AsyncCollection, "replace_one", disconnect)
+    assert call(api, "/lots", "archive-8", body).status_code == 503
+    prepared = api.db.inventory.find_one({"_id": "A"})
+    assert "archived_through" not in prepared and valid_segments(api.db, prepared)
+    assert call(api, "/lots", "archive-8", body).status_code == 201
+    for i in range(9, 14):
+        assert call(api, "/lots", f"archive-{i}", body).status_code == 201
+    doc = api.db.inventory.find_one({"_id": "A"})
+    assert doc["archived_through"] == 8 and len(doc["movements"]) == 6
+    assert valid_segments(api.db, doc)
+    assert valid_inventory(doc, ReceiptLookup(api.db.inventory_archive, doc))
+    assert call(api, "/lots", "archive-0", body).json() == receipts[0]
+    assert call(api, "/lots", "archive-0", {**body, "quantity": 2}).status_code == 409
+    endpoint = "/api/inventory/movements?offset=3&limit=8"
+    rows = api.client.get(endpoint, headers=api.headers()).json()
+    assert rows["total"] == 14 and [row["revision"] for row in rows["items"]] == list(range(11, 3, -1))
+    assert api.client.get(endpoint, headers=api.headers("foreign", "B")).json()["items"] == []
+    api.db.inventory_archive.update_one({"org_id": "A", "first": 1}, {"$set": {"digest": "invalid"}})
+    assert not valid_segments(api.db, doc)
+
+
+def test_reports_and_metering_preserve_financial_scope_and_missing_values(api):
+    endpoint = "/api/jobs/job-A/cutting-report."
+    statuses = {}
+    for extension in ("pdf", "xlsx"):
+        assert api.client.get(endpoint + extension, headers=api.headers("foreign", "B")).status_code == 404
+        result = api.client.get(endpoint + extension, headers=api.headers("viewer"))
+        assert result.status_code == 200, result.text[:100]
+        assert result.headers["cache-control"] == "private, no-store"
+        statuses[extension] = len(result.content)
+        if extension == "pdf":
+            assert result.content.startswith(b"%PDF-1.4") and b"endcmap" in result.content
+        else:
+            with ZipFile(BytesIO(result.content)) as workbook:
+                assert workbook.testzip() is None
+                xml = workbook.read("xl/worksheets/sheet1.xml")
+                assert "Kesim planı ve doğrulama".encode() in xml
+                assert b"FEASIBLE_NOT_PROVEN" in xml and b"987654321" not in xml and b"material_cost" not in xml
+                assert not ElementTree.fromstring(xml).findall(".//{*}f")
+    from cutting_reports import Workbook
+    workbook = Workbook()
+    workbook.add(("=1+1", "ŞĞıİ", 10**16, 42))
+    with ZipFile(BytesIO(workbook.finish())) as archive:
+        xml = archive.read("xl/worksheets/sheet1.xml")
+        assert b't="inlineStr"><is><t xml:space="preserve">=1+1' in xml
+        assert str(10**16).encode() in xml and "ŞĞıİ".encode() in xml
+
+    when = datetime.now(timezone.utc)
+    for org in ("A", "B"):
+        api.db.jobs.update_one({"org_id": org}, {"$set": {"usage_receipts_v1": {
+            "g1": {"settled_at": when, "outcome": "retry", "duration_ms": 300, "cgroup_cpu_observed_us": 120},
+            "g2": {"settled_at": when, "outcome": "cancelled", "duration_ms": 500},
+            "g3": {"settled_at": when, "outcome": "completed", "result_artifact_bytes": Int64(10**16)},
+        }}})
+    usage = "/api/orgs/current/usage?month=" + when.strftime("%Y-%m")
+    assert api.client.get(usage, headers=api.headers("viewer")).status_code == 403
+    report = api.client.get(usage, headers=api.headers()).json()
+    assert report["attempts"] == 3 and report["outcomes"] == {"retry": 1, "cancelled": 1, "completed": 1}
+    assert report["metrics"]["duration_ms"] == {"total": "800", "observed": 2, "missing": 1}
+    assert report["metrics"]["cgroup_memory_byte_ms_observed"] == {"total": None, "observed": 0, "missing": 3}
+    assert report["metrics"]["result_artifact_bytes"]["total"] == str(10**16)
+    assert report["recorded_report_responses"] == 2 and report["report_payload_bytes"] == str(sum(statuses.values()))
+    assert api.client.get(usage, headers=api.headers("foreign", "B")).json()["report_payload_bytes"] is None
 
 
 def test_real_worker_plan_requires_approval_before_consumption_and_reuses_remnant(api):
@@ -123,6 +211,77 @@ def test_real_worker_plan_requires_approval_before_consumption_and_reuses_remnan
 def upload(api, fmt, content, locale="en", role="planner"):
     return api.client.post("/api/imports/parts/preview", params={"format": fmt, "locale": locale},
                            content=content, headers=api.headers(role))
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_multi_lot_worker_manifest_and_replayed_partial_runs(api, cancel):
+    first = call(api, "/lots", "first", receive(api, 2)).json()["lot_id"]
+    second = call(api, "/lots", "second", {**receive(api, 1), "location": "Rack 2"}).json()["lot_id"]
+    customer = call(api, "/customers", "buyer", {"name": "Sentetik alıcı"}).json()["customer_id"]
+    commercial = {"customer_id": customer, "reference": "SO-01", "due": "2026-12-15",
+                  "lines": [{"code": "P", "material": "M", "length_units": 70000, "quantity": 3}]}
+    sale = call(api, "/sales", "draft", commercial).json()["sale_id"]
+    assert call(api, f"/sales/{sale}/deliver", "premature", {}).status_code == 409
+    assert call(api, f"/sales/{sale}/revisions", "revision", {**commercial, "order_version": 1}).status_code == 200
+    assert call(api, f"/sales/{sale}/revisions", "stale", {**commercial, "order_version": 1}).status_code == 409
+    body = {"name": "Three actual bars", "time_limit_s": 3, "mode": "exact", "solvers": ["exact"], "problem": {
+        "stocks": [{"code": "S", "material": "M", "length_mm": 1000}],
+        "parts": [{"code": "P", "material": "M", "length_mm": 700, "quantity": 3}],
+        "rules": {"kerf_mm": 0, "head_trim_mm": 0, "tail_trim_mm": 0, "min_remnant_mm": 100},
+        "objectives": ["stock_count"],
+    }}
+    response = api.client.post("/api/jobs", json=body, headers=api.headers())
+    assert response.status_code == 201, response.json()
+    job_id = response.json()["id"]
+    worker = process(api, "worker", {"id": job_id, "org_id": "A"})
+    try:
+        assert worker.stdout.readline().strip() == "READY"
+        wait_for(JobStore(api.db), job_id, lambda job: job["state"] == "COMPLETED")
+    finally:
+        stop_worker(worker)
+    handoff = "/api/inventory/production/jobs/" + job_id
+    preview = api.client.get(handoff, headers=api.headers()).json()
+    assert len(preview["lots"]) == 2 and preview["required"][0]["quantity"] == 3
+    assignments = [{"stock_code": "S", "lot_id": first, "quantity": 2},
+                   {"stock_code": "S", "lot_id": second, "quantity": 1}]
+    assert call(api, "/production", "short", {"job_id": job_id, "assignments": assignments[:1]}).status_code == 422
+    approved = call(api, "/production", "good", {"job_id": job_id, "assignments": assignments, "sale_id": sale})
+    assert approved.status_code == 201, approved.json()
+    path = "/production/" + approved.json()["order_id"]
+    assert call(api, path + "/start", "start", {}).status_code == 200
+    preview = api.client.get(handoff, headers=api.headers()).json()
+    assert preview["order"]["state"] == "in_progress"
+    line, = [row for row in preview["remaining"] if row["lot_id"] == first]
+    assert line["repetitions"] == 2
+    run = {"cuts": [{**line, "repetitions": 1}], "location": "Remnants"}
+    assert call(api, path + "/runs", "wrong", {"cuts": [{**line, "repetitions": 3}],
+                                            "location": "Remnants"}).status_code == 422
+    applied = call(api, path + "/runs", "run-one", run)
+    assert applied.status_code == 201, applied.json()
+    assert call(api, path + "/runs", "run-one", run).json() == applied.json()
+    after = api.client.get(handoff, headers=api.headers()).json()
+    assert after["order"]["state"] == "partially_completed" and after["order"]["actual_bars"] == 1
+    assert call(api, path + "/runs", "run-two", run).status_code == 201
+    assert call(api, path + "/runs", "run-over", run).status_code == 422
+    after = api.client.get(handoff, headers=api.headers()).json()
+    assert len(after["remaining"]) == 1 and after["remaining"][0]["lot_id"] == second
+    if cancel:
+        assert call(api, path + "/cancel", "cancel-remainder", {}).status_code == 200
+    else:
+        assert call(api, path + "/runs", "run-three", {"cuts": after["remaining"],
+                                                     "location": "Remnants"}).status_code == 201
+        assert call(api, f"/sales/{sale}/deliver", "delivery", {}).status_code == 200
+    doc = api.db.inventory.find_one({"_id": "A"})
+    assert doc["sales"][sale]["state"] == ("cancelled" if cancel else "delivered")
+    assert valid_inventory(doc)
+    assert doc["orders"][approved.json()["order_id"]]["state"] == ("cancelled" if cancel else "completed")
+    assert (doc["lots"][first]["reserved"], doc["lots"][first]["consumed"]) == (0, 2)
+    assert doc["lots"][second]["available"] == int(cancel)
+    remnants = [lot for lot in doc["lots"].values() if lot.get("source_lot_id") == first]
+    assert len(remnants) == 2 and len({lot["source_run_id"] for lot in remnants}) == 2
+    assert all(lot["length_units"] == 30000 and lot["received"] == 1 for lot in remnants)
+    doc["lots"][remnants[0]["id"]]["source_run_id"] = remnants[1]["source_run_id"]
+    assert not valid_inventory(doc)
 
 
 def workbook(*, formula=False, extra=None, target="worksheets/sheet1.xml"):

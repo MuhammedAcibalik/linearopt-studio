@@ -4,6 +4,10 @@ from pymongo import ASCENDING, DESCENDING, IndexModel
 VERSION = "linearopt-storage/5.1"
 
 INDEXES = {
+    "inventory_archive": [
+        IndexModel([("org_id", ASCENDING), ("first", ASCENDING)], name="org_first", unique=True),
+        IndexModel([("org_id", ASCENDING), ("receipt_ids", ASCENDING)], name="org_receipt", unique=True),
+    ],
     "users": [IndexModel([("user_id", ASCENDING)], name="user_id", unique=True), IndexModel([("email", ASCENDING)], name="email"),
               IndexModel([('user_id',ASCENDING)],name='organization_recovery',partialFilterExpression={'organization_pending_count':{'$gt':0}})],
     "organizations": [IndexModel([("id", ASCENDING)], name="id", unique=True),

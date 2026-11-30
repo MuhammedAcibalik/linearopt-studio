@@ -10,9 +10,113 @@ import { api, errMsg, getActiveOrg } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
 import type { Project, ProjectListResponse } from "@/types/api";
+import type { components } from "@/types/openapi";
 
 type ProjectStatusFilter = "active" | "archived" | "all";
 const PAGE_SIZE = 100;
+
+function Sales({orgId, writable}: {orgId: string; writable: boolean}) {
+  const {lang} = useI18n();
+  const tr = lang === "tr";
+  const [open, setOpen] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [revision, setRevision] = useState<components["schemas"]["Sale"]>();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+  const pending = useRef<{signature: string; key: string} | undefined>(undefined);
+  const headers = {"X-Org-Id": orgId};
+  const customers = useQuery({
+    queryKey: ["sales-customers", orgId], enabled: open && writable,
+    queryFn: async () => (await api.get<components["schemas"]["CustomerPage"]>("/inventory/customers", {headers, params: {limit: 100}})).data,
+  });
+  const orders = useQuery({
+    queryKey: ["sales", orgId, offset], enabled: open,
+    queryFn: async () => (await api.get<components["schemas"]["SalesPage"]>("/inventory/sales", {headers, params: {offset, limit: 20}})).data,
+  });
+  const save = async (path: string, resolve: () => object | Promise<object>, form?: HTMLFormElement) => {
+    setBusy(true);
+    setFailure("");
+    try {
+      const body = await resolve();
+      const signature = JSON.stringify([path, body]);
+      if (pending.current?.signature !== signature) pending.current = {signature, key: crypto.randomUUID()};
+      await api.post("/inventory/" + path, body, {headers: {...headers, "Idempotency-Key": pending.current.key}});
+      pending.current = undefined;
+      form?.reset();
+      setRevision(undefined);
+      await Promise.all([orders.refetch(), customers.refetch()]);
+    } catch (error) {
+      setFailure(errMsg(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const last = revision?.revisions.at(-1);
+  return <details className="mb-4" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary className="button">{tr ? "Sipariş merkezi" : "Sales orders"}</summary>
+    {open && <div className="space-y-3 p-3">
+      {(failure || orders.isError || customers.isError) && <p role="alert">{failure || errMsg(orders.error || customers.error)}</p>}
+      {writable && <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const name = String(new FormData(form).get("name")).trim();
+        void save("customers", () => ({name}), form);
+      }}>
+        <Field label={tr ? "Müşteri adı" : "Customer name"}><input className={inp} required name="name" maxLength={120} /></Field>
+        <button className="button" disabled={busy}>{tr ? "Müşteri ekle" : "Add customer"}</button>
+      </form>}
+      {writable && !!customers.data?.items.length && <form key={revision?.id ?? "new"} className="grid gap-2 sm:grid-cols-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const form = event.currentTarget;
+          const data = new FormData(form);
+          const file = data.get("file") as File;
+          void save(revision ? `sales/${revision.id}/revisions` : "sales", async () => {
+            const format = file.name.toLowerCase().endsWith(".xlsx") ? "xlsx" : "csv";
+            const {data: preview} = await api.post<components["schemas"]["PartImportPreview"]>("/imports/parts/preview", file, {
+              headers: {...headers, "Content-Type": "application/octet-stream"}, params: {format, locale: lang},
+            });
+            if (preview.issues.length || !preview.rows.length) throw new Error(tr ? "Dosyada geçersiz satırlar var." : "The file contains invalid rows.");
+            return {customer_id: data.get("customer"), reference: data.get("reference"), due: data.get("due"),
+              lines: preview.rows.map(({code, material, length_mm, quantity}) =>
+                ({code, material: material || "DEFAULT", length_units: Math.round(Number(length_mm) * 100), quantity})),
+              ...(revision ? {order_version: revision.version} : {})};
+          }, form);
+        }}>
+        <Field label={tr ? "Müşteri" : "Customer"}><select className={inp} name="customer" defaultValue={last?.customer_id}>
+          {customers.data.items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select></Field>
+        <Field label={tr ? "Sipariş referansı" : "Order reference"}><input className={inp} name="reference" required maxLength={160} defaultValue={last?.reference} /></Field>
+        <Field label={tr ? "Termin" : "Due date"}><input className={inp} type="date" name="due" required defaultValue={last?.due} /></Field>
+        <Field label={tr ? "Parça dosyası" : "Parts file"}><input type="file" name="file" required accept=".csv,.xlsx" /></Field>
+        <button className="button button-primary" disabled={busy}>{revision ? (tr ? "Revizyonu kaydet" : "Save revision")
+          : (tr ? "Sipariş oluştur" : "Create order")}</button>
+      </form>}
+      {!orders.data && !orders.isError && <QueryState />}
+      {orders.data?.items.length === 0 && <Empty>{tr ? "Sipariş yok." : "No sales orders."}</Empty>}
+      <ul className="space-y-2">
+        {orders.data?.items.map((order) => {
+          const current = order.revisions.at(-1);
+          return <li key={order.id} className="flex flex-wrap items-center gap-2">
+            <strong>{current?.reference}</strong><span>{current?.due} · {{draft: tr ? "Taslak" : "Draft",
+              production: tr ? "Üretimde" : "In production", completed: tr ? "Tamamlandı" : "Completed",
+              delivered: tr ? "Teslim edildi" : "Delivered", cancelled: tr ? "İptal" : "Cancelled"}[order.state]}</span>
+            {order.state === "draft" && <>
+              <Link className="button" to={`/app/optimize?sale=${order.id}`}>{tr ? "Kesim planı hazırla" : "Prepare cutting plan"}</Link>
+              {writable && <button className="button" onClick={() => setRevision(order)}>{tr ? "Revize et" : "Revise"}</button>}
+            </>}
+            {writable && order.state === "completed" && <button className="button" disabled={busy}
+              onClick={() => void save(`sales/${order.id}/deliver`, () => ({}))}>{tr ? "Teslimi kaydet" : "Record delivery"}</button>}
+          </li>;
+        })}
+      </ul>
+      {(orders.data?.total ?? 0) > 20 && <>
+        <button className="button" disabled={!offset} onClick={() => setOffset(offset - 20)}>{tr ? "Önceki" : "Previous"}</button>
+        <button className="button" disabled={offset + 20 >= (orders.data?.total ?? 0)} onClick={() => setOffset(offset + 20)}>{tr ? "Sonraki" : "Next"}</button>
+      </>}
+    </div>}
+  </details>;
+}
 
 export default function Projects() {
   const { t, lang, date } = useI18n();
@@ -108,6 +212,7 @@ export default function Projects() {
           )
         }
       />
+      {orgId && <Sales key={orgId} orgId={orgId} writable={can("project:write")} />}
       <Panel title={tr ? "Proje listesi" : "Project directory"}>
         <div className="filter-row">
           <Field label={t("search")}><span className="builder-search"><Search size={16} aria-hidden="true"/>

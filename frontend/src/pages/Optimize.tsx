@@ -522,6 +522,15 @@ export default function Optimize() {
   const canReadProject = can("project:read");
   const timeMax = Math.min(3600, org?.entitlements.max_time_limit_s ?? 3600);
   const tr = lang === "tr";
+  const saleId = sp.get("sale");
+  const sale = useQuery({
+    queryKey: ["sale", orgId, saleId],
+    enabled: !!(allowed && orgId && saleId),
+    queryFn: async ({signal}) => (await api.get<components["schemas"]["Sale"]>(`/inventory/sales/${encodeURIComponent(saleId || "")}`, {
+      headers: {"X-Org-Id": orgId}, signal,
+    })).data,
+  });
+  const saleRevision = sale.data?.state === "draft" ? sale.data.revisions.at(-1) : undefined;
 
   useEffect(() => {
     if (!issue) return;
@@ -787,6 +796,17 @@ export default function Optimize() {
       />
       {busy && <p role="status" className="query-state mb-4">{tr ? "Optimizasyon işi oluşturuluyor…" : "Creating the optimization job…"}</p>}
       {!allowed && <p className="query-state mb-4">{tr ? "Bu rolde optimizasyon çalıştırma yetkiniz yok." : "Your role cannot submit optimization jobs."}</p>}
+      {saleId && allowed && <p className="notice-warning p-3">
+        {saleRevision ? <button type="button" className="button" onClick={() => {
+          setUndoParts(parts);
+          setParts(saleRevision.lines.map((line) => ({code: line.code, material: line.material,
+            length_mm: String(line.length_units / 100), quantity: String(line.quantity)})));
+          setPartFilter(""); setPartPage(0); setIssue(null);
+          if (!name) setName(saleRevision.reference);
+        }}>{tr ? "Sipariş parçalarını yükle" : "Load order parts"} · {saleRevision.reference}</button>
+          : (sale.isLoading ? (tr ? "Sipariş yükleniyor…" : "Loading order…")
+            : tr ? "Taslak sipariş kullanılamıyor." : "Draft order unavailable.")}
+      </p>}
       {error}
       <nav className="builder-nav" aria-label={tr ? "Girdi bölümleri" : "Input sections"}>
         {sections.map(([id, name], i) => <a key={id} href={`#${id}`}><span aria-hidden="true">{i + 1}</span>{t(name)}</a>)}

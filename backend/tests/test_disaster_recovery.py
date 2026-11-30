@@ -248,3 +248,26 @@ def test_encrypted_restore_recovers_organization_quota_intent(rehearsal):
     assert len(recovered.initialize('owner')['organization_ids'])==2
     assert not recovered.initialize('owner')['organization_pending']
     assert list(client[target].memberships.find({}))==history
+
+
+@pytest.fixture
+def archived_inventory(api, monkeypatch):
+    from test_inventory import call, receive
+
+    monkeypatch.setattr("inventory_archive.BLOCK", 4)
+    for i in range(9):
+        assert call(api, "/lots", f"archive-recovery-{i}", receive(api, 1)).status_code == 201
+    return api.db.inventory.find_one({"_id": "A"}), api.db.inventory_archive.find_one({"org_id": "A"})
+
+
+def test_encrypted_inventory_archive_restore(archived_inventory, rehearsal):
+    snapshot, segment = archived_inventory
+    client, source, target, key, archive = rehearsal
+    backup(URI, source.name, archive, key)
+    restore(URI, target, archive, key)
+    recover_restored(URI, target)
+    assert snapshot["archived_through"] == 4
+    assert client[target].inventory.find_one({"_id": "A"}) == snapshot
+    assert client[target].inventory_archive.find_one({"org_id": "A"}) == segment
+    client[target].inventory_archive.update_one({"_id": segment["_id"]}, {"$set": {"digest": "not-a-recorded-digest"}})
+    assert validate(client[target])["inventory_ledger"] == 1

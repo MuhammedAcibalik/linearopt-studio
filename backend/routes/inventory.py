@@ -1,22 +1,24 @@
 from collections import Counter
+from datetime import date
 from decimal import Decimal, DecimalException
 from time import monotonic
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 import core
 from core import Principal, Repo, require
 from inventory import InventoryStore, identity
+from production import pattern_manifest, pattern_snapshot, progress
 from openapi_models import ERROR_RESPONSES
 from optimization.certification import Uncertified
 from presentation import stock_id
 from recovery_integrity import verify_stored_result
 
 router = APIRouter(prefix="/api/inventory")
-quantity = Annotated[int, Field(strict=True, ge=1, le=10**12)]
+Quantity = Annotated[int, Field(strict=True, ge=1, le=10**12)]
 record_id = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 reference = Annotated[str, Field(min_length=1, max_length=160)]
 location = Annotated[str, Field(pattern=r"^\S(?:.*\S)?$", min_length=1, max_length=100)]
@@ -25,46 +27,126 @@ idempotency = Annotated[str, Header(alias="Idempotency-Key", pattern=r"^[A-Za-z0
 
 class RevisionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    expected_revision: int | None = Field(default=None, strict=True, ge=0, le=4096)
+    expected_revision: int | None = Field(default=None, strict=True, ge=0, le=2**53-1)
 
 
 class ReceiveIn(RevisionIn):
     material_id: reference
     stock_id: reference
-    quantity: quantity
+    quantity: Quantity
     location: location
 
 
 class ReserveIn(RevisionIn):
     lot_id: record_id
-    quantity: quantity
+    quantity: Quantity
 
 
 class Assignment(BaseModel):
     model_config = ConfigDict(extra="forbid")
     stock_code: reference
     lot_id: record_id
+    quantity: Quantity | None = None
 
 
 class ApproveIn(RevisionIn):
     job_id: reference
-    assignments: list[Assignment] = Field(min_length=1, max_length=200)
+    assignments: list[Assignment] = Field(min_length=1, max_length=512)
+    sale_id: record_id | None = None
 
 
 class CompleteIn(RevisionIn):
-    actual_bars: dict[reference, quantity] = Field(min_length=1, max_length=200)
+    actual_bars: dict[reference, Quantity] = Field(min_length=1, max_length=200)
     location: location
+
+
+class Cut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pattern_id: reference
+    lot_id: record_id
+    repetitions: Quantity
+
+
+class RecordRun(RevisionIn):
+    cuts: list[Cut] = Field(min_length=1, max_length=512)
+    location: location
+
+
+class CustomerIn(RevisionIn):
+    name: Annotated[str, Field(pattern=r"^\S(?:.*\S)?$", max_length=120)]
+    reference: Annotated[str, Field(max_length=80)] = ""
+
+
+class SaleLine(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: Annotated[str, Field(min_length=1, max_length=64)]
+    material: Annotated[str, Field(min_length=1, max_length=64)]
+    length_units: Annotated[int, Field(strict=True, ge=1, le=10**8)]
+    quantity: Quantity
+
+
+class SaleIn(RevisionIn):
+    customer_id: record_id
+    reference: reference
+    due: date
+    lines: list[SaleLine] = Field(min_length=1, max_length=2000)
+
+    @model_validator(mode="after")
+    def unique_parts(self):
+        if len({row.code for row in self.lines}) != len(self.lines):
+            raise ValueError("Part codes must be unique")
+        return self
+
+
+class SaleRevisionIn(SaleIn):
+    order_version: Annotated[int, Field(strict=True, ge=1)]
+
+
+class Customer(BaseModel):
+    id: str
+    name: str
+    reference: str
+
+
+class SaleRevision(BaseModel):
+    customer_id: str
+    reference: str
+    due: date
+    lines: list[SaleLine]
+
+
+class Sale(BaseModel):
+    id: str
+    state: Literal["draft", "production", "completed", "cancelled", "delivered"]
+    version: int
+    order_id: str | None = None
+    revisions: list[SaleRevision]
+
+
+class SalesPage(BaseModel):
+    revision: int
+    items: list[Sale]
+    total: int
+
+
+class CustomerPage(BaseModel):
+    revision: int
+    items: list[Customer]
+    total: int
 
 
 class Movement(BaseModel):
     id: str
     revision: int
-    action: Literal["receive", "reserve", "release", "approve", "complete", "cancel"]
+    action: Literal["receive", "reserve", "release", "approve", "start", "record_run", "complete", "cancel",
+                    "customer", "sale_create", "sale_revise", "sale_deliver"]
     at: str
     quantity: int
     lot_id: str | None = None
     reservation_id: str | None = None
     order_id: str | None = None
+    customer_id: str | None = None
+    sale_id: str | None = None
 
 
 class Lot(BaseModel):
@@ -81,6 +163,7 @@ class Lot(BaseModel):
     location: str
     source_lot_id: str | None = None
     source_job_id: str | None = None
+    source_run_id: str | None = None
 
 
 class PlannedRemnant(BaseModel):
@@ -100,13 +183,21 @@ class PlannedStock(StockRequirement):
     lot_id: str
 
 
+class ProductionPattern(BaseModel):
+    stock_code: str
+    repetitions: int
+    counts: dict[str, int]
+    remnant_units: int
+
+
 class Order(BaseModel):
     id: str
     job_id: str
     project_id: str | None
-    state: Literal["approved", "completed", "cancelled"]
+    state: Literal["approved", "in_progress", "partially_completed", "completed", "cancelled"]
     stock: list[PlannedStock]
     actual_bars: int | None = None
+    sale_id: str | None = None
 
 
 class LotPage(BaseModel):
@@ -132,10 +223,61 @@ class ProductionHandoff(BaseModel):
     order: Order | None
     required: list[StockRequirement]
     lots: list[Lot]
+    patterns: dict[str, ProductionPattern] | None = None
+    remaining: list[Cut] | None = None
 
 
 def page(doc, rows, offset, limit):
     return {"revision": doc["revision"], "items": rows[offset:offset + limit], "total": len(rows)}
+
+
+@router.get("/customers", response_model=CustomerPage, responses=ERROR_RESPONSES)
+async def customers(p: Principal = Depends(require("project:read")),
+                    offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
+    doc = await InventoryStore(core.db, p).read("customers")
+    return page(doc, list(doc.get("customers", {}).values()), offset, limit)
+
+
+@router.post("/customers", response_model=Movement, status_code=201, responses=ERROR_RESPONSES)
+async def create_customer(body: CustomerIn, key: idempotency, p: Principal = Depends(require("project:write"))):
+    return await InventoryStore(core.db, p).commit("customer", key,
+        {"customer": body.model_dump(exclude={"expected_revision"}), "expected_revision": body.expected_revision})
+
+
+@router.get("/sales", response_model=SalesPage, responses=ERROR_RESPONSES)
+async def sales(p: Principal = Depends(require("project:read")),
+                offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
+    doc = await InventoryStore(core.db, p).read("sales")
+    return page(doc, list(reversed(doc.get("sales", {}).values())), offset, limit)
+
+
+@router.get("/sales/{sale_id}", response_model=Sale, responses=ERROR_RESPONSES)
+async def read_sale(sale_id: record_id, p: Principal = Depends(require("project:read"))):
+    doc = await InventoryStore(core.db, p).read(f"sales.{sale_id}")
+    if sale_id not in doc.get("sales", {}):
+        raise HTTPException(404, "Commercial order not found")
+    return doc["sales"][sale_id]
+
+
+@router.post("/sales", response_model=Movement, status_code=201, responses=ERROR_RESPONSES)
+async def create_sale(body: SaleIn, key: idempotency, p: Principal = Depends(require("project:write"))):
+    return await InventoryStore(core.db, p).commit("sale_create", key,
+        {"sale": body.model_dump(mode="json", exclude={"expected_revision"}), "expected_revision": body.expected_revision})
+
+
+@router.post("/sales/{sale_id}/revisions", response_model=Movement, responses=ERROR_RESPONSES)
+async def revise_sale(sale_id: record_id, body: SaleRevisionIn, key: idempotency,
+                      p: Principal = Depends(require("project:write"))):
+    return await InventoryStore(core.db, p).commit("sale_revise", key, {
+        "sale_id": sale_id, "order_version": body.order_version, "expected_revision": body.expected_revision,
+        "sale": body.model_dump(mode="json", exclude={"expected_revision", "order_version"}),
+    })
+
+
+@router.post("/sales/{sale_id}/deliver", response_model=Movement, responses=ERROR_RESPONSES)
+async def deliver_sale(sale_id: record_id, body: RevisionIn, key: idempotency,
+                       p: Principal = Depends(require("project:write"))):
+    return await InventoryStore(core.db, p).commit("sale_deliver", key, {**body.model_dump(), "sale_id": sale_id})
 
 
 @router.get("/lots", response_model=LotPage, responses=ERROR_RESPONSES)
@@ -148,8 +290,7 @@ async def list_lots(p: Principal = Depends(require("material:read")),
 @router.get("/movements", response_model=MovementPage, responses=ERROR_RESPONSES)
 async def list_movements(p: Principal = Depends(require("material:read")),
                          offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
-    doc = await InventoryStore(core.db, p).read("movements")
-    return page(doc, [row["response"] for row in reversed(doc["movements"].values())], offset, limit)
+    return await InventoryStore(core.db, p).movement_page(offset, limit)
 
 
 @router.get("/production", response_model=OrderPage, responses=ERROR_RESPONSES)
@@ -217,12 +358,23 @@ def verified_requirements(job):
 
 
 def verified_stock(job, assignments):
-    required = verified_requirements(job)
-    lots = {row.stock_code: row.lot_id for row in assignments}
-    if (not required or len(assignments) != len(lots) or len(lots) != len(set(lots.values()))
-            or {row["stock_code"] for row in required} != set(lots)):
-        raise HTTPException(422, "Assign one distinct inventory lot per used stock code")
-    return [{**row, "lot_id": lots[row["stock_code"]]} for row in required]
+    required = {row["stock_code"]: row for row in verified_requirements(job)}
+    used, totals, stock = set(), Counter(), []
+    for row in assignments:
+        code = row.stock_code
+        key = (code, row.lot_id)
+        if key in used or code not in required:
+            raise HTTPException(422, "Duplicate or unknown stock and inventory lot assignment")
+        used.add(key)
+        attributes = required[code]
+        amount = attributes["quantity"] if row.quantity is None else row.quantity
+        totals[code] += amount
+        stock.append({**attributes, "lot_id": row.lot_id, "quantity": amount, "remnants": []})
+    if totals != {code: row["quantity"] for code, row in required.items()}:
+        raise HTTPException(422, "Assigned quantities must equal verified stock requirements")
+    patterns = pattern_snapshot(job["result"]["plan"])
+    return {"stock": stock, "patterns": patterns, "manifest": pattern_manifest(patterns, stock),
+            "solution_hash": job["result"]["solution_hash"], "runs": {}}
 
 
 @router.get("/production/jobs/{job_id}", response_model=ProductionHandoff, responses=ERROR_RESPONSES,
@@ -233,26 +385,64 @@ async def production_handoff(job_id: reference, p: Principal = Depends(require("
     doc = await InventoryStore(core.db, p).read("lots", f"orders.{order_id}")
     order = doc.get("orders", {}).get(order_id)
     if order:
-        return {"revision": doc["revision"], "order": order, "required": [], "lots": []}
+        result = {"revision": doc["revision"], "order": order, "required": [], "lots": []}
+        if "manifest" in order:
+            planned, executed = progress(order)
+            result["patterns"] = order["patterns"]
+            result["remaining"] = [{"pattern_id": pattern, "lot_id": lot, "repetitions": count}
+                                   for (pattern, lot), count in (planned - executed).items()
+                                   if order["state"] != "cancelled"]
+            result["lots"] = [doc["lots"][lot] for lot in dict.fromkeys(row["lot_id"] for row in order["stock"])]
+        return result
     required = await run_in_threadpool(verified_requirements, job)
-    min_quantity = {}
-    for row in required:
-        key = row["material_code"], row["length_units"]
-        min_quantity[key] = min(row["quantity"], min_quantity.get(key, row["quantity"]))
+    dimensions = {(row["material_code"], row["length_units"]) for row in required}
     lots = [lot for lot in doc.get("lots", {}).values()
-            if (needed := min_quantity.get((lot["material_code"], lot["length_units"]))) and lot["available"] >= needed]
+            if lot["available"] and (lot["material_code"], lot["length_units"]) in dimensions]
     return {"revision": doc["revision"], "order": None, "required": required, "lots": lots}
 
 
 @router.post("/production", status_code=201, response_model=Movement, responses=ERROR_RESPONSES,
              dependencies=[Depends(require("job:run"))])
 async def approve_production(body: ApproveIn, key: idempotency, p: Principal = Depends(require("material:write"))):
+    store = InventoryStore(core.db, p)
+    if body.sale_id and not p.can("project:write"):
+        raise HTTPException(403, "Commercial order linking requires project:write")
+
     async def prepare():
         job = await Repo("jobs", p).get(body.job_id, {"state": 1, "canonical": 1, "result": 1, "project_id": 1})
-        return {"job_id": body.job_id, "project_id": job.get("project_id"),
-                "stock": await run_in_threadpool(verified_stock, job, body.assignments)}
+        verified = await run_in_threadpool(verified_stock, job, body.assignments)
+        if body.sale_id:
+            doc = await store.read(f"sales.{body.sale_id}")
+            sale = doc.get("sales", {}).get(body.sale_id)
+            if not sale:
+                raise HTTPException(404, "Commercial order not found")
+            demanded = {(p["code"], p["material"], p["l"]): p["d"] for p in job["canonical"]["parts"]}
+            if demanded != {(p["code"], p["material"], p["length_units"]): p["quantity"] for p in sale["revisions"][-1]["lines"]}:
+                raise HTTPException(422, "Optimization input does not match the commercial order revision")
+            verified.update(sale_id=body.sale_id, sale_version=sale["version"])
+        return {"job_id": body.job_id, "project_id": job.get("project_id"), **verified}
 
-    return await InventoryStore(core.db, p).commit("approve", key, body.model_dump(), prepare)
+    command = body.model_dump()
+    for row in command["assignments"]:
+        if row["quantity"] is None:
+            del row["quantity"]
+    if command["sale_id"] is None:
+        del command["sale_id"]
+    return await store.commit("approve", key, command, prepare)
+
+
+@router.post("/production/{order_id}/start", response_model=Movement, responses=ERROR_RESPONSES,
+             dependencies=[Depends(require("job:run"))])
+async def start_production(order_id: record_id, body: RevisionIn, key: idempotency,
+                           p: Principal = Depends(require("material:write"))):
+    return await InventoryStore(core.db, p).commit("start", key, {**body.model_dump(), "order_id": order_id})
+
+
+@router.post("/production/{order_id}/runs", status_code=201, response_model=Movement, responses=ERROR_RESPONSES,
+             dependencies=[Depends(require("job:run"))])
+async def record_production(order_id: record_id, body: RecordRun, key: idempotency,
+                            p: Principal = Depends(require("material:write"))):
+    return await InventoryStore(core.db, p).commit("record_run", key, {**body.model_dump(), "order_id": order_id})
 
 
 @router.post("/production/{order_id}/complete", response_model=Movement, responses=ERROR_RESPONSES,

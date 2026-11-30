@@ -1,8 +1,9 @@
 import os
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from typing import Optional
 from pydantic import BaseModel, Field, ValidationError
+from pymongo.errors import PyMongoError
 
 import billing_sandbox
 import core
@@ -10,6 +11,7 @@ from core import PLANS, ROLES, Principal, audit, create_org, current_user, db, g
 import access
 from openapi_models import ERROR_RESPONSES, MeOut, OkOut, OrganizationDetailOut, OrganizationSummaryOut
 import presentation
+import usage_accounting
 
 router = APIRouter(prefix="/api")
 
@@ -23,6 +25,30 @@ class SandboxReceipt(BaseModel):
     cursor: int
     state: str
     event: str
+
+
+class UsageMetric(BaseModel):
+    total: str | None
+    observed: int
+    missing: int
+
+
+class UsagePeriod(BaseModel):
+    month: str
+    attempts: int
+    outcomes: dict[str, int]
+    metrics: dict[str, UsageMetric]
+    report_payload_bytes: str | None
+    recorded_report_responses: int
+
+
+@router.get("/orgs/current/usage", response_model=UsagePeriod, responses=ERROR_RESPONSES)
+async def measured_usage(month: str = Query(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$"),
+                         p: Principal = Depends(require("cost:read"))):
+    try:
+        return await usage_accounting.rollup(db, p.org_id, *usage_accounting.interval(month))
+    except PyMongoError:
+        raise HTTPException(503, "Usage measurements unavailable") from None
 
 
 @router.post("/billing/sandbox/events", response_model=SandboxReceipt, responses=ERROR_RESPONSES)

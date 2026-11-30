@@ -30,6 +30,8 @@ function Production({ id, orgId }: { id: string; orgId: string }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [rack, setRack] = useState("");
+  const [cutPage, setCutPage] = useState(0);
   const pending = useRef<{ signature: string; key: string } | null>(null);
   const root = "/inventory/production";
   const query = useQuery({
@@ -41,12 +43,23 @@ function Production({ id, orgId }: { id: string; orgId: string }) {
   });
   const data = query.data;
   const order = data?.order;
+  const sales = useQuery({
+    queryKey: ["sales", orgId],
+    enabled: open && !!data && !order,
+    queryFn: async ({ signal }) => (await api.get<components["schemas"]["SalesPage"]>("/inventory/sales", {
+      headers: {"X-Org-Id": orgId}, signal,
+    })).data,
+  });
   const choices = data?.required.map((line) => ({
     line,
     lots: data.lots.filter((lot) => lot.material_code === line.material_code
-      && lot.length_units === line.length_units && lot.available >= line.quantity),
+      && lot.length_units === line.length_units && (!rack || rack === lot.location)),
   })) ?? [];
-  const canReserve = choices.length > 0 && choices.every(({ lots }) => lots.length > 0);
+  const canReserve = choices.length > 0 && choices.every(({ line, lots }) =>
+    lots.reduce((sum, lot) => sum + lot.available, 0) >= line.quantity);
+  const remaining = data?.remaining || [];
+  const cutOffset = Math.min(cutPage, Math.max(0, Math.ceil(remaining.length / 32) - 1)) * 32;
+  const cuts = remaining.slice(cutOffset, cutOffset + 32);
   const label = tr ? "Üretime aktar" : "Release to production";
   const save = async (route: string, body: object) => {
     if (!data || busy) return;
@@ -75,22 +88,54 @@ function Production({ id, orgId }: { id: string; orgId: string }) {
         {error && <p role="alert">{error}</p>}
         {order && <p role="status">{{
           approved: tr ? "Onaylandı · Stok rezerve edildi" : "Approved · Stock reserved",
+          in_progress: tr ? "Üretim başladı" : "Production started",
+          partially_completed: tr ? "Kısmen tamamlandı" : "Partially completed",
           completed: tr ? "Tamamlandı · Stok tüketimi kaydedildi" : "Completed · Stock consumption recorded",
           cancelled: tr ? "İptal edildi · Rezervasyon kaldırıldı" : "Cancelled · Stock released",
         }[order.state]}</p>}
         {data && !order && <form key={data.revision} className="space-y-2" onSubmit={(event) => {
           event.preventDefault();
           const values = new FormData(event.currentTarget);
-          const assignments = data.required.map(({ stock_code }) => ({ stock_code, lot_id: String(values.get(stock_code)) }));
-          if (new Set(assignments.map(({ lot_id }) => lot_id)).size !== assignments.length) {
-            setError(tr ? "Her stok kodu için farklı bir parti seçin." : "Select a different lot for each stock code.");
-            return;
+          const balances = new Map(data.lots.map((lot) => [lot.id, lot.available]));
+          const assignments: components["schemas"]["Assignment"][] = [];
+          for (const {line, lots} of choices) {
+            const preferred = values.get("lot:" + line.stock_code);
+            const offered = [...lots.filter((lot) => lot.id === preferred), ...lots.filter((lot) => lot.id !== preferred)];
+            let left = line.quantity;
+            for (const lot of offered) {
+              const available = balances.get(lot.id) || 0;
+              const quantity = Math.min(left, available);
+              if (!quantity) continue;
+              assignments.push({stock_code: line.stock_code, lot_id: lot.id,
+                ...(quantity === line.quantity ? {} : {quantity})});
+              balances.set(lot.id, available - quantity);
+              left -= quantity;
+              if (!left) break;
+            }
+            if (left) {
+              setError(tr ? "Seçilen lotların toplamı yetersiz." : "Selected lots do not cover the total.");
+              return;
+            }
           }
-          void save(root, { job_id: id, assignments });
+          const sale = values.get("sale_id");
+          void save(root, { job_id: id, assignments, ...(sale ? {sale_id: sale} : {}) });
         }}>
-          {choices.map(({ line, lots }) => <Field key={line.stock_code}
+          <Field label={tr ? "Depo konumu" : "Stock location"}>
+            <select className={inp} value={rack} onChange={(event) => setRack(event.target.value)}>
+              <option value="">{tr ? "Tüm konumlar" : "All locations"}</option>
+              {[...new Set(data.lots.map((lot) => lot.location))].map((location) =>
+                <option key={location}>{location}</option>)}
+            </select>
+          </Field>
+          {sales.data?.items.some((sale) => sale.state === "draft") && <Field label={tr ? "Ticari sipariş" : "Sales order"}>
+            <select className={inp} name="sale_id"><option value="">—</option>
+              {sales.data.items.filter((sale) => sale.state === "draft").map((sale) =>
+                <option key={sale.id} value={sale.id}>{sale.revisions.at(-1)?.reference}</option>)}
+            </select>
+          </Field>}
+          {choices.map(({ line, lots }) => <Field key={line.stock_code + rack}
             label={`${line.stock_code} · ${line.material_code} · ${mm(line.length_units)} · ${num(line.quantity)}`}>
-            <select className={inp} name={line.stock_code} required defaultValue="" disabled={!lots.length}>
+            <select className={inp} name={"lot:" + line.stock_code} required defaultValue="" disabled={!lots.length}>
               <option value="">{lots.length ? (tr ? "Stok partisi seçin" : "Choose a lot")
                 : (tr ? "Uygun stok partisi yok" : "No eligible lot")}</option>
               {lots.map((lot) => <option key={lot.id} value={lot.id}>{lot.location} · {num(lot.available)} · {lot.id.slice(0, 8)}</option>)}
@@ -100,7 +145,38 @@ function Production({ id, orgId }: { id: string; orgId: string }) {
             {tr ? "Planı onayla ve stok ayır" : "Approve plan and reserve stock"}
           </button>
         </form>}
-        {data && order?.state === "approved" && <form className="space-y-2" onSubmit={(event) => {
+        {order && cuts.length > 0 && <form key={data?.revision + "/" + cutOffset} className="space-y-2" onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          const reported = cuts.map((line, i) => ({...line, repetitions: Number(form.get(String(i)) || 0)}))
+            .filter((line) => line.repetitions > 0);
+          if (reported.length) void save(`${root}/${order.id}/runs`,
+            { cuts: reported, location: String(form.get("location")).trim() });
+          else setError(tr ? "Gerçekleşen tekrar adedini girin." : "Enter the number of completed repetitions.");
+        }}>
+          {cuts.map((line, i) => <Field key={line.pattern_id + line.lot_id}
+            label={`${line.pattern_id} · ${data?.lots.find((lot) => lot.id === line.lot_id)?.location} · ${num(line.repetitions)}`}>
+            <input className={inp} type="number" name={String(i)} min={0} max={line.repetitions} defaultValue={0} />
+          </Field>)}
+          <Field label={tr ? "Artıkların depo konumu" : "Remnant storage location"}>
+            <input className={inp} name="location" required maxLength={100} />
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            <button className="button button-primary" disabled={busy}>{tr ? "Gerçekleşen desenleri kaydet" : "Record cut patterns"}</button>
+            {order.state === "approved" && <button type="button" className={btn2} disabled={busy}
+              onClick={() => void save(`${root}/${order.id}/start`, {})}>{tr ? "Üretimi başlat" : "Start production"}</button>}
+            <button type="button" className={btn2} disabled={busy} onClick={() => void save(`${root}/${order.id}/cancel`, {})}>
+              {tr ? "Kalan rezervasyonu iptal et" : "Cancel remaining reservation"}
+            </button>
+            {remaining.length > 32 && <>
+              <button type="button" className={btn2} aria-label={tr ? "Önceki" : "Previous"}
+                disabled={!cutOffset} onClick={() => setCutPage(cutOffset / 32 - 1)}>‹</button>
+              <button type="button" className={btn2} aria-label={tr ? "Sonraki" : "Next"} disabled={cutOffset + 32 >= remaining.length}
+                onClick={() => setCutPage(cutOffset / 32 + 1)}>›</button>
+            </>}
+          </div>
+        </form>}
+        {data && order?.state === "approved" && !data.remaining && <form className="space-y-2" onSubmit={(event) => {
           event.preventDefault();
           const values = new FormData(event.currentTarget);
           const actual_bars = Object.fromEntries(order.stock.map(({ stock_code }, index) => [stock_code, Number(values.get(String(index)))]));
@@ -574,6 +650,10 @@ export default function JobDetail() {
                   <Download size={14} />
                   {t("export_csv")}
                 </button>
+                {(["pdf", "xlsx"] as const).map((extension) => <button key={extension} className={btn2}
+                  onClick={() => download(`/jobs/${id}/cutting-report.${extension}?lang=${lang}`, `linearopt.${extension}`, {
+                    headers: orgId ? {"X-Org-Id": orgId} : undefined,
+                  }).catch((e) => toast.error(errMsg(e)))}>{extension.toUpperCase()}</button>)}
                 <button className={btn2} onClick={() => window.print()} data-testid="print-btn" aria-describedby="output-scope">
                   <Printer size={14} />
                   {t("print_pattern_page")}

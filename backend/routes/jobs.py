@@ -5,12 +5,13 @@ from hashlib import sha256
 from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from pymongo.errors import PyMongoError
 from starlette.concurrency import run_in_threadpool
 
 import core
+from cutting_reports import Pdf, ReportLimit, Workbook, XLSX
 from job_store import JobStore, request_fingerprint, submission_id
 from throttling import Throttle
 
@@ -242,17 +243,69 @@ async def export_csv(jid: str, p: Principal = Depends(require("job:read"))):
                 raise RuntimeError("CSV result changed during export")
             buf.seek(0)
             buf.truncate()
-            for pat in page["patterns"]:
-                metrics = pat["metrics"]
-                lengths = {s["part"]: s["length"] for s in pat["segments"] if s.get("part")}
-                for code, count in pat["counts"].items():
-                    writer.writerow([_csv_text(pat["id"]), _csv_text(pat["stock"]), _mm(pat["stock_length"]),
-                                     pat["repetitions"], _csv_text(code), count, _mm(lengths[code]),
-                                     _mm(metrics["remnant"]), _mm(metrics["scrap"])])
+            for row in cutting_rows(page["patterns"]):
+                writer.writerow([_csv_text(value) if i in (0, 1, 4) else value for i, value in enumerate(row)])
             yield buf.getvalue()
 
     return StreamingResponse(rows(), media_type="text/csv",
                              headers={"Content-Disposition": 'attachment; filename="linearopt-cutting-list.csv"'})
+
+
+def cutting_rows(patterns):
+    for pat in patterns:
+        metrics = pat["metrics"]
+        lengths = {s["part"]: s["length"] for s in pat["segments"] if s.get("part")}
+        for code, count in pat["counts"].items():
+            yield (pat["id"], pat["stock"], _mm(pat["stock_length"]), pat["repetitions"], code,
+                   count, _mm(lengths[code]), _mm(metrics["remnant"]), _mm(metrics["scrap"]))
+
+
+@router.get("/jobs/{jid}/cutting-report.{extension}", response_class=Response, responses={
+    200: {"content": {format_: {"schema": {"type": "string", "format": "binary"}}
+                      for format_ in ("application/pdf", XLSX)}}, **ERROR_RESPONSES,
+})
+async def export_cutting_report(jid: str, extension: Literal["pdf", "xlsx"], lang: Literal["tr", "en"] = "tr",
+                                p: Principal = Depends(require("job:read"))):
+    repo = Repo("jobs", p)
+    job = await repo.get(jid, {"state": 1, "execution_generation": 1, "completed_at": 1,
+                               "result.status": 1, "result.certification.version": 1,
+                               "result.certification.guarantee": 1, "result.certification.levels_proven": 1,
+                               "result.objectives": 1, "result.objective_vector": 1, "result.verification.valid": 1})
+    first = await _pattern_slice(repo, jid, 0, MAX_PAGE_PATTERNS)
+    result = presentation.result(job.get("result") or {}, p.can("cost:read"), compact=True)
+    if (job["state"] != "COMPLETED" or not first["total"] or not result.get("verification", {}).get("valid")
+            or job.get("execution_generation", 0) != first["generation"]
+            or job.get("completed_at") != first.get("completed_at")):
+        raise HTTPException(409, "Job has no verified cutting report")
+    tr = lang == "tr"
+    title = "LinearOpt  |  Kesim planı ve doğrulama" if tr else "LinearOpt  |  Cutting plan and verification"
+    report = Pdf(title) if extension == "pdf" else Workbook()
+    try:
+        report.add(((("İş" if tr else "Job") if extension == "pdf" else title), jid))
+        proof = result.get("certification") or {}
+        report.add(("Durum" if tr else "Status", result["status"],
+                    "Bağımsız kanıtlı hedef sayısı" if tr else "Independently proven goals", proof.get("levels_proven", 0)))
+        for entry in result.get("objective_vector", []):
+            if "value" in entry:
+                report.add((entry["key"], entry["value"], ("Kanıtlı" if tr else "Proven") if entry["proven"] else "—"))
+        report.add(("Desen", "Stok", "Stok boyu (mm)", "Tekrar", "Parça", "Çubuk başına", "Parça (mm)", "Artık (mm)", "Fire (mm)")
+                   if tr else ("Pattern", "Stock", "Stock length (mm)", "Repetitions", "Part", "Pieces per bar", "Part (mm)", "Remnant (mm)", "Scrap (mm)"))
+        for offset in range(0, first["total"], MAX_PAGE_PATTERNS):
+            page = first if offset == 0 else await _pattern_slice(repo, jid, offset, MAX_PAGE_PATTERNS)
+            if any(page.get(key) != first.get(key) for key in ("generation", "completed_at", "total")):
+                raise HTTPException(409, "Cutting plan changed during export")
+            for row in cutting_rows(page["patterns"]):
+                report.add(row)
+        contents = report.finish()
+    except ReportLimit:
+        raise HTTPException(413, "Report exceeds the export limit; use streaming CSV") from None
+    finally:
+        if isinstance(report, Workbook):
+            report.close()
+    await audit(p, "job.export_" + extension, "job", jid, detail={"report_payload_bytes": len(contents)})
+    return Response(contents, media_type="application/pdf" if extension == "pdf" else XLSX,
+                    headers={"Content-Disposition": f'attachment; filename="linearopt-cutting-plan.{extension}"',
+                             "Cache-Control": "private, no-store"})
 
 
 def _mm(value):

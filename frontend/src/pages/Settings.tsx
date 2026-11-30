@@ -1,10 +1,45 @@
 import { useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Field, inp, PageHeader, Panel } from "@/components/Common";
 import { api, errMsg, setActiveOrg } from "@/lib/api";
 import { uiLabel, useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
 import type { OrganizationEntitlements, OrganizationSummary, OrganizationUsage } from "@/types/api";
+import type { components } from "@/types/openapi";
+
+function MeasuredUsage({orgId}: {orgId: string}) {
+  const {lang} = useI18n();
+  const tr = lang === "tr";
+  const [open, setOpen] = useState(false);
+  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+  const query = useQuery({
+    queryKey: ["usage", orgId, month], enabled: open && !!month,
+    queryFn: async () => (await api.get<components["schemas"]["UsagePeriod"]>("/orgs/current/usage",
+      {headers: {"X-Org-Id": orgId}, params: {month}})).data,
+  });
+  const labels = tr ? ["Çalışma (ms)", "CPU (µs)", "Bellek (bayt·ms)", "Bellek ölçüm süresi (ms)", "Sonuç (bayt)"]
+    : ["Runtime (ms)", "CPU (µs)", "Memory (byte·ms)", "Memory coverage (ms)", "Result (bytes)"];
+  const format = (value?: string | null) => value == null ? "—" : BigInt(value).toLocaleString(lang);
+  return <details className="mb-4" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary className="button">{tr ? "Ölçülen kullanım" : "Measured usage"}</summary>
+    {open && <div className="space-y-2 p-3">
+      <Field label={tr ? "UTC ayı" : "UTC month"}><input className={inp} type="month" value={month}
+        onChange={(event) => setMonth(event.target.value)} /></Field>
+      {query.isError && <p role="alert">{errMsg(query.error)}</p>}
+      {query.isLoading && <p role="status">{tr ? "Ölçümler yükleniyor" : "Loading measurements"}</p>}
+      {query.data && <>
+        <p>{tr ? "Sonuçlanan denemeler" : "Settled attempts"} · {query.data.attempts}</p>
+        <dl>{["duration_ms", "cgroup_cpu_observed_us", "cgroup_memory_byte_ms_observed", "cgroup_memory_sampled_ms",
+          "result_artifact_bytes"].map((field, i) => <div key={field}>
+          <dt className="font-medium">{labels[i]}</dt>
+          <dd>{format(query.data?.metrics[field]?.total)} · {query.data?.metrics[field]?.missing} {tr ? "eksik gözlem" : "missing observations"}</dd>
+        </div>)}</dl>
+        <p>{tr ? "Hazırlanan PDF/XLSX (bayt)" : "Prepared PDF/XLSX (bytes)"} · {format(query.data.report_payload_bytes)}</p>
+      </>}
+    </div>}
+  </details>;
+}
 
 const ENTITLEMENT_ROWS: readonly (readonly [
   keyof OrganizationEntitlements,
@@ -75,6 +110,7 @@ export default function Settings() {
         title={t("nav_settings")}
         subtitle={`${org.org.name} · ${t("role")} ${uiLabel(lang, org.role)}`}
       />
+      {can("cost:read") && <MeasuredUsage key={org.org.id} orgId={org.org.id} />}
       <div className="grid gap-5 lg:grid-cols-2">
         <Panel title={t("workspace")} testId="workspace-panel">
           <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void rename(); }}>
