@@ -27,8 +27,12 @@ RUN set -eu; \
 
 WORKDIR /app
 COPY requirements.txt .
+# Dependency installation is a build step. Keep package installers and their
+# vendored archive tools out of all three runnable images.
 RUN python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: -r requirements.txt \
-    && python -m pip check
+    && python -m pip check \
+    && python -m pip uninstall --yes setuptools wheel pip \
+    && rm -rf /usr/local/lib/python3.11/ensurepip/_bundled
 
 COPY *.py .
 COPY optimization/ ./optimization/
