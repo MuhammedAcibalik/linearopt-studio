@@ -304,7 +304,7 @@ async def export_cutting_report(jid: str, extension: Literal["pdf", "xlsx"], lan
                                "result.objectives": 1, "result.objective_vector": 1, "result.verification.valid": 1})
     first = await _pattern_slice(repo, jid, 0, MAX_PAGE_PATTERNS)
     pricing_status = presentation.job_price_coverage(job)
-    result = presentation.result(job.get("result") or {}, financial, pricing_status, compact=True)
+    result = presentation.result(job.get("result") or {}, financial, compact=True, pricing_status=pricing_status)
     if (job["state"] != "COMPLETED" or not first["total"] or not result.get("verification", {}).get("valid")
             or job.get("execution_generation", 0) != first["generation"]
             or job.get("completed_at") != first.get("completed_at")):

@@ -90,11 +90,12 @@ def problem(doc, financial, legacy_prices=False):
     return out
 
 
-def kpis(doc, financial, pricing_status):
+def kpis(doc, financial, pricing_status=None):
     out = pick(doc, KPI_FIELDS)
     if financial:
-        out["pricing_status"] = pricing_status
-        if pricing_status == "complete":
+        if pricing_status is not None:
+            out["pricing_status"] = pricing_status
+        if pricing_status in (None, "complete"):
             out.update(pick(doc, "material_cost currency cost_units"))
     return out
 
@@ -140,14 +141,16 @@ def result_status(doc, fallback=None):
     return status
 
 
-def result(doc, financial, pricing_status, compact=False):
+def result(doc, financial, compact=False, *, pricing_status=None):
     out = pick(doc, "hub schema_version cut_policy mode status best_solver fallback_activated")
     current = proof_receipt(doc)
     out["status"] = result_status(doc)
     if not current and doc.get("status") in ("GLOBAL_OPTIMAL", "PROVEN_INFEASIBLE"):
         out["legacy_solver_reported_status"] = doc["status"]
         out["certification"] = {"version": "legacy", "guarantee": "legacy_solver_report", "levels_proven": 0}
-    priced = financial and pricing_status == "complete"
+    # Stored-job endpoints supply pricing coverage. Standalone solver-result
+    # projections retain the technical evidence and their existing interface.
+    priced = financial and pricing_status in (None, "complete")
     allowed = OBJECTIVES if priced else PHYSICAL_OBJECTIVES
     out["objectives"] = [o for o in doc.get("objectives", []) if o in OBJECTIVES]
     if "kpis" in doc:
@@ -229,7 +232,7 @@ def job(doc, p, compact=False, *, include_input=True):
     if include_input and "input" in doc:
         out["input"] = problem(doc["input"], financial, legacy_prices="pricing_status" not in doc)
     if doc.get("result") is not None:
-        out["result"] = result(doc["result"], financial, coverage, compact)
+        out["result"] = result(doc["result"], financial, compact, pricing_status=coverage)
         if out["result"].get("status"):
             out["result_status"] = out["result"]["status"]
     elif "result_status" in doc:
