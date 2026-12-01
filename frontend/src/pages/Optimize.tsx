@@ -120,7 +120,7 @@ const EntryRow = memo(function EntryRow({ row, index, cols, prefix, invalid, sho
   );
 });
 
-const StockTableRow = { code: "S", material: "DEFAULT", length_mm: "", quantity: "", unit_cost: "0" };
+const StockTableRow = { code: "S", material: "DEFAULT", length_mm: "", quantity: "", unit_cost: "" };
 const PartTableRow = { code: "P", material: "DEFAULT", length_mm: "", quantity: "1" };
 
 const RowsTable = memo(function RowsTable({
@@ -475,7 +475,7 @@ const ObjectivesEditor = memo(function ObjectivesEditor({
 });
 
 const DEFAULT_STOCKS: StockRow[] = [
-  { code: "S6000", material: "DEFAULT", length_mm: "6000", quantity: "", unit_cost: "0" },
+  { code: "S6000", material: "DEFAULT", length_mm: "6000", quantity: "", unit_cost: "" },
 ];
 const DEFAULT_PARTS: PartRow[] = [
   { code: "A", material: "DEFAULT", length_mm: "1250", quantity: "8" },
@@ -601,7 +601,7 @@ export default function Optimize() {
           material: m.code,
           length_mm: String(s.length_mm),
           quantity: s.quantity == null ? "" : String(s.quantity),
-          ...(financial ? { unit_cost: String(s.unit_cost ?? "0") } : {}),
+          ...(financial ? { unit_cost: String(s.unit_cost ?? "") } : {}),
         };
       }),
     );
@@ -701,7 +701,7 @@ export default function Optimize() {
             material: s.material || "DEFAULT",
             length_mm: numStr(s.length_mm),
             quantity: stockQuantities[index],
-            ...(financial ? { unit_cost: numStr(s.unit_cost) || "0" } : {}),
+            unit_cost: financial ? numStr(s.unit_cost) || undefined : undefined,
           })),
           parts: validated.rows.map((p) => ({
             code: p.code,

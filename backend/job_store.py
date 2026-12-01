@@ -88,7 +88,7 @@ class JobStore:
             raise HTTPException(503,'Workspace admission protocol requires compatible software')
         return org
 
-    def prepare(self, job, request_hash, actor_id=None):
+    def prepare(self, job, request_hash, actor_id=None, *, submitted=None):
         seed = deepcopy(job)
         seed.update(worker_protocol=PROTOCOL, execution_generation=0, admission_id=job["id"])
         try:
@@ -114,7 +114,14 @@ class JobStore:
         saved_hash = prepared["request_hash"]
         if prepared.get("request_hash_version") != 3:
             saved_hash = legacy_fingerprint(original)
-        if saved_hash != request_hash:
+        submitted = job if submitted is None else submitted
+        price_mask_changed = False
+        if "pricing_status" in original and "pricing_status" in submitted:
+            def priced_codes(doc):
+                return {row["code"] for row in doc["input"]["stocks"] if "unit_cost" in row}
+
+            price_mask_changed = priced_codes(original) != priced_codes(submitted)
+        if saved_hash != request_hash or price_mask_changed:
             raise HTTPException(409, "Idempotency key already identifies a different optimization request")
         return prepared["job"]
 
@@ -189,7 +196,7 @@ class JobStore:
             if not self.db.job_submissions.find_one({"org_id": existing["org_id"], "id": existing["id"]}):
                 original = {**existing, "financial_input": existing.get("financial_input", True)}
                 self.prepare(original, legacy_fingerprint(original))
-            self.prepare(existing, request_hash, actor_id)
+            self.prepare(existing, request_hash, actor_id, submitted=job)
             return existing
         seed = self.prepare({**job, "financial_input": financial}, request_hash, actor_id)
         if seed.get("project_id") and not self.db.projects.find_one(

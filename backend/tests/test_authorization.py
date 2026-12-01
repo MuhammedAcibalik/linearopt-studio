@@ -98,7 +98,7 @@ def financial_job(org="A", jid="job-A", project="project-A", state="COMPLETED"):
 def no_money(value):
     encoded = json.dumps(value)
     assert str(CENTS) not in encoded and PRICE not in encoded
-    forbidden = {"unit_cost", "material_cost", "cost", "purchase_cost", "currency", "cost_units",
+    forbidden = {"unit_cost", "material_cost", "cost", "purchase_cost", "currency", "cost_units", "pricing_status",
                  "canonical", "idempotency_key", "lease_until", "worker_id", "problem_hash", "solution_hash",
                  "lp_bound", "lower_bound", "proof_basis", "model", "verification_errors"}
     def visit(item):
@@ -753,13 +753,43 @@ def test_inventory_structural_edits_preserve_price_by_stable_identity(api):
     assert r.status_code==200
     no_money(r.json())
     stored=api.db.materials.find_one({"id":"material-A"})["stock_lengths"]
-    assert [s["unit_cost"] for s in stored]==["123.45",PRICE,"0"]
+    assert [s.get("unit_cost") for s in stored]==["123.45",PRICE,None]
     assert stored[0]["id"]==second["id"] and stored[1]["id"]==first["id"]
     assert stored[0]["length_mm"]=="2000.5" and stored[1]["quantity"]==4
     # IDs are persisted, not recalculated from a row's new position/length/price.
     reread=api.client.get("/api/materials",headers=h).json()["items"][0]["stock_lengths"]
     assert [s["id"] for s in reread]==[s["id"] for s in stored]
     assert api.client.put("/api/materials/material-A",json={"code":"M","stock_lengths":reread[:-1]},headers=h).status_code==403
+
+
+def test_catalog_explicit_zero_and_clear_remain_distinct(api):
+    base = {"code": "FREE", "stock_lengths": [{"length_mm": 1100, "unit_cost": "0"}]}
+    created = api.client.post("/api/materials", json=base, headers=api.headers()).json()
+    row = created["stock_lengths"][0]
+    assert row["unit_cost"] == "0"
+    path = "/api/materials/" + created["id"]
+    body = {"version": 1, "code": "FREE", "stock_lengths": [row]}
+    body["stock_lengths"][0]["unit_cost"] = None
+    assert api.client.put(path, json=body, headers=api.headers("inventory_manager")).status_code == 403
+    cleared = api.client.put(path, json=body, headers=api.headers())
+    assert cleared.status_code == 200 and "unit_cost" not in cleared.json()["stock_lengths"][0]
+
+
+def test_idempotent_job_price_presence_and_canonical_hash(api):
+    h = {**api.headers(), "Idempotency-Key": "stock-prices"}
+    problem = copy.deepcopy(SMALL)
+    problem["stocks"] += [{"code": "T", "length_mm": 1000, "unit_cost": "0"}]
+    first = api.client.post("/api/jobs", json={"problem": problem}, headers=h)
+    assert first.status_code == 201
+    assert "unit_cost" not in first.json()["input"]["stocks"][0]
+    assert first.json()["input"]["stocks"][1]["unit_cost"] == "0"
+    same = {"problem": {**problem, "stocks": list(reversed(problem["stocks"]))}}
+    assert api.client.post("/api/jobs", json=same, headers=h).json()["id"] == first.json()["id"]
+    problem["stocks"][0]["unit_cost"] = "0"
+    problem["stocks"][1].pop("unit_cost")
+    assert api.client.post("/api/jobs", json={"problem": problem}, headers=h).status_code == 409
+    second = api.client.post("/api/jobs", json={"problem": problem}, headers=api.headers())
+    assert second.status_code == 201 and second.json()["problem_hash"] == first.json()["problem_hash"]
 
 
 @pytest.mark.parametrize("identity", ["foreign", "duplicate"])

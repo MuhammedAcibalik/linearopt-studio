@@ -15,11 +15,47 @@ STATUSES = frozenset({"GLOBAL_OPTIMAL", "FEASIBLE_NOT_PROVEN", "PROVEN_INFEASIBL
 _lock = threading.Lock()
 _events, _http, _requests, _jobs = Counter(), Counter(), Counter(), Counter()
 _job_latencies, _queue = Counter(), Counter()
-_sums = Counter()
+_sums, _exports = Counter(), Counter()
 _routes = frozenset()
 LOG_EVENTS = frozenset({'http_failure','database_unavailable','internal_failure','execution_supervision_error',
     'worker_database_unavailable','worker_tick_failed','project_recovery_pending','material_history_recovery_pending',
     'organization_recovery_pending','job_result_persisted'})
+EXPORT_TYPES = {
+    b"text/csv": "csv", b"application/pdf": "pdf",
+    b"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+}
+
+
+class ExportBodyAccounting:
+    """Count export bytes handed to ASGI, independently of prepared payload size."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "")
+        if (scope["type"] != "http" or scope["method"] != "GET" or not path.startswith("/api/jobs/")
+                or not path.endswith(("/cutting-list.csv", "/cutting-report.pdf", "/cutting-report.xlsx"))):
+            await self.app(scope, receive, send)
+            return
+        format_, count, complete = None, 0, False
+
+        async def observed(message):
+            nonlocal format_, count, complete
+            await send(message)
+            if message["type"] == "http.response.start" and message["status"] == 200:
+                content_type = dict(message["headers"]).get(b"content-type", b"").split(b";", 1)[0]
+                format_ = EXPORT_TYPES.get(content_type)
+            elif message["type"] == "http.response.body" and format_:
+                count += len(message.get("body", b""))
+                complete = not message.get("more_body", False)
+
+        try:
+            await self.app(scope, receive, observed)
+        finally:
+            if format_:
+                with _lock:
+                    _exports[format_, "complete" if complete else "incomplete"] += count
 
 
 def register_routes(routes):
@@ -71,6 +107,7 @@ def completion(status, seconds=None, queue_seconds=None):
 def snapshot():
     with _lock:
         return {"events": dict(_events), "completions": dict(_jobs),
+            "export_body": [{"format": f, "outcome": o, "bytes": n} for (f, o), n in _exports.items()],
             "sums": [{"kind":k,"route":r,"value":v} for (k,r),v in _sums.items()],
             "requests": [{"route": r, "method": m, "status": s, "count": n} for (r, m, s), n in _requests.items()],
             "request_histogram": [{"route": r, "le_seconds": str(b), "count": n} for (r, b), n in _http.items()],
@@ -83,6 +120,9 @@ def prometheus(data=None, prefix="linearopt_"):
     def labels(**values):
         return "{" + ",".join(k + "=" + json.dumps(str(v)) for k, v in values.items()) + "}"
     rows = []
+    for metric in data.get("export_body", []):
+        rows.append("linearopt_export_body_asgi_bytes_total" + labels(format=metric["format"], outcome=metric["outcome"])
+                    + " " + str(metric["bytes"]))
     for event, value in data["events"].items():
         rows.append("linearopt_events_total" + labels(event=event) + " " + str(value))
     for r in data["requests"]:

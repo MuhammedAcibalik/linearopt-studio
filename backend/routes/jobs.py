@@ -11,7 +11,7 @@ from pymongo.errors import PyMongoError
 from starlette.concurrency import run_in_threadpool
 
 import core
-from cutting_reports import Pdf, ReportLimit, Workbook, XLSX
+from cutting_reports import Pdf, ReportLimit, Workbook, XLSX, summary_rows
 from inventory import InventoryStore, identity as inventory_identity
 from job_store import JobStore, request_fingerprint, submission_id
 from throttling import Throttle
@@ -30,6 +30,9 @@ PAGE_TARGET = 512 * 1024
 PAGE_LIMIT = 4 * 1024 * 1024
 MAX_PAGE_PATTERNS = 32
 PATTERN_ARRAY = {"$cond": [{"$isArray": "$result.plan.patterns"}, "$result.plan.patterns", []]}
+PRICE_INPUT = {"pricing_status": 1, "input.stocks": 1}
+PRICE_KPIS = {"result.kpis.material_cost": 1, "result.kpis.currency": 1, "result.kpis.cost_units": 1}
+OMIT_INPUT = ["input.parts", "input.rules", "input.constraints", "input.objectives", "input.currency"]
 
 
 class ImportedPart(BaseModel):
@@ -88,15 +91,21 @@ async def solvers(p: Principal = Depends(require("job:read"))):
 async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
                      idempotency_key: Optional[str] = Header(default=None, max_length=100)):
     idempotency_key = idempotency_key or None
-    if not p.can("cost:read") and ("material_cost" in body.problem.objectives or
-                                   any("unit_cost" in stock.model_fields_set for stock in body.problem.stocks)):
+    financial = "material_cost" in body.problem.objectives or any(
+        "unit_cost" in stock.model_fields_set for stock in body.problem.stocks)
+    if not p.can("cost:read") and financial:
         raise HTTPException(403, "Financial optimization input requires cost:read")
     if body.inject_failures and not failure_injection_enabled():
         raise HTTPException(status_code=403, detail="Failure injection is disabled in this environment")
     ts = now_iso()
+    problem = body.problem.model_dump(mode="json")
+    for stock, raw in zip(body.problem.stocks, problem["stocks"], strict=True):
+        if "unit_cost" not in stock.model_fields_set:
+            raw.pop("unit_cost")
     job = {"id": submission_id(p.org_id, idempotency_key), "org_id": p.org_id, "name": body.name or "Optimizasyon", "project_id": body.project_id,
            "created_by": p.user_id, "mode": body.mode, "solvers": body.solvers, "time_limit_s": body.time_limit_s,
-           "inject_failures": body.inject_failures, "input": body.problem.model_dump(mode="json"),
+           "inject_failures": body.inject_failures, "input": problem,
+           "pricing_status": presentation.stock_price_coverage(problem["stocks"]),
            "state": "VALIDATING", "attempt": 0, "cancel_requested": False, "events": [], "created_at": ts,
            "updated_at": ts, "idempotency_key": idempotency_key}
     try:
@@ -111,8 +120,7 @@ async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
         await run_in_threadpool(Throttle(core.sync_db).take, p.user_id, "job-requests", 120)
         await run_in_threadpool(Throttle(core.sync_db).take, p.user_id, "job-admissions", 20, 60, job["id"])
         job = await run_in_threadpool(JobStore(core.sync_db).submit, job, request_fingerprint(body, job.get("canonical")),
-                                     p.user_id, "material_cost" in body.problem.objectives or
-                                     any("unit_cost" in stock.model_fields_set for stock in body.problem.stocks))
+                                     p.user_id, financial)
     except PyMongoError:
         raise HTTPException(503, "Submission outcome unavailable; retry with the same idempotency key") from None
     await audit(p, "job.submit", "job", job["id"], detail={"mode": job["mode"]})
@@ -126,10 +134,10 @@ async def list_jobs(p: Principal = Depends(require("job:read")), project_id: Opt
     if project_id:
         await Repo("projects", p).get(project_id)
     repo = Repo("jobs", p)
-    items = await repo.c.find(repo._q(flt), {"_id": 0, "canonical": 0, "input": 0, "events": 0, "result.plan": 0,
-                                              "result.verification": 0}).sort("created_at", -1) \
+    items = await repo.c.find(repo._q(flt), {"_id": 0, "canonical": 0, **dict.fromkeys(OMIT_INPUT, 0),
+                                              "events": 0, "result.plan": 0, "result.verification": 0}).sort("created_at", -1) \
         .skip((page - 1) * size).limit(size).to_list(size)
-    return _bounded_json({"items": [presentation.job(j, p, compact) for j in items],
+    return _bounded_json({"items": [presentation.job(j, p, compact, include_input=False) for j in items],
                           "total": await repo.count(flt)}, LEGACY_RESPONSE_LIMIT, "Select a smaller job list page")
 
 
@@ -146,14 +154,15 @@ async def job_status(jid: str, p: Principal = Depends(require("job:read"))):
     async with await repo.c.aggregate([
         {"$match": repo._q({"id": jid})},
         {"$set": {"pattern_count": {"$size": PATTERN_ARRAY}}},
-        {"$unset": ["_id", "canonical", "input", "result.plan", "result.attempts.model",
+        {"$unset": ["_id", "canonical", *OMIT_INPUT, "result.plan", "result.attempts.model",
                     "result.certification.level_records", "result.certification.rejected_evidence"]},
     ]) as cursor:
         docs = await cursor.to_list(1)
     if not docs:
         raise HTTPException(404, "Not found")
     job = docs[0]
-    return _bounded_json({**presentation.job(job, p, compact=True), "pattern_count": job["pattern_count"]},
+    return _bounded_json({**presentation.job(job, p, compact=True, include_input=False),
+                          "pattern_count": job["pattern_count"]},
                          PAGE_LIMIT, "Job status exceeds the response limit")
 
 
@@ -164,12 +173,13 @@ def _bounded_json(data, limit, detail):
     return response
 
 
-async def _pattern_slice(repo, jid, offset, limit):
+async def _pattern_slice(repo, jid, offset, limit, *, pricing=False):
+    price_fields = {**PRICE_INPUT, **PRICE_KPIS} if pricing else {}
     async with await repo.c.aggregate([
         {"$match": repo._q({"id": jid})},
         {"$project": {"_id": 0, "total": {"$size": PATTERN_ARRAY},
                       "patterns": {"$slice": [PATTERN_ARRAY, offset, limit]},
-                      "generation": {"$ifNull": ["$execution_generation", 0]}, "completed_at": 1}},
+                      "generation": {"$ifNull": ["$execution_generation", 0]}, "completed_at": 1, **price_fields}},
     ]) as cursor:
         docs = await cursor.to_list(1)
     if not docs:
@@ -183,14 +193,16 @@ async def job_patterns(jid: str, p: Principal = Depends(require("job:read")),
                        cursor: Optional[str] = Query(None, pattern=r"^[0-9a-f]{24}\.[1-9][0-9]{0,8}$")):
     version, _, index = cursor.partition(".") if cursor else ("", "", "0")
     offset = int(index)
-    page = await _pattern_slice(Repo("jobs", p), jid, offset, limit)
+    financial = p.can("cost:read")
+    page = await _pattern_slice(Repo("jobs", p), jid, offset, limit, pricing=financial)
+    priced = financial and presentation.job_price_coverage(page) == "complete"
     snapshot = sha256(repr((p.org_id, jid, page["generation"], page.get("completed_at"), page["total"])).encode()).hexdigest()[:24]
     if cursor and (version != snapshot or offset >= page["total"]):
         raise HTTPException(409, "Pattern cursor no longer matches this result")
     items = []
     used_bytes = 0
     for raw in page["patterns"]:
-        pattern = presentation.cutting_pattern(raw, p.can("cost:read"))
+        pattern = presentation.cutting_pattern(raw, priced)
         pattern_bytes = len(JSONResponse(pattern).body) + 1
         if items and used_bytes + pattern_bytes > PAGE_TARGET:
             break
@@ -226,19 +238,27 @@ async def cancel_job(jid: str, p: Principal = Depends(require("job:cancel")), co
     response_class=StreamingResponse,
     responses={200: {"content": {"text/csv": {"schema": {"type": "string"}}}}, **ERROR_RESPONSES},
 )
-async def export_csv(jid: str, p: Principal = Depends(require("job:read"))):
+async def export_csv(jid: str, include_pricing: bool = False, p: Principal = Depends(require("job:read"))):
     repo = Repo("jobs", p)
-    first = await _pattern_slice(repo, jid, 0, MAX_PAGE_PATTERNS)
+    financial = p.can("cost:read")
+    first = await _pattern_slice(repo, jid, 0, MAX_PAGE_PATTERNS, pricing=financial and include_pricing)
     if not first["total"]:
         raise HTTPException(status_code=409, detail="Job has no verified plan")
     await audit(p, "job.export_csv", "job", jid)
+    prices = presentation.kpis(first.get("result", {}).get("kpis", {}), financial,
+                               presentation.job_price_coverage(first))
+    price_status = prices.get("pricing_status", "restricted")
 
     async def rows():
         buf = io.StringIO()
         writer = csv.writer(buf)
-        writer.writerow(["pattern", "stock", "stock_length_mm", "repetitions", "part", "pieces_per_bar",
-                         "part_length_mm", "remnant_mm", "scrap_mm"])
+        header = ["pattern", "stock", "stock_length_mm", "repetitions", "part", "pieces_per_bar",
+                  "part_length_mm", "remnant_mm", "scrap_mm"]
+        if include_pricing:
+            header += ["pricing_status", "estimated_job_material_cost_minor", "currency"]
+        writer.writerow(header)
         yield buf.getvalue()
+        first_row = True
         for offset in range(0, first["total"], MAX_PAGE_PATTERNS):
             page = first if offset == 0 else await _pattern_slice(repo, jid, offset, MAX_PAGE_PATTERNS)
             if any(page.get(key) != first.get(key) for key in ("generation", "completed_at", "total")):
@@ -246,11 +266,17 @@ async def export_csv(jid: str, p: Principal = Depends(require("job:read"))):
             buf.seek(0)
             buf.truncate()
             for row in cutting_rows(page["patterns"]):
-                writer.writerow([_csv_text(value) if i in (0, 1, 4) else value for i, value in enumerate(row)])
+                cells = [_csv_text(value) if i in (0, 1, 4) else value for i, value in enumerate(row)]
+                if include_pricing:
+                    cells += [price_status, prices.get("material_cost", "") if first_row else "",
+                              _csv_text(prices.get("currency", "")) if first_row else ""]
+                    first_row = False
+                writer.writerow(cells)
             yield buf.getvalue()
 
     return StreamingResponse(rows(), media_type="text/csv",
-                             headers={"Content-Disposition": 'attachment; filename="linearopt-cutting-list.csv"'})
+                             headers={"Content-Disposition": 'attachment; filename="linearopt-cutting-list.csv"',
+                                      "Cache-Control": "private, no-store"})
 
 
 def cutting_rows(patterns):
@@ -269,28 +295,30 @@ def cutting_rows(patterns):
 async def export_cutting_report(jid: str, extension: Literal["pdf", "xlsx"], lang: Literal["tr", "en"] = "tr",
                                 p: Principal = Depends(require("job:read"))):
     repo = Repo("jobs", p)
+    financial = p.can("cost:read")
     job = await repo.get(jid, {"state": 1, "execution_generation": 1, "completed_at": 1,
                                "result.status": 1, "result.certification.version": 1,
                                "result.certification.guarantee": 1, "result.certification.levels_proven": 1,
+                               "result.certification.certificates": {"$slice": 1},
+                               "result.certification.conditional_bounds": 1, **PRICE_INPUT, **PRICE_KPIS,
                                "result.objectives": 1, "result.objective_vector": 1, "result.verification.valid": 1})
     first = await _pattern_slice(repo, jid, 0, MAX_PAGE_PATTERNS)
-    result = presentation.result(job.get("result") or {}, p.can("cost:read"), compact=True)
+    pricing_status = presentation.job_price_coverage(job)
+    result = presentation.result(job.get("result") or {}, financial, pricing_status, compact=True)
     if (job["state"] != "COMPLETED" or not first["total"] or not result.get("verification", {}).get("valid")
             or job.get("execution_generation", 0) != first["generation"]
             or job.get("completed_at") != first.get("completed_at")):
         raise HTTPException(409, "Job has no verified cutting report")
     tr = lang == "tr"
     title = "LinearOpt  |  Kesim planı ve doğrulama" if tr else "LinearOpt  |  Cutting plan and verification"
-    report = Pdf(title) if extension == "pdf" else Workbook()
+    report = Pdf(title) if extension == "pdf" else Workbook("Kesim planı" if tr else "Cutting plan")
     try:
-        report.add(((("İş" if tr else "Job") if extension == "pdf" else title), jid))
-        proof = result.get("certification") or {}
-        report.add(("Durum" if tr else "Status", result["status"],
-                    "Bağımsız kanıtlı hedef sayısı" if tr else "Independently proven goals", proof.get("levels_proven", 0)))
-        for entry in result.get("objective_vector", []):
-            if "value" in entry:
-                report.add((entry["key"], entry["value"], ("Kanıtlı" if tr else "Proven") if entry["proven"] else "—"))
-        if p.can("cost:read") and p.can("material:read"):
+        if extension == "xlsx":
+            report.add((title,))
+        report.add(("İş" if tr else "Job", jid))
+        for row in summary_rows(result, lang, pricing_status if financial else "restricted"):
+            report.add(row)
+        if financial and p.can("material:read"):
             order_id = inventory_identity("production", jid)
             inventory = await InventoryStore(core.db, p).read(f"orders.{order_id}")
             order = inventory.get("orders", {}).get(order_id, {})

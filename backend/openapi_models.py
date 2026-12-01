@@ -278,6 +278,7 @@ class JobKpisOut(BaseModel):
     material_cost: Optional[float] = None
     currency: Optional[str] = None
     cost_units: Optional[str] = None
+    pricing_status: Optional[Literal["complete", "partial", "missing"]] = None
 
 
 class BoundsInfoOut(BaseModel):

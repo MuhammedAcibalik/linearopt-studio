@@ -224,6 +224,7 @@ telemetry.register_routes(route_paths(app))
 
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ["CORS_ORIGINS"].split(","),
                    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["*"])
+app.add_middleware(telemetry.ExportBodyAccounting)
 
 
 async def startup():

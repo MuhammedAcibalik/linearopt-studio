@@ -5,6 +5,7 @@ unlabelled vectors and price-dependent fingerprints require cost:read, even
 when a particular run happens to have a nonfinancial primary objective.
 """
 from copy import deepcopy
+from decimal import Decimal, InvalidOperation
 from uuid import NAMESPACE_URL, uuid5
 
 PHYSICAL_OBJECTIVES = frozenset({"stock_count", "total_stock_length", "scrap_length",
@@ -42,17 +43,45 @@ def stock_id(material, row, index):
     return row.get("id") or str(uuid5(NAMESPACE_URL, f"linearopt:material:{material['id']}:stock:{index}"))
 
 
+def stock_priced(row, legacy=False):
+    if row.get("unit_cost") is None:
+        return False
+    if not legacy:
+        return True
+    # Older writers filled omitted prices with zero, losing the distinction.
+    try:
+        amount = Decimal(str(row["unit_cost"]))
+        return amount.is_finite() and amount > 0
+    except InvalidOperation:
+        return False
+
+
+def stock_price_coverage(stocks, legacy=False):
+    available = [row for row in stocks if row.get("quantity") != 0]
+    priced = sum(stock_priced(row, legacy) for row in available)
+    return "missing" if not priced else "complete" if priced == len(available) else "partial"
+
+
+def job_price_coverage(doc):
+    coverage = doc.get("pricing_status")
+    return coverage or stock_price_coverage((doc.get("input") or {}).get("stocks", []), legacy=True)
+
+
 def material(doc, p):
     out = pick(doc, "id org_id code description family base_unit supplier status version created_at updated_at")
-    fields = "length_mm quantity" + (" unit_cost" if p.can("cost:read") else "")
-    out["stock_lengths"] = [{**pick(s, fields), "id": stock_id(doc, s, i)}
-                            for i, s in enumerate(doc.get("stock_lengths", []))]
+    out["stock_lengths"] = []
+    for i, s in enumerate(doc.get("stock_lengths", [])):
+        row = {**pick(s, "length_mm quantity"), "id": stock_id(doc, s, i)}
+        if p.can("cost:read") and stock_priced(s, legacy=not s.get("price_entered")):
+            row["unit_cost"] = s["unit_cost"]
+        out["stock_lengths"].append(row)
     return out
 
 
-def problem(doc, financial):
+def problem(doc, financial, legacy_prices=False):
     out = pick(doc, "currency" if financial else "")
-    out["stocks"] = [pick(s, "code material length_mm quantity" + (" unit_cost" if financial else ""))
+    out["stocks"] = [pick(s, "code material length_mm quantity" +
+                          (" unit_cost" if financial and stock_priced(s, legacy_prices) else ""))
                      for s in doc.get("stocks", [])]
     out["parts"] = [pick(s, "code material length_mm quantity") for s in doc.get("parts", [])]
     out["rules"] = pick(doc.get("rules"), "kerf_mm head_trim_mm tail_trim_mm min_remnant_mm")
@@ -61,8 +90,13 @@ def problem(doc, financial):
     return out
 
 
-def kpis(doc, financial):
-    return pick(doc, KPI_FIELDS + (" material_cost currency cost_units" if financial else ""))
+def kpis(doc, financial, pricing_status):
+    out = pick(doc, KPI_FIELDS)
+    if financial:
+        out["pricing_status"] = pricing_status
+        if pricing_status == "complete":
+            out.update(pick(doc, "material_cost currency cost_units"))
+    return out
 
 
 def plan(doc, financial):
@@ -106,19 +140,20 @@ def result_status(doc, fallback=None):
     return status
 
 
-def result(doc, financial, compact=False):
+def result(doc, financial, pricing_status, compact=False):
     out = pick(doc, "hub schema_version cut_policy mode status best_solver fallback_activated")
     current = proof_receipt(doc)
     out["status"] = result_status(doc)
     if not current and doc.get("status") in ("GLOBAL_OPTIMAL", "PROVEN_INFEASIBLE"):
         out["legacy_solver_reported_status"] = doc["status"]
         out["certification"] = {"version": "legacy", "guarantee": "legacy_solver_report", "levels_proven": 0}
-    allowed = OBJECTIVES if financial else PHYSICAL_OBJECTIVES
+    priced = financial and pricing_status == "complete"
+    allowed = OBJECTIVES if priced else PHYSICAL_OBJECTIVES
     out["objectives"] = [o for o in doc.get("objectives", []) if o in OBJECTIVES]
     if "kpis" in doc:
-        out["kpis"] = kpis(doc["kpis"], financial)
+        out["kpis"] = kpis(doc["kpis"], financial, pricing_status)
     if doc.get("plan") is not None:
-        out["plan"] = plan(doc["plan"], financial)
+        out["plan"] = plan(doc["plan"], priced)
     if doc.get("verification") is not None:
         v = doc["verification"]
         out["verification"] = pick(v, "verifier valid")
@@ -137,7 +172,7 @@ def result(doc, financial, compact=False):
                 entry["proven"] = False
             if objective["key"] in allowed:
                 entry.update(pick(objective, "value"))
-            else:
+            elif not financial:
                 entry["restricted"] = True
             # Keep the original lexicographic positions; hiding a higher-priority
             # financial goal must not imply unconditional physical optimality.
@@ -152,17 +187,27 @@ def result(doc, financial, compact=False):
         c = doc["certification"]
         out["certification"] = pick(c, "version guarantee levels_proven")
         if financial:
-            fields = "method conditional_bounds" if compact else "method level_records certificates rejected_evidence conditional_bounds"
+            fields = "method"
+            if priced:
+                fields += " conditional_bounds"
+            if not compact and (priced or "material_cost" not in out["objectives"]):
+                fields += " level_records certificates rejected_evidence"
             out["certification"].update(pick(c, fields))
+            if not priced and c.get("conditional_bounds"):
+                out["certification"]["conditional_bounds"] = [
+                    deepcopy(bound) for bound in c["conditional_bounds"]
+                    if bound["objective"] in allowed
+                    and all(key in allowed for key in out["objectives"][:len(bound["prefix"])])
+                ]
     if "attempts" in doc:
         safe = "solver name version duration_s outcome solver_reported_status proof_trust verified nodes peak_rss_mb cpu_s memory_cap_mb first_feasible_s injected"
         protected = "levels_proven solver_reported_levels reported_objective_rejected lower_bound basis reason model lp_bound objective error verification_errors"
-        out["attempts"] = [pick(a, safe + (" " + protected if financial and not compact else "")) for a in doc["attempts"]]
+        out["attempts"] = [pick(a, safe + (" " + protected if priced and not compact else "")) for a in doc["attempts"]]
     if financial:
         out.update(pick(doc, "problem_hash solution_hash proof_basis limitations diagnostics"))
         if not current:
             out.pop("proof_basis", None)
-            if doc.get("bounds"):
+            if (doc.get("bounds") or {}).get("objective") in allowed:
                 out["legacy_solver_reported_bounds"] = pick(doc["bounds"], "objective lower upper gap")
         if "strategy" in doc:
             strategy = doc["strategy"]
@@ -174,16 +219,17 @@ def result(doc, financial, compact=False):
     return out
 
 
-def job(doc, p, compact=False):
+def job(doc, p, compact=False, *, include_input=True):
     financial = p.can("cost:read")
+    coverage = job_price_coverage(doc) if financial else None
     out = pick(doc, "id org_id name project_id created_by mode solvers time_limit_s state attempt cancel_requested "
                     "created_at updated_at queued_at started_at completed_at result_status stage")
     if financial:
         out.update(pick(doc, "problem_hash"))
-    if "input" in doc:
-        out["input"] = problem(doc["input"], financial)
+    if include_input and "input" in doc:
+        out["input"] = problem(doc["input"], financial, legacy_prices="pricing_status" not in doc)
     if doc.get("result") is not None:
-        out["result"] = result(doc["result"], financial, compact)
+        out["result"] = result(doc["result"], financial, coverage, compact)
         if out["result"].get("status"):
             out["result_status"] = out["result"]["status"]
     elif "result_status" in doc:
@@ -191,7 +237,8 @@ def job(doc, p, compact=False):
     if "events" in doc:
         out["events"] = []
         for event in doc["events"]:
-            e = pick(event, "at stage solver" + (" message objective" if financial else ""))
+            e = pick(event, "at stage solver" + (" message" if financial else "")
+                     + (" objective" if coverage == "complete" else ""))
             if not financial:
                 e["message"] = EVENT_MESSAGES.get(e.get("stage"), "Job progress updated")
             out["events"].append(e)
@@ -203,7 +250,7 @@ def job_summary(doc, p):
     out = pick(doc, "id name state result_status mode created_at")
     out["result_status"] = result_status(r, doc.get("result_status"))
     out.update(best_solver=r.get("best_solver"), duration_s=(r.get("timings") or {}).get("total_s"))
-    out["kpis"] = kpis(r["kpis"], p.can("cost:read")) if r.get("kpis") else None
+    out["kpis"] = kpis(r["kpis"], p.can("cost:read"), job_price_coverage(doc)) if r.get("kpis") else None
     return out
 
 

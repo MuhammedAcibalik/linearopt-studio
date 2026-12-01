@@ -20,7 +20,7 @@ class StockLength(BaseModel):
     id: Optional[str] = Field(default=None, min_length=1, max_length=64)
     length_mm: Decimal = Field(gt=0, le=1000000)
     quantity: Optional[int] = Field(default=None, ge=0)
-    unit_cost: Decimal = Field(default=Decimal(0), ge=0)
+    unit_cost: Optional[Decimal] = Field(default=None, ge=0)
 
 
 class MaterialIn(BaseModel):
@@ -71,9 +71,13 @@ def _ser(body: MaterialIn, p: Principal, current=None) -> dict:
         previous = existing.get(sid)
         if previous and not financial and Decimal(str(previous["length_mm"])) != body.stock_lengths[index].length_mm:
             raise HTTPException(403, "Changing existing stock length requires cost:read")
-        # Even financial editors must explicitly provide a replacement price.
+        # Omission preserves the prior price. An explicit null clears it.
         if not financial or "unit_cost" not in body.stock_lengths[index].model_fields_set:
-            stock["unit_cost"] = (previous or {}).get("unit_cost", "0")
+            stock.update(presentation.pick(previous, "unit_cost price_entered"))
+        elif stock["unit_cost"] is not None:
+            stock["price_entered"] = True
+        if stock["unit_cost"] is None:
+            stock.pop("unit_cost")
     if financial and current and not set(old_ids) <= seen and any(
             s.id is None and "unit_cost" not in s.model_fields_set for s in body.stock_lengths):
         raise HTTPException(422, "Replacement rows require original identities or explicit prices")

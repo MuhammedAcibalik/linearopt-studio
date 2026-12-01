@@ -40,6 +40,8 @@ class UsagePeriod(BaseModel):
     metrics: dict[str, UsageMetric]
     report_payload_bytes: str | None
     recorded_report_responses: int
+    retained_result_bson_byte_ms: str | None = None
+    retained_result_documents: int | None = None
 
 
 Month = Annotated[str, Query(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")]
@@ -84,7 +86,8 @@ async def measured_usage(month: Month, p: Principal = Depends(require("cost:read
         if closed := await usage_accounting.read_period(db, p.org_id, month):
             public = usage_accounting.public_period(closed)
             return {**measures, "closed": {"currency": public["rates"]["currency"],
-                "worker_subtotal_minor": public["worker_subtotal_minor"], "matches_current": public["measurements"] == measures}}
+                "worker_subtotal_minor": public["worker_subtotal_minor"],
+                "matches_current": usage_accounting.matches_measurements(public["measurements"], measures)}}
         return measures
     except PyMongoError:
         raise HTTPException(503, "Usage measurements unavailable") from None

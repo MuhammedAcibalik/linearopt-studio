@@ -1,4 +1,4 @@
-"""Bounded roll-up from fenced attempt receipts and recorded report payloads."""
+"""Bounded roll-up from fenced attempts, retained results and report payloads."""
 from datetime import datetime, timezone
 from fractions import Fraction
 
@@ -52,9 +52,37 @@ async def rollup(database, org, start, end):
         {"$group": {"_id": None, "reports": {"$sum": 1}, "total": {"$sum": {"$toDecimal": "$detail.report_payload_bytes"}}}},
     ], maxTimeMS=5000) as cursor:
         reports = await cursor.to_list(1)
+    storage = await retained_results(database, org, start, min(end, datetime.now(timezone.utc)))
     return {"month": start.strftime("%Y-%m"), "attempts": attempts, "outcomes": outcomes, "metrics": values,
             "report_payload_bytes": str(int(reports[0]["total"].to_decimal())) if reports else None,
-            "recorded_report_responses": reports[0]["reports"] if reports else 0}
+            "recorded_report_responses": reports[0]["reports"] if reports else 0,
+            "retained_result_bson_byte_ms": str(int(storage["total"].to_decimal())) if storage else None,
+            "retained_result_documents": storage["documents"] if storage else 0}
+
+
+async def retained_results(database, org, start, end):
+    """Logical BSON of still-retained terminal results since publication.
+
+    Excludes removed artifacts, indexes, compression, backups and replicas.
+    This observation has no role in provider storage or billing totals.
+    """
+    if end <= start:
+        return None
+    async with await database.jobs.aggregate([
+        {"$match": {"org_id": org, "state": "COMPLETED", "result.verification.valid": True}},
+        {"$project": {"_id": 0, "bytes": {"$bsonSize": "$result"},
+                      "published": {"$convert": {"input": "$completed_at", "to": "date", "onError": None}}}},
+        {"$match": {"published": {"$type": "date", "$lt": end}}},
+        {"$group": {"_id": None, "documents": {"$sum": 1}, "total": {"$sum": {"$multiply": [
+            {"$toDecimal": "$bytes"}, {"$subtract": [end, {"$max": [start, "$published"]}]}]}}}},
+    ], maxTimeMS=5000) as cursor:
+        rows = await cursor.to_list(1)
+    return rows[0] if rows else None
+
+
+def matches_measurements(closed, current):
+    # A historic close is reconciled at its original measurement schema.
+    return all(key in current and current[key] == value for key, value in closed.items())
 
 
 def worker_subtotal(measured, rates):
@@ -125,7 +153,7 @@ async def reconcile_period(database, org, month):
         raise HTTPException(404, "Usage period is not closed")
     checked = public_period(doc)
     current = await rollup(database, org, *interval(month))
-    return {**checked, "matches_current": current == checked["measurements"]}
+    return {**checked, "matches_current": matches_measurements(checked["measurements"], current)}
 
 
 async def read_period(database, org, month):

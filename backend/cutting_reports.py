@@ -1,9 +1,10 @@
 """Bounded, sparse cutting reports. Spreadsheet text is always an inline string."""
+from decimal import Decimal
 from io import BytesIO
 from itertools import zip_longest
 import re
 from textwrap import wrap
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, quoteattr
 from zipfile import ZIP_DEFLATED, ZipFile
 
 
@@ -16,6 +17,74 @@ MAX_ROWS = 100_000
 XML_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 TURKISH = dict(zip("ĞğİıŞş", range(129, 135), strict=True))
 GLYPHS = "/Gbreve /gbreve /Idotaccent /dotlessi /Scedilla /scedilla"
+STATUSES = {
+    "GLOBAL_OPTIMAL": ("Küresel optimum (kanıtlı)", "Global optimal (proven)"),
+    "FEASIBLE_NOT_PROVEN": ("Uygun · kanıtlanmadı", "Feasible · not proven"),
+    "PROVEN_INFEASIBLE": ("Kanıtlı olarak çözümsüz", "Proven infeasible"),
+    "UNKNOWN": ("Belirsiz", "Unknown"),
+    "INVALID_INPUT": ("Geçersiz girdi", "Invalid input"),
+    "UNSUPPORTED_CONSTRAINT": ("Desteklenmeyen kısıt", "Unsupported constraint"),
+    "SOLVER_CRASHED": ("Çözücü çöktü", "Solver crashed"),
+    "CANCELLED": ("İptal edildi", "Cancelled"),
+}
+GOALS = {
+    "stock_count": ("Çubuk sayısı (min)", "Bar count (min)"),
+    "material_cost": ("Malzeme maliyeti (min)", "Material cost (min)"),
+    "total_stock_length": ("Toplam stok uzunluğu (min)", "Total stock length (min)"),
+    "scrap_length": ("Geri kazanılamaz fire (min)", "Non-recoverable scrap (min)"),
+    "distinct_patterns": ("Farklı desen sayısı (min)", "Distinct patterns (min)"),
+    "reusable_remnant": ("Kullanılabilir artık (maks)", "Reusable remnant (max)"),
+}
+PRICE_LABELS = {
+    "complete": ("Tam fiyatlandırılmış", "Fully priced"),
+    "partial": ("Kısmen fiyatlandırılmış", "Partially priced"),
+    "missing": ("Fiyat bilgisi yok", "No pricing data"),
+    "restricted": ("Finansal erişim gerekli", "Financial access required"),
+}
+
+
+def summary_rows(result, lang, pricing_status):
+    en = int(lang == "en")
+    kpis = result.get("kpis", {})
+    currency = kpis.get("currency", "")
+
+    def format_value(key, value):
+        if value is None:
+            return "—"
+        if key in {"stock_count", "distinct_patterns"}:
+            return value
+        amount = f"{Decimal(value).scaleb(-2):,.2f}"
+        if not en:
+            amount = amount.translate(str.maketrans(",.", ".,"))
+        unit = currency if key == "material_cost" else "mm"
+        return f"{amount} {unit}".rstrip()
+
+    proof = result.get("certification", {})
+    levels = proof.get("levels_proven", 0)
+    yield (("Durum", "Status")[en], STATUSES.get(result["status"], STATUSES["UNKNOWN"])[en])
+    yield (("Fiziksel olarak doğrulanmış plan", "Physically verified plan")[en],
+           ("Evet", "Yes")[en])
+    yield (("Bağımsız kanıtlı hedef sayısı", "Independently proven goals")[en], levels)
+    yield (("Tahmini malzeme maliyeti", "Estimated material cost")[en],
+           PRICE_LABELS[pricing_status][en], format_value("material_cost", kpis.get("material_cost")))
+    for entry in result.get("objective_vector", []):
+        key = entry["key"]
+        value = entry.get("value")
+        if key == "material_cost" and value is None:
+            state = PRICE_LABELS[pricing_status][en]
+        else:
+            state = (("Kanıtlı", "Proven") if entry["proven"] else ("Açık hedef", "Open goal"))[en]
+        yield (GOALS[key][en], format_value(key, value), state)
+    objectives = result["objectives"]
+    for bound in proof.get("conditional_bounds", []):
+        key, prefix, lower = bound["objective"], bound["prefix"], bound["lower"]
+        level = len(prefix)
+        if not 0 < level <= levels or objectives[level:level+1] != [key]:
+            continue
+        maximum = key == "reusable_remnant"
+        label = ("Koşullu üst sınır", "Conditional upper bound") if maximum else ("Koşullu alt sınır", "Conditional lower bound")
+        context = (f"İlk {level} kanıtlı hedef sabit", f"First {level} proven goals fixed")
+        yield (GOALS[key][en], label[en], format_value(key, -lower if maximum else lower), context[en])
 
 
 class ReportLimit(ValueError):
@@ -30,7 +99,7 @@ def write_cell(value):
 
 
 class Workbook:
-    def __init__(self):
+    def __init__(self, title="Cutting plan"):
         self.stream = BytesIO()
         self.archive = ZipFile(self.stream, "w", ZIP_DEFLATED)
         self.row = 0
@@ -43,9 +112,12 @@ class Workbook:
 </Types>""")
         self.archive.writestr("_rels/.rels", f'<Relationships xmlns="{PACKAGE}"><Relationship Id="rId1" Type="{OFFICE}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
         self.archive.writestr("xl/_rels/workbook.xml.rels", f'<Relationships xmlns="{PACKAGE}"><Relationship Id="rId1" Type="{OFFICE}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
-        self.archive.writestr("xl/workbook.xml", f'<workbook xmlns="{NS}" xmlns:r="{OFFICE}"><sheets><sheet name="Cutting plan" sheetId="1" r:id="rId1"/></sheets></workbook>')
+        self.archive.writestr("xl/workbook.xml", f'<workbook xmlns="{NS}" xmlns:r="{OFFICE}"><sheets><sheet name={quoteattr(title)} sheetId="1" r:id="rId1"/></sheets></workbook>')
         self.sheet = self.archive.open("xl/worksheets/sheet1.xml", "w")
-        self.sheet.write(f'<worksheet xmlns="{NS}"><sheetData>'.encode())
+        widths = (40, 37, 26, 32, 60, 17, 16, 16, 16)
+        columns = "".join(f'<col min="{i}" max="{i}" width="{width}" customWidth="1"/>'
+                          for i, width in enumerate(widths, 1))
+        self.sheet.write(f'<worksheet xmlns="{NS}"><cols>{columns}</cols><sheetData>'.encode())
 
     def add(self, cells):
         self.row += 1
@@ -149,7 +221,12 @@ class Pdf:
                      for row in zip_longest(*columns, fillvalue="")]
             header = not self.columns
             if header:
+                if len(self.lines) + len(lines) > 41:
+                    self.page()
                 self.columns = lines
+            elif len(lines) <= 41 - len(self.columns) and len(self.lines) + len(lines) > 41:
+                self.page()
+                self.lines.extend(self.columns)
         else:
             lines = wrap("  |  ".join(pdf_display(value) for value in cells), 125) or [""]
             header = False

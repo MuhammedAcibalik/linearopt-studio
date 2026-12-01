@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
+import csv
+import json
 from datetime import datetime, timezone
-from io import BytesIO
+from io import BytesIO, StringIO
 from threading import Barrier
 from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -105,6 +107,73 @@ def test_archive_crash_retry_and_paged_receipts(api, monkeypatch):
     assert not valid_segments(api.db, doc)
 
 
+@pytest.mark.parametrize("price,other,status,total,label", [
+    (None, False, "missing", "", "Fiyat bilgisi yok"),
+    ("9.50", True, "partial", "", "Kısmen fiyatlandırılmış"),
+    ("0", False, "complete", "0", "Tam fiyatlandırılmış"),
+    ("990000000.75", False, "complete", "6435000004875", "Tam fiyatlandırılmış"),
+])
+def test_cutting_export_price_coverage_and_independent_proof(api, tmp_path, price, other, status, total, label):
+    from optimization.certification import verify_result
+
+    stock = {"code": "STOK-İŞ-ĞÇÜÖ-123456789", "length_mm": 1000}
+    if price is not None:
+        stock["unit_cost"] = price
+    count = 65 if price == "990000000.75" else 1
+    problem = {
+        "stocks": [stock] + ([{"code": "SECOND", "length_mm": 1100}] if other else []),
+        "parts": [{"code": f"KIŞ-ÇELİĞİ-ÜRETİM-ÇUBUĞU-SİPARİŞ-UZUN-KİMLİK-{i:03d}", "length_mm": 950 - i,
+                   "quantity": 1} for i in range(count)],
+        "objectives": ["stock_count"], "currency": "TRY",
+    }
+    owner = api.headers()
+    response = api.client.post("/api/jobs", json={"problem": problem, "time_limit_s": 2}, headers=owner)
+    assert response.status_code == 201
+    job = response.json()
+    p = process(api, "worker", job)
+    path = f"/api/jobs/{job['id']}"
+    store = JobStore(api.db)
+    try:
+        assert p.stdout.readline().strip() == "READY"
+        saved = wait_for(store, job["id"], lambda j: j["state"] in ("COMPLETED", "FAILED"))
+        assert saved["state"] == "COMPLETED" and saved["result_status"] == "GLOBAL_OPTIMAL"
+        # Replay the portable JSON witness, including MongoDB's BSON int64 values.
+        witness = json.loads(json.dumps({key: saved[key] for key in ("canonical", "result")}))
+        assert verify_result(witness["canonical"], witness["result"])
+    finally:
+        stop_worker(p)
+    for target in (path, path + "/status"):
+        result = api.client.get(target, headers=owner).json()["result"]
+        assert result["verification"]["valid"]
+        kpi = result["kpis"]
+        assert kpi["pricing_status"] == status
+        assert str(kpi.get("material_cost", "")) == total
+        no_money(api.client.get(target, headers=api.headers("viewer")).json())
+    for role, price_status in (("owner", status), ("viewer", "restricted")):
+        h = api.headers(role)
+        csv_file = api.client.get(path + "/cutting-list.csv?include_pricing=true", headers=h)
+        assert csv_file.status_code == 200
+        rows = list(csv.DictReader(StringIO(csv_file.text)))
+        assert len(rows) == count and all(row["pricing_status"] == price_status for row in rows)
+        assert rows[0]["estimated_job_material_cost_minor"] == (total if role == "owner" else "")
+        assert all(not row["estimated_job_material_cost_minor"] for row in rows[1:])
+        for extension in ("pdf", "xlsx"):
+            report = api.client.get(path + "/cutting-report." + extension, headers=h)
+            assert report.status_code == 200
+            (tmp_path / f"{status}-{role}.{extension}").write_bytes(report.content)
+            if extension == "xlsx":
+                with ZipFile(BytesIO(report.content)) as workbook:
+                    assert workbook.testzip() is None
+                    xml = workbook.read("xl/worksheets/sheet1.xml").decode()
+                    expected = label if role == "owner" else "Finansal erişim gerekli"
+                    assert all(term in xml for term in (expected, "Küresel optimum (kanıtlı)",
+                                                        "Çubuk sayısı (min)", "Fiziksel olarak doğrulanmış plan", "KIŞ-ÇELİĞİ"))
+                    if total and role == "viewer":
+                        assert "TRY" not in xml
+            else:
+                assert report.content.count(b"/Type /Page ") >= (3 if count == 65 else 1)
+
+
 def test_reports_and_metering_preserve_financial_scope_and_missing_values(api):
     endpoint = "/api/jobs/job-A/cutting-report."
     statuses = {}
@@ -121,7 +190,8 @@ def test_reports_and_metering_preserve_financial_scope_and_missing_values(api):
                 assert workbook.testzip() is None
                 xml = workbook.read("xl/worksheets/sheet1.xml")
                 assert "Kesim planı ve doğrulama".encode() in xml
-                assert b"FEASIBLE_NOT_PROVEN" in xml and b"987654321" not in xml and b"material_cost" not in xml
+                assert "Uygun · kanıtlanmadı".encode() in xml and "Finansal erişim gerekli".encode() in xml
+                assert b"FEASIBLE_NOT_PROVEN" not in xml and b"987654321" not in xml and b"material_cost" not in xml
                 assert not ElementTree.fromstring(xml).findall(".//{*}f")
     from cutting_reports import Workbook
     workbook = Workbook()
@@ -176,6 +246,53 @@ def test_usage_close_is_immutable_scoped_and_reconciles_late_receipts(api):
     assert drift["matches_current"] is False and drift["worker_subtotal_minor"] == "2"
     doc = api.db.usage_periods.find_one({"org_id": "A"})
     assert valid_period(doc) and not valid_period({**doc, "worker_subtotal_minor": "0"})
+
+
+def test_usage_retained_results_measure_bson_and_deduplicate_reads(api):
+    from bson import BSON
+
+    endpoint = "/api/orgs/current/usage?month=2020-01"
+    published = "2020-01-02T00:00:00.000Z"
+    result = api.db.jobs.find_one({"id": "job-A"})["result"]
+    api.db.jobs.update_many({}, {"$set": {"completed_at": published}})
+    expected = len(BSON.encode(result)) * 30 * 24 * 3600 * 1000
+    owner = api.headers()
+    for _ in range(2):
+        measured = api.client.get(endpoint, headers=owner).json()
+        assert measured["retained_result_documents"] == 1
+        assert measured["retained_result_bson_byte_ms"] == str(expected)
+    api.db.jobs.update_one({"id": "job-A"}, {"$set": {"completed_at": "invalid legacy timestamp"}})
+    assert api.client.get(endpoint, headers=owner).json()["retained_result_bson_byte_ms"] is None
+
+
+def test_asgi_export_bytes_distinguish_failed_send_from_payload():
+    import asyncio
+    import telemetry
+
+    async def app(_scope, _receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/csv; charset=utf-8")]})
+        await send({"type": "http.response.body", "body": b"first", "more_body": True})
+        await send({"type": "http.response.body", "body": b"next", "more_body": False})
+
+    async def attempt(fail):
+        async def send(message):
+            if fail and message.get("body") == b"next":
+                raise OSError("disconnected")
+
+        await telemetry.ExportBodyAccounting(app)({"type": "http", "method": "GET",
+            "path": "/api/jobs/private-job-id/cutting-list.csv"}, None, send)
+
+    def exports():
+        return {(row["format"], row["outcome"]): row["bytes"] for row in telemetry.snapshot()["export_body"]}
+
+    before = exports()
+    asyncio.run(attempt(False))
+    with pytest.raises(OSError, match="disconnected"):
+        asyncio.run(attempt(True))
+    after = exports()
+    assert after["csv", "complete"] - before.get(("csv", "complete"), 0) == 9
+    assert after["csv", "incomplete"] - before.get(("csv", "incomplete"), 0) == 5
+    assert "private-job-id" not in telemetry.prometheus()
 
 
 def test_real_worker_plan_requires_approval_before_consumption_and_reuses_remnant(api):

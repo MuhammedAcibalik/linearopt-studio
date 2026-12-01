@@ -1246,6 +1246,8 @@ export interface components {
             parts_length?: number | null;
             /** Pieces */
             pieces: number;
+            /** Pricing Status */
+            pricing_status?: ("complete" | "partial" | "missing") | null;
             /** Reusable Remnant */
             reusable_remnant?: number | null;
             /** Scrap Length */
@@ -2321,11 +2323,8 @@ export interface components {
             length_mm: number | string;
             /** Quantity */
             quantity?: number | null;
-            /**
-             * Unit Cost
-             * @default 0
-             */
-            unit_cost?: number | string;
+            /** Unit Cost */
+            unit_cost?: number | string | null;
         };
         /** StockRequirement */
         StockRequirement: {
@@ -2458,6 +2457,10 @@ export interface components {
             recorded_report_responses: number;
             /** Report Payload Bytes */
             report_payload_bytes: string | null;
+            /** Retained Result Bson Byte Ms */
+            retained_result_bson_byte_ms?: string | null;
+            /** Retained Result Documents */
+            retained_result_documents?: number | null;
         };
         /** UsagePeriod */
         UsagePeriod: {
@@ -2477,6 +2480,10 @@ export interface components {
             recorded_report_responses: number;
             /** Report Payload Bytes */
             report_payload_bytes: string | null;
+            /** Retained Result Bson Byte Ms */
+            retained_result_bson_byte_ms?: string | null;
+            /** Retained Result Documents */
+            retained_result_documents?: number | null;
         };
         /** UsageRates */
         UsageRates: {
@@ -5098,7 +5105,9 @@ export interface operations {
     };
     export_csv_api_jobs__jid__cutting_list_csv_get: {
         parameters: {
-            query?: never;
+            query?: {
+                include_pricing?: boolean;
+            };
             header?: never;
             path: {
                 jid: string;

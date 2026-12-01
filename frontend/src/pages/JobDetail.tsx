@@ -670,7 +670,7 @@ export default function JobDetail() {
                 <button
                   className="button button-primary"
                   onClick={() =>
-                    download(`/jobs/${id}/cutting-list.csv`, `linearopt-${id.slice(0, 8)}.csv`, {
+                    download(`/jobs/${id}/cutting-list.csv?include_pricing=true`, `linearopt-${id.slice(0, 8)}.csv`, {
                       headers: orgId ? { "X-Org-Id": orgId } : undefined,
                     }).catch(
                       (e) => toast.error(errMsg(e)),
@@ -743,7 +743,10 @@ export default function JobDetail() {
           {can("cost:read") && (
             <Kpi
               label={t("cost")}
-              value={money(k.material_cost, k.currency ?? undefined).replaceAll("\u00a0", " ")}
+              value={k.material_cost != null
+                ? money(k.material_cost, k.currency ?? undefined).replaceAll("\u00a0", " ")
+                : k.pricing_status === "partial" ? (tr ? "Kısmen fiyatlandırılmış" : "Partially priced")
+                  : (tr ? "Fiyat bilgisi yok" : "No pricing data")}
               hint={`${t("duration")}: ${r?.timings?.total_s ?? "—"} s`}
               testId="kpi-cost"
             />

@@ -1501,6 +1501,22 @@
             "title": "Pieces",
             "type": "integer"
           },
+          "pricing_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "complete",
+                  "partial",
+                  "missing"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pricing Status"
+          },
           "reusable_remnant": {
             "anyOf": [
               {
@@ -5429,9 +5445,11 @@
               },
               {
                 "type": "string"
+              },
+              {
+                "type": "null"
               }
             ],
-            "default": "0",
             "title": "Unit Cost"
           }
         },
@@ -5867,6 +5885,28 @@
               }
             ],
             "title": "Report Payload Bytes"
+          },
+          "retained_result_bson_byte_ms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retained Result Bson Byte Ms"
+          },
+          "retained_result_documents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retained Result Documents"
           }
         },
         "required": [
@@ -5918,6 +5958,28 @@
               }
             ],
             "title": "Report Payload Bytes"
+          },
+          "retained_result_bson_byte_ms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retained Result Bson Byte Ms"
+          },
+          "retained_result_documents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retained Result Documents"
           }
         },
         "required": [
@@ -9449,6 +9511,16 @@
             "schema": {
               "title": "Jid",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_pricing",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Pricing",
+              "type": "boolean"
             }
           }
         ],

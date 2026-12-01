@@ -19,7 +19,7 @@ interface EditableStockLength {
   id?: string;
   length_mm: string;
   quantity: string;
-  unit_cost: string;
+  unit_cost?: string;
 }
 
 interface EditableMaterial {
@@ -40,7 +40,7 @@ const BLANK: EditableMaterial = {
   family: "aluminum_profile",
   supplier: "",
   status: "active",
-  stock_lengths: [{ length_mm: "6000", quantity: "", unit_cost: "0" }],
+  stock_lengths: [{ length_mm: "6000", quantity: "" }],
 };
 const PAGE_SIZE = 50;
 
@@ -110,7 +110,7 @@ export default function Materials() {
         length_mm: String(s.length_mm).replace(",", "."),
         ...(s.id ? { id: s.id } : {}),
         quantity: s.quantity.trim() === "" ? null : Number(s.quantity),
-        ...(financial ? { unit_cost: String(s.unit_cost || 0).replace(",", ".") } : {}),
+        unit_cost: financial && s.unit_cost != null ? s.unit_cost.trim().replace(",", ".") || null : undefined,
       })),
     };
     try {
@@ -158,7 +158,7 @@ export default function Materials() {
         id: s.id,
         length_mm: String(s.length_mm),
         quantity: s.quantity == null ? "" : String(s.quantity),
-        unit_cost: s.unit_cost == null ? "0" : String(s.unit_cost),
+        unit_cost: s.unit_cost == null ? undefined : String(s.unit_cost),
       })),
     });
   };
@@ -398,7 +398,7 @@ export default function Materials() {
                       className={inp}
                       placeholder={t("unit_cost")}
                       inputMode="decimal"
-                      value={s.unit_cost}
+                      value={s.unit_cost ?? ""}
                       onChange={(e) => setSL(i, "unit_cost", e.target.value)}
                       data-testid={`sl-${i}-cost`}
                     />
@@ -426,7 +426,7 @@ export default function Materials() {
                     ...edit,
                     stock_lengths: [
                       ...edit.stock_lengths,
-                      { length_mm: "", quantity: "", unit_cost: "0" },
+                      { length_mm: "", quantity: "" },
                     ],
                   })
                 }
