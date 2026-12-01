@@ -75,6 +75,45 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic, incumbent=None
             # Seed admission supplies neither a lower bound nor a completed search.
             pass
 
+    if not active and len(parts) >= MAX_ROUNDS // 2:
+        # Single-type columns give phase I a way to cover every demand row
+        # when the number of rows is large relative to its round budget.
+        # Allocate finite offers while building the seed, then check the whole
+        # candidate independently before dropping artificial shortage.
+        cardinality = cp["constraints"].get("max_pieces_per_pattern")
+        remaining = {j: stocks[j]["avail"] for j in finite}
+        proposal = []
+        for i, part in enumerate(parts):
+            if clock() >= deadline:
+                break
+            options = []
+            for j, stock in enumerate(stocks):
+                if stock["material"] != part["material"] or stock["avail"] == 0:
+                    continue
+                batch = min(demands[i], stock["C"] // part["w"], cardinality or demands[i])
+                if batch:
+                    coverage = demands[i] if j not in remaining else min(demands[i], batch * remaining[j])
+                    options.append((-coverage, Fraction(costs[j], batch), j, batch))
+            if options:
+                _, _, j, batch = min(options)
+                full, tail = divmod(demands[i], batch)
+                for amount, repeats in ((batch, full), (tail, 1)):
+                    if amount:
+                        add((j, ((i, amount),)))
+                        dense = tuple(amount if index == i else 0 for index in range(len(parts)))
+                        proposal.append((j, dense, repeats))
+                if j in remaining:
+                    remaining[j] = max(0, remaining[j] - full - bool(tail))
+        result["phase_one_seed_columns"] = len(active)
+        try:
+            checked = guard.check(cp, proposal, min(deadline, monotonic() + .08), publication=True)
+            if checked is not None:
+                best = objective_key(cp["objectives"], checked.values)
+                result.update(status="feasible", plan=checked.plan)
+                seeded = True
+        except guard.PlanStop:
+            pass
+
     def impossible_minimum(restrictions):
         remaining = demands.copy()
         used = defaultdict(int)

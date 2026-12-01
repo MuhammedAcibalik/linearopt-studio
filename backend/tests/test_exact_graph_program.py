@@ -369,6 +369,28 @@ def test_branch_price_reprices_fractional_pattern_on_each_face():
     assert metrics(cp, found["plan"])["stock_count"] == 2
 
 
+def test_branch_price_recovers_a_physical_seed_without_closing_open_frontier():
+    from time import monotonic
+
+    from optimization import exact_branch_price, exact_plan_guard
+    from optimization.canonical import ProblemIn, canonicalize
+
+    cp = canonicalize(ProblemIn(
+        stocks=[dict(code="F", length_mm=30, quantity=24, unit_cost=3),
+                dict(code="U", length_mm=24, unit_cost=4)],
+        parts=[dict(code=f"P{i:02d}", length_mm=5 + i % 5, quantity=2 + i % 3) for i in range(24)],
+        rules=dict(kerf_mm=1, min_remnant_mm=3),
+        constraints=[dict(type="max_pieces_per_pattern", value=4)],
+        objectives=["material_cost", "stock_count", "scrap_length"],
+    ))
+    result = exact_branch_price.solve(cp, monotonic() + 2, node_limit=1)
+    assert 24 <= result["phase_one_seed_columns"] <= 48
+    assert result["plan"] is not None
+    checked = exact_plan_guard.check(cp, result["plan"], monotonic() + 1, publication=True)
+    assert checked and checked.values["material_cost"] <= 9200
+    assert result["frontier"] and result["levels_proven"] == 0 and "research_certificate" not in result
+
+
 @pytest.mark.parametrize("seed", range(32))
 def test_completed_branch_primary_matches_independent_oracle(seed):
     from time import monotonic
