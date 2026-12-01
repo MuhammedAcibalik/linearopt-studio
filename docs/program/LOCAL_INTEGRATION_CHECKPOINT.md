@@ -59,3 +59,11 @@ Geçiş öncesi yazıcıları duraklat, tenant ve bağlı işlerle birlikte tuta
 Lot fiyatı yetkili stok girişinde para birimi kodu ve çubuk başına tamsayı küçük para birimiyle yazılır. Planlanan malzeme tahsisten, gerçekleşen malzeme yalnız kaydedilmiş desen tekrarlarından türetilir. Kullanılabilir artık aslî stok fiyatının uzunluk payını çubuk başına aşağı yuvarlayarak alır. Yuvarlama farkı üretim giderinde kalır. Fire raporlanan bir alt bileşendir. Net malzeme yalnız artık değerini brüt malzemeden düşer. Ters kayıt önceki işçilik veya diğer masrafın tam negatifini tek sefer yazar. Ayrı para birimleri birlikte toplanmaz. Eksik fiyat ve gözlem ayrı sayılır. Fiyatlı stok girişi, maliyet detayları, dönem kapanışı ve dosya çıktısı `cost:read` gerektirir. Dönem kapatma ayrıca `org:manage` gerektirir.
 
 Kapanmış UTC ayı ölçü anlık görüntüsüyle birlikte tarife referansını ve oranları kaydeder. İşlem aynı ay ve aynı tarife için idempotenttir. Sonradan gelen makbuz eski kapanışı değiştirmez ve mutabakat farkı görünür. Ölçülen Worker gideri tamsayı küçük birime yalnız hesap sonunda yukarı yuvarlanır. Eksik cgroup gözlemi varsa değer boş kalır. Depolama byte-saat ve gerçek ağ teslimi için ölçü eksik kalır. Yerel abonelik defteri olay özeti, sıra, grace/renewal ve iade bakiyesiyle restore sırasında yeniden kontrol edilir. Bu kayıtlar canlı fatura, plan yetkisi veya ödeme çekimi oluşturmaz.
+
+### Linux çalışma imajının güvenlik güncellemesi
+
+API, Worker ve managed-attempt ortak tabanı APT, glibc, Zstandard ve zlib için kesin Debian sürümlerini kullanır. Dockerfile ilk kurulumda HTTPS üzerinden yalnız tarihli Debian arşivlerini açar. Arşiv imzası ve paket özetleri denetlenir. Tarihli kaynakların geçerlilik süresi kontrolü yalnız o kurulumda devre dışıdır. Normal APT kaynak konfigürasyonu korunur. Sürüm veya paket doğrulanamazsa derleme durur.
+
+[CVE-2026-109518](https://security-tracker.debian.org/tracker/CVE-2026-109518) · [CVE-2026-124851](https://security-tracker.debian.org/tracker/CVE-2026-124851) · [CVE-2026-85091](https://security-tracker.debian.org/tracker/CVE-2026-85091)
+
+Taban OS ve uygulama bağımlılıkları ayrı taranır. Kalan bulgular paket bazında bağımsız değerlendirme gerektirir. Geri dönüşte yalnız güvenlik durumu ayrıca incelenmiş önceki imaj kullanılabilir. Korumalı yayın ve gerçek rollback provası ayrı kabul kapısıdır.

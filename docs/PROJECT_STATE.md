@@ -73,3 +73,5 @@ Second program checkpoint: bounded same-purchase residual exchange on the local 
 Local program integration: residual and support persisted and replayed through real HTTP/Worker/MongoDB. The unified route preserves completed residual improvements within its replay reserve and can propose small compressed arc-flow plans with the pinned HiGHS dependency. [Local checkpoint and boundaries](program/LOCAL_INTEGRATION_CHECKPOINT.md).
 
 The local program also includes bounded offline branch-and-price and an independent primary-objective tree reader. Queue ranking interleaves eligible tenant slots within the existing bounded scan; authorization, fencing and admission protocols stay authoritative. [Branch proof and queue checkpoint](program/BRANCH_AND_QUEUE_CHECKPOINT.md). Production NO-GO.
+
+TASK 017, replica set üzerinde isteğe bağlı tenant envanteri v2, gerçekleşen üretim maliyeti ve kullanım dönem kapanışını ekler. Linux çalışma imajı seçili Debian güvenlik düzeltmelerini tarihli ve imzalı snapshot’tan alır. Kalan taban paket bulguları ve korumalı kabul açık. [Yerel kapsam ve geri dönüş](program/LOCAL_INTEGRATION_CHECKPOINT.md). Üretim NO-GO.

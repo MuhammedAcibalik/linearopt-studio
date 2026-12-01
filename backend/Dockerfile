@@ -8,6 +8,23 @@ ENV PYTHONUNBUFFERED=1 \
     MKL_NUM_THREADS=1 \
     NUMEXPR_NUM_THREADS=1
 
+# Apply Debian fixes from an immutable, signed snapshot before installing wheels.
+# The validity interval is disabled only for the two dated snapshot sources.
+RUN set -eu; \
+    printf '%s\n' \
+        'deb [check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian/20261201T160000Z/ trixie main' \
+        'deb [check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian-security/20261201T160000Z/ trixie-security main' \
+        > /tmp/linearopt-security.list; \
+    set -- -o Acquire::Retries=0 -o Acquire::https::Timeout=30 \
+        -o Dir::Etc::sourcelist=/tmp/linearopt-security.list -o Dir::Etc::sourceparts=-; \
+    apt-get "$@" update; \
+    apt-get "$@" --yes --no-install-recommends --only-upgrade install \
+        'apt=3.0.4' 'libapt-pkg7.0=3.0.4' \
+        'libc-bin=2.41-12+deb13u5' 'libc6=2.41-12+deb13u5' \
+        'libzstd1=1.5.7+dfsg-1+deb13u1' 'zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1'; \
+    rm -f /tmp/linearopt-security.list; \
+    rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 COPY requirements.txt .
 RUN python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: -r requirements.txt \
