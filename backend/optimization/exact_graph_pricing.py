@@ -162,7 +162,7 @@ def price_excluding(cp, stock_index, profits, excluded, checkpoint=lambda: None)
                 trie.append({})
             node = edge[count]
 
-    states = {(0, 0, 0): (0, ())}
+    states = {(0, 0, 0): (0, None)}
     peak = 1
     for index, width, demand in items:
         step = width // unit
@@ -180,17 +180,25 @@ def price_excluding(cp, stock_index, profits, excluded, checkpoint=lambda: None)
                 dest = (load+amount*step, count+amount if counted else 0, successor)
                 objective = value + amount*profits[index]
                 if dest not in next_states or objective > next_states[dest][0]:
-                    work += len(path) + 1
-                    if work > MAX_WORK:
-                        raise PricingLimit("branch_pricing_path_limit")
-                    next_states[dest] = objective, (*path, (index, amount)) if amount else path
+                    if amount:
+                        work += 1
+                        if work > MAX_WORK:
+                            raise PricingLimit("branch_pricing_path_limit")
+                    # Exclusion pricing only appends the present code once.
+                    # Share the immutable traceback instead of copying its prefix.
+                    next_states[dest] = objective, (path, index, amount) if amount else path
                     if len(next_states) > MAX_STATES:
                         raise PricingLimit("branch_pricing_state_limit")
         states = next_states
         peak = max(peak, len(states))
-    eligible = [item for key, item in states.items() if key[0] and key[2] < 0]
+    eligible = (item for key, item in states.items() if key[0] and key[2] < 0)
+    best = max(eligible, key=lambda item: item[0], default=None)
     checkpoint()
-    if not eligible:
+    if best is None:
         return None
-    value, witness = max(eligible, key=lambda item: item[0])
-    return Price(value, witness, work, peak)
+    value, path = best
+    witness = []
+    while path is not None:
+        path, index, count = path
+        witness.append((index, count))
+    return Price(value, tuple(reversed(witness)), work, peak)

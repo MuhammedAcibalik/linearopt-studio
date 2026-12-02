@@ -28,7 +28,8 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic, incumbent=None
     objective = cp["objectives"][0]
     result = {"status": "unknown", "plan": None, "levels_proven": 0, "search_complete": False,
               "nodes": 0, "branches": 0, "priced_children": 0, "frontier": None, "columns": 0,
-              "bound_prunes": 0, "structural_prunes": 0, "master_builds": 0, "master_solves": 0}
+              "bound_prunes": 0, "structural_prunes": 0, "master_builds": 0, "master_solves": 0,
+              "simplex_iterations": 0, "pricing_work": 0, "pricing_peak_states": 0}
     if not 1 <= len(parts) <= 24 or not 1 <= len(stocks) <= 12 or objective not in FIELDS:
         return result
     if sum(p["d"] for p in parts)*max(1, *(s["L"] for s in stocks), *(s["cost"] for s in stocks)) >= 2**52:
@@ -156,7 +157,6 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic, incumbent=None
         priced_child = False
         for _ in range(MAX_ROUNDS):
             checkpoint()
-            uses = [restrictions.get(sig, (0, max_use[sig])) for sig in active]
             if loaded < len(active):
                 starts, rows, coeffs = [], [], []
                 for j, pattern in active[loaded:]:
@@ -168,7 +168,7 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic, incumbent=None
                     if j in finite:
                         rows.append(n + finite[j])
                         coeffs.append(1)
-                bounds = uses[loaded:]
+                bounds = [restrictions.get(sig, (0, max_use[sig])) for sig in active[loaded:]]
                 costs_added = [0 if shortage else costs[j] for j, _ in active[loaded:]]
                 if model.addCols(len(bounds), floats(costs_added), floats([lo for lo, _ in bounds]),
                                  floats([hi for _, hi in bounds]), len(rows), ints(starts),
@@ -179,7 +179,9 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic, incumbent=None
             if model.setOptionValue("time_limit", max(.001, deadline-clock())) != ok:
                 return None
             result["master_solves"] += 1
-            if model.run() != ok or model.getModelStatus() != highspy.HighsModelStatus.kOptimal:
+            status = model.run()
+            result["simplex_iterations"] += max(0, model.getInfo().simplex_iteration_count)
+            if status != ok or model.getModelStatus() != highspy.HighsModelStatus.kOptimal:
                 return None
             solution = model.getSolution()
             if (not solution.value_valid or not solution.dual_valid
@@ -205,9 +207,12 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic, incumbent=None
             for j in range(len(stocks)):
                 miss = pricing.price_excluding(cp, j, profits, by_stock[j], checkpoint)
                 cost = 0 if shortage else costs[j]
-                if miss and miss.value > SCALE*cost+rarity.get(j, 0):
-                    add((j, miss.pattern))
-                    added = True
+                if miss is not None:
+                    result["pricing_work"] += miss.work
+                    result["pricing_peak_states"] = max(result["pricing_peak_states"], miss.peak_states)
+                    if miss.value > SCALE*cost+rarity.get(j, 0):
+                        add((j, miss.pattern))
+                        added = True
             if added:
                 continue
             if shortage:
@@ -218,7 +223,8 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic, incumbent=None
             # reduced cost by complete exclusion pricing.
             lower = sum(v*y for v, y in zip(demands, profits, strict=True))
             lower -= sum(stocks[j]["avail"]*z for j, z in rarity.items())
-            for (j, pattern), (lo, hi) in zip(active, uses, strict=True):
+            for j, pattern in active:
+                lo, hi = restrictions.get((j, pattern), (0, max_use[j, pattern]))
                 reduced = SCALE*costs[j]+rarity.get(j, 0)-sum(profits[i]*q for i, q in pattern)
                 lower += reduced*(lo if reduced >= 0 else hi)
             leaf = {"scale": SCALE, "profits": profits,

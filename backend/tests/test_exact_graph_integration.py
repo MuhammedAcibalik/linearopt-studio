@@ -72,6 +72,53 @@ def test_indexed_remnant_swaps_match_every_width_on_the_same_two_bar_face():
         assert max(map(kept, indexed), default=0) == max(map(kept, possible), default=0)
 
 
+def test_indexed_exchange_matches_exhaustive_physical_moves(monkeypatch):
+    from collections import Counter
+    from random import Random
+
+    monkeypatch.setattr(exact_residual_exchange, "MAX_MOVES", 1)
+    rng = Random(17025)
+    for _ in range(64):
+        xs = [rng.randint(1, 8) for _ in range(5)]
+        split, kerf, head, tail = 2, rng.randrange(4), rng.randrange(3), rng.randrange(3)
+        cap = rng.randint(3, 5)
+        lengths = [sum(bar) + (len(bar) - 1 + bool(head) + bool(tail)) * kerf + head + tail + rng.randrange(18)
+                   for bar in (xs[:split], xs[split:])]
+        cp = canonicalize(ProblemIn(
+            stocks=[dict(code=code, length_mm=length, unit_cost=cost, quantity=2)
+                    for code, length, cost in zip("ST", lengths, (2, 3), strict=True)],
+            parts=[dict(code=str(i), length_mm=w, quantity=2) for i, w in enumerate(xs)],
+            rules=dict(kerf_mm=kerf, head_trim_mm=head, tail_trim_mm=tail, min_remnant_mm=rng.randint(1, 14)),
+            constraints=[dict(type="max_pieces_per_pattern", value=cap)],
+            objectives=["material_cost", "stock_count", "total_stock_length", "scrap_length"],
+        ))
+        left = {i for i, part in enumerate(cp["parts"]) if int(part["code"]) < split}
+        right = set(range(len(xs))) - left
+        stock = {entry["code"]: i for i, entry in enumerate(cp["stocks"])}
+
+        def plan(a, b):
+            return [(stock[code], tuple(int(i in group) for i in range(len(xs))), 2)
+                    for code, group in (("S", a), ("T", b))]
+
+        original = plan(left, right)
+        initial = hub._evaluate(cp, original)[2]
+        expected = initial
+        for a in (None, *left):
+            for b in (None, *right):
+                candidate = plan((left - {a}) | ({b} if b is not None else set()),
+                                 (right - {b}) | ({a} if a is not None else set()))
+                key = hub._evaluate(cp, candidate)[2]
+                if key is not None:
+                    expected = min(expected, key)
+        result = exact_residual_exchange.refine_large(
+            cp, original, "scrap_length", Budget(time.monotonic() + 2, 100_000), lambda: False)
+        if result is None:
+            assert initial == expected
+        else:
+            assert Counter({j: q for j, _, q in result.rows}) == Counter({stock["S"]: 2, stock["T"]: 2})
+            assert hub._evaluate(cp, result)[2] == expected
+
+
 @pytest.mark.parametrize("sparse", [False, True])
 def test_industrial_exchange_conserves_purchase_codes_and_replays_prefix(sparse, monkeypatch):
     from collections import Counter

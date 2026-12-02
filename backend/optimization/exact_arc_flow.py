@@ -176,20 +176,34 @@ def decompose(cp, graph, flow, checkpoint=lambda: None):
         return plan
     rows = Counter()
     segments = work = 0
-    for j, source, sink in graph.endpoints:
-        while True:
-            checkpoint()
-            work += len(outgoing[source]) + len(demand) + 1
+    cursor = [0] * graph.nodes
+
+    def next_live(node):
+        nonlocal work
+        edges = outgoing[node]
+        offset = cursor[node]
+        while offset < len(edges) and not remaining[edges[offset]]:
+            offset += 1
+            work += 1
             if work > MAX_WORK:
                 raise GraphLimit('flow_decomposition_work')
-            if not any(remaining[e] for e in outgoing[source]):
-                break
-            current, path, counts = source, [], [0]*len(demand)
+            if work % 64 == 0:
+                checkpoint()
+        cursor[node] = offset
+        return edges[offset] if offset < len(edges) else None
+
+    for j, source, sink in graph.endpoints:
+        while next_live(source) is not None:
+            checkpoint()
+            work += len(demand) + 1
+            if work > MAX_WORK:
+                raise GraphLimit('flow_decomposition_work')
+            current, path, counts = source, [], [0] * len(demand)
             while current != sink:
-                work += len(outgoing[current])+1
+                work += 1
                 if work > MAX_WORK:
                     raise GraphLimit('flow_decomposition_work')
-                edge = next((e for e in outgoing[current] if remaining[e]), None)
+                edge = next_live(current)
                 if edge is None:
                     raise ValueError('flow_path')
                 _, current, i, q, _, _ = graph.arcs[edge]
