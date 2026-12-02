@@ -159,5 +159,9 @@ def test_delayed_cg_accepts_sparse_seed_when_width_classes_cannot_be_reduced(mon
     ))
     rows = [(0, ((0, 1), (1, 1)), 1)]
     plan = sparse_plan.decode(cp, sparse_plan.payload(cp,rows))
-    monkeypatch.setattr(adapter_cg, "_solve", lambda _problem, _budget, seed: seed)
+    def capture_seed(_problem, _budget, seed, *, deterministic):
+        assert deterministic is False
+        return seed
+
+    monkeypatch.setattr(adapter_cg, "_solve", capture_seed)
     assert adapter_cg.solve(cp, 1, plan) == plan.dense()
