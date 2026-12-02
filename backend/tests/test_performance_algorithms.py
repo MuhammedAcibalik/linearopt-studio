@@ -356,6 +356,11 @@ def test_near_floor_recovery_replays_physics_and_full_objective(widths, rows, ex
     _, before, incumbent = hub._evaluate(cp, plan)
     assert before["valid"]
     repaired = primal.near_floor_cost_recovery(cp, plan, time.monotonic() + 1)
+    stats = {}
+    bounded = primal.near_floor_cost_recovery(cp, plan, time.monotonic() + 1, work_limit=100, stats=stats)
+    assert bounded == repaired and stats["cost_exchange_work"] <= 100
+    capped_work = primal.near_floor_cost_recovery(cp, plan, time.monotonic() + 1, work_limit=0)
+    assert hub._evaluate(cp, capped_work)[1]["valid"]
     _, report, key = hub._evaluate(cp, repaired)
     assert report["valid"] and key == expected == solve(raw)["key"] and key < incumbent
     assert primal.near_floor_cost_recovery(cp, plan, time.monotonic() - 1) == plan
@@ -544,6 +549,57 @@ def test_incremental_lp_deadline_after_append_retains_matching_primal_dimension(
     assert y and len(x) == len(cols)
     assert x[-1] == 0 and cols[-1] == (0, (1, 1))
     assert hub._evaluate(cp, adapter_cg._round(cp, cols, x))[1]["valid"]
+
+
+def test_work_limited_cg_discards_an_interrupted_pricing_round(monkeypatch):
+    from collections import deque
+    from optimization.exact_k_budget import Stop
+
+    cp = canonicalize(ProblemIn(
+        stocks=[{"code": code, "length_mm": 10} for code in ("S1", "S2")],
+        parts=[{"code": code, "length_mm": width, "quantity": 2}
+               for code, width in (("A", 6), ("B", 4))], objectives=["stock_count"]))
+
+    def price(_cp, _duals, stock, _fast, *, checkpoint):
+        checkpoint()
+        if stock == 1:
+            raise Stop("pricing_deadline")
+        return 2.0, True, (1, 1)
+
+    monkeypatch.setattr(adapter_cg, "_price", price)
+    stats, snapshots = {"lp_solves": 0}, deque(maxlen=3)
+    y, x, _, cols = adapter_cg._cg(cp, "stock_count", time.monotonic() + 5, stats,
+                                 work_rounds=4, snapshots=snapshots)
+    assert y and len(x) == len(cols) == snapshots[0][0] == len(snapshots[0][1])
+    assert (0, (1, 1)) not in cols
+    assert stats["lp_solves"] == stats["pricing_calls"] == stats["interrupted_pricing_rounds"] == 1
+
+
+def test_cg_recovery_keeps_the_best_checked_lexicographic_plan(monkeypatch):
+    from optimization.exact_portfolio import Ledger
+
+    cp = canonicalize(ProblemIn(
+        stocks=[{"code": code, "length_mm": length, "unit_cost": 1, "quantity": quantity}
+                for code, length, quantity in (("L", 8, 1), ("S", 5, 2))],
+        parts=[{"code": code, "length_mm": width, "quantity": 2}
+               for code, width in (("A", 3), ("B", 2))],
+        objectives=["material_cost", "total_stock_length", "stock_count"]))
+    stock = {s["code"]: i for i, s in enumerate(cp["stocks"])}
+    seed = [(stock["L"], (1, 1), 1), (stock["S"], (1, 1), 1)]
+    best = [(stock["S"], (1, 1), 2)]
+    invalid = [(stock["L"], (1, 1), 2)]
+    recovered = iter((best, invalid, None))
+    monkeypatch.setattr(adapter_cg, "_round", lambda *_: next(recovered))
+    monkeypatch.setattr(adapter_cg, "_restricted_ip", lambda *_, **__: seed)
+    deadline = time.monotonic() + 5
+    ledger = Ledger(cp, deadline)
+    assert ledger.retain(seed, "input") == "retained"
+    stats = {}
+    adapter_cg._recover(cp, "material_cost", [], [(0, [])] * 3, ledger, deadline, 5, stats)
+    assert ledger.best.plan == best
+    assert ledger.key == (200, 1000, 2)
+    assert stats["retained_recoveries"] == 1 and stats["candidates_checked"] == 4
+    assert hub._evaluate(cp, ledger.best.plan)[2] == ledger.key
 
 
 @pytest.mark.parametrize("unit_cost", [0, 1])

@@ -1,11 +1,12 @@
 """HiGHS column-generation adapter (Gilmoreâ€“Gomory). Produces LP duals (certified exactly by bounds.py in the Hub)
 and an LP-rounding incumbent. It never claims optimality itself; proof comes from certified-bound equality."""
-from collections import Counter
+from collections import Counter, deque
 import time
 from math import floor, fsum
 
-from . import exact_engine, sparse_plan
+from . import exact_engine, exact_plan_guard, sparse_plan
 from .bounds import DUAL_SCALE, bar_costs, knapsack_upper
+from .exact_k_budget import Stop
 
 SUPPORTED_OBJECTIVES = {"stock_count", "material_cost", "total_stock_length", "scrap_length"}
 SUPPORTED_CONSTRAINTS = set()
@@ -27,7 +28,7 @@ def _kinds(cp):
     return kinds
 
 
-def _price(cp, y, s_idx, fast_search):
+def _price(cp, y, s_idx, fast_search, checkpoint=None):
     """Return the quantized search upper envelope, exactness and a pattern."""
     parts, s = cp["parts"], cp["stocks"][s_idx]
     prof = [floor(max(0.0, y[i]) * DUAL_SCALE) if parts[i]["material"] == s["material"] else 0 for i in range(len(parts))]
@@ -35,11 +36,11 @@ def _price(cp, y, s_idx, fast_search):
     if not items:
         return 0, True, None
     z, exact, a = knapsack_upper(prof, [p["w"] for p in parts], [p["d"] for p in parts], s["C"],
-                             node_limit=20000, fast_dp=True, fast_search=fast_search)
+                             node_limit=20000, fast_dp=True, fast_search=fast_search, checkpoint=checkpoint)
     return z / DUAL_SCALE, exact, a
 
 
-def _cg(cp, kind, deadline, stats, seed_columns=()):
+def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapshots=None):
     """Incremental restricted LP: append columns and retain the simplex basis.
 
     Availability is deliberately relaxed here (safe for dual proposals). Exact
@@ -51,6 +52,8 @@ def _cg(cp, kind, deadline, stats, seed_columns=()):
     started = time.monotonic()
     parts, stocks = cp["parts"], cp["stocks"]
     costs = bar_costs(cp, kind)
+    if work_rounds is not None and time.monotonic() >= deadline:
+        return None, None, None, []
     coordinates = {column: [(i, c) for i, c in enumerate(column[1]) if c] for column in seed_columns}
     covered = {i for entries in coordinates.values() for i, _ in entries}
     stock_types = Counter(s["material"] for s in stocks if s["avail"] != 0)
@@ -60,6 +63,8 @@ def _cg(cp, kind, deadline, stats, seed_columns=()):
     protected = ({s["material"] for s in stocks if s["avail"] not in (None, 0)}
                  if cp["objectives"][0] == "stock_count" and "material_cost" in cp["objectives"] else set())
     for s_idx, stock in enumerate(stocks):
+        if work_rounds is not None and time.monotonic() >= deadline:
+            return None, None, None, []
         if stock["avail"] == 0:
             continue
         for i, part in enumerate(parts):
@@ -81,6 +86,8 @@ def _cg(cp, kind, deadline, stats, seed_columns=()):
     h = highspy.Highs()
     h.setOptionValue("output_flag", False)
     h.setOptionValue("threads", 1)
+    if work_rounds is not None:
+        h.setOptionValue("simplex_iteration_limit", max(4000, 3 * len(parts)))
     empty_i, empty_v = np.array([], dtype=np.int32), np.array([], dtype=np.float64)
     for p in parts:
         h.addRow(p["d"], highspy.kHighsInf, 0, empty_i, empty_v)
@@ -90,11 +97,18 @@ def _cg(cp, kind, deadline, stats, seed_columns=()):
         h.addCol(costs[stock], 0, highspy.kHighsInf, len(indices),
                  np.array(indices, dtype=np.int32), np.array(values, dtype=np.float64))
     for col in cols:
+        if work_rounds is not None and time.monotonic() >= deadline:
+            return None, None, None, []
         append(col[0], coordinates[col])
     seen = set(cols)
     del coordinates
     y, x, obj = None, None, None
-    for _ in range(MAX_ITER):
+    def checkpoint():
+        if time.monotonic() >= deadline:
+            raise Stop("pricing_deadline")
+
+    options = {"checkpoint": checkpoint} if work_rounds is not None else {}
+    for _ in range(work_rounds or MAX_ITER):
         remaining = deadline - time.monotonic()
         if remaining <= 0.001:
             break
@@ -102,18 +116,28 @@ def _cg(cp, kind, deadline, stats, seed_columns=()):
             stats["first_lp_ready_s"] = round(time.monotonic() - started, 4)
         h.setOptionValue("time_limit", float(remaining))
         h.run()
+        if work_rounds is not None:
+            stats["simplex_iterations"] = stats.get("simplex_iterations", 0) + h.getInfo().simplex_iteration_count
         sol = h.getSolution()
         if h.getModelStatus() != highspy.HighsModelStatus.kOptimal or not sol.value_valid or not sol.dual_valid:
             break
         y, x, obj = list(sol.row_dual), list(sol.col_value), h.getInfo().objective_function_value
         stats["lp_solves"] += 1
-        added = 0
-        for s_idx, s in enumerate(stocks):
-            if time.monotonic() >= deadline:
-                break
-            if s["avail"] == 0:
+        if snapshots is not None:
+            snapshots.append((len(cols), x))
+        pending = []
+        complete = True
+        for s_idx, stock in enumerate(stocks):
+            if stock["avail"] == 0:
                 continue
-            upper, exact, col = _price(cp, y, s_idx, s["material"] not in protected)
+            if time.monotonic() >= deadline:
+                complete = False
+                break
+            try:
+                upper, exact, col = _price(cp, y, s_idx, stock["material"] not in protected, **options)
+            except Stop:
+                complete = False
+                break
             stats["pricing_calls"] = stats.get("pricing_calls", 0) + 1
             if not exact:
                 stats["inexact_prices"] = stats.get("inexact_prices", 0) + 1
@@ -128,22 +152,28 @@ def _cg(cp, kind, deadline, stats, seed_columns=()):
                 continue
             column = (s_idx, col)
             if column not in seen:
-                seen.add(column)
-                cols.append(column)
-                append(s_idx, entries)
-                added += 1
-        if not added:
+                pending.append((column, entries))
+        if work_rounds is not None:
+            name = "pricing_rounds" if complete else "interrupted_pricing_rounds"
+            stats[name] = stats.get(name, 0) + 1
+            if not complete:
+                break
+        if not pending:
             break
+        for column, entries in pending:
+            seen.add(column)
+            cols.append(column)
+            append(column[0], entries)
     stats["columns"] = len(cols)
     # A deadline may occur after adding columns but before another LP solve.
     # Zero-padding is a feasible old restricted-master primal, not a new optimum.
     if x is not None:
-        x += [0.0] * (len(cols) - len(x))
+        x = x + [0.0] * (len(cols) - len(x))
         stats["lp_active_columns"] = sum(value > 1e-8 for value in x)
     return y, x, obj, cols
 
 
-def _round(cp, cols, x):
+def _round(cp, cols, x, deadline=None):
     parts, stocks = cp["parts"], cp["stocks"]
     R = [p["d"] for p in parts]
     avail = [s["avail"] for s in stocks]
@@ -153,20 +183,28 @@ def _round(cp, cols, x):
         r = floor(x[j] + 1e-9)
         if r <= 0:
             break  # Columns are visited in descending LP value.
-        r = min([r] + [R[i] // a[i] for i in range(len(parts)) if a[i]])
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
+        entries = [(i, count) for i, count in enumerate(a) if count]
+        r = min([r] + [R[i] // count for i, count in entries])
         if avail[s_idx] is not None:
             r = min(r, avail[s_idx])
         if r <= 0:
             continue
-        for i in range(len(parts)):
-            R[i] -= a[i] * r
+        for i, count in entries:
+            R[i] -= count * r
         if avail[s_idx] is not None:
             avail[s_idx] -= r
         plan[(s_idx, a)] = plan.get((s_idx, a), 0) + r
     if any(R):
         sub = {**cp, "parts": [{**p, "d": R[i]} for i, p in enumerate(parts)],
                "stocks": [{**s, "avail": avail[k]} for k, s in enumerate(stocks)]}
-        rest = exact_engine.construct(sub)
+        if deadline is None:
+            rest = exact_engine.construct(sub)
+        else:
+            from .exact_s_primal import construct
+
+            rest = construct(sub, deadline=deadline)
         if rest is None:
             return None
         for s_idx, a, r in rest:
@@ -174,13 +212,17 @@ def _round(cp, cols, x):
     return [(s, a, r) for (s, a), r in plan.items()]
 
 
-def _trim(cp, plan):
+def _trim(cp, plan, deadline=None):
     """Remove over-produced pieces (removing a piece from a feasible bar keeps it feasible)."""
     parts = cp["parts"]
     plan = {(s, a): r for s, a, r in plan}
     for i, p in enumerate(parts):
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
         excess = sum(a[i] * r for (s, a), r in plan.items()) - p["d"]
         while excess > 0:
+            if deadline is not None and time.monotonic() >= deadline:
+                return None
             (s, a), r = max(((k, v) for k, v in plan.items() if k[1][i]), key=lambda kv: kv[0][1][i])
             k = min(r, excess)
             na = list(a)
@@ -194,7 +236,7 @@ def _trim(cp, plan):
     return [(s, a, r) for (s, a), r in plan.items()]
 
 
-def _restricted_ip(cp, kind, cols, time_limit, stats=None):
+def _restricted_ip(cp, kind, cols, time_limit, stats=None, *, recovery_end=None):
     """Price-and-branch: integer master over generated columns (heuristic incumbent, no proof claimed)."""
     import highspy
     import numpy as np
@@ -210,6 +252,8 @@ def _restricted_ip(cp, kind, cols, time_limit, stats=None):
     h = highspy.Highs()
     h.setOptionValue("output_flag", False)
     h.setOptionValue("threads", 1)
+    if recovery_end is not None:
+        h.setOptionValue("mip_max_nodes", 128)
     row_lower = np.array([p["d"] for p in parts] + [0] * len(finite), dtype=np.float64)
     row_upper = np.array([highspy.kHighsInf] * len(parts) + [stocks[i]["avail"] for i in finite_stocks], dtype=np.float64)
     if h.addRows(len(row_lower), row_lower, row_upper, 0, np.empty(0, dtype=np.int32),
@@ -248,12 +292,14 @@ def _restricted_ip(cp, kind, cols, time_limit, stats=None):
     sol = h.getSolution()
     if stats is not None:
         stats["integer_solve_s"] = round(time.monotonic() - solving, 4)
+        if recovery_end is not None:
+            stats["integer_nodes"] = int(h.getInfo().mip_node_count)
     if not sol.value_valid:
         return None
     values = (int(round(x)) for x in sol.col_value)
     plan = [(s, counts, repeats) for (s, counts), repeats in zip(cols, values, strict=True) if repeats > 0]
     trimming = time.monotonic()
-    result = _trim(cp, plan)
+    result = _trim(cp, plan, recovery_end)
     if stats is not None:
         stats["integer_columns_used"] = len(plan)
         stats["integer_trim_s"] = round(time.monotonic() - trimming, 4)
@@ -293,7 +339,47 @@ def _exact_fill_columns(cp, deadline):
     return sorted(output)
 
 
-def _solve(cp, time_limit, incumbent):
+def _recover(cp, kind, cols, snapshots, ledger, deadline, time_limit, stats):
+    """Rank complete, checked recoveries from a bounded sequence of LP bases."""
+    from .primal import _cheaper_stock, near_floor_cost_recovery
+
+    def offer(plan, source):
+        try:
+            state, _ = ledger.offer(plan, source, deadline)
+        except (exact_plan_guard.PlanStop, MemoryError):
+            return
+        if state == "retained":
+            stats["retained_recoveries"] = stats.get("retained_recoveries", 0) + 1
+
+    started = time.monotonic()
+    for size, values in reversed(snapshots):
+        try:
+            plan = _round(cp, cols[:size], values, deadline)
+        except MemoryError:
+            break
+        if plan is None:
+            continue
+        offer(plan, "rounding")
+        repair_end = min(deadline, time.monotonic() + .2)
+        try:
+            repriced = _cheaper_stock(cp, plan, repair_end)
+            repaired = near_floor_cost_recovery(cp, repriced, repair_end, work_limit=250_000, stats=stats)
+        except MemoryError:
+            break
+        if repaired != plan:
+            offer(repaired, "cost_recovery")
+    stats["rounding_recovery_s"] = round(time.monotonic() - started, 4)
+    mip_time = min(deadline - time.monotonic(), time_limit * .075, 1.0)
+    try:
+        integer = _restricted_ip(cp, kind, cols, mip_time, stats, recovery_end=deadline)
+    except MemoryError:
+        integer = None
+    offer(integer, "integer_master")
+    stats.update(candidates_checked=ledger.checks, candidate_check_s=round(ledger.check_s, 6),
+                 retained_recovery=ledger.source)
+
+
+def _solve(cp, time_limit, incumbent, *, deterministic=False):
     from .canonical import objective_key
     from .physical import objective_values
     from .primal import _cheaper_stock, near_floor_cost_recovery
@@ -304,6 +390,19 @@ def _solve(cp, time_limit, incumbent):
         return {"status": "incompatible", "reason": "no objective with a column-generation bound"}
     stats = {"lp_solves": 0}
     duals, lp, plan = {}, {}, incumbent
+    ledger = snapshots = work_rounds = None
+    finish = t0 + time_limit * .98
+    if deterministic:
+        from .exact_portfolio import Ledger
+
+        ledger = Ledger(cp, finish)
+        snapshots = deque(maxlen=3)
+        work_rounds = min(MAX_ITER, max(3, int(1.5 * time_limit)))
+        stats["work_round_limit"] = work_rounds
+        try:
+            ledger.retain(incumbent, "input")
+        except (exact_plan_guard.PlanStop, MemoryError):
+            pass
     pool = [(s, a) for s, a, _ in (incumbent or [])]
     lengths = {s["L"] for s in cp["stocks"] if s["avail"] != 0}
     equivalent_length = len(lengths) == 1 and kinds == ["stock_count", "total_stock_length"]
@@ -311,12 +410,26 @@ def _solve(cp, time_limit, incumbent):
         stats["equivalent_length_pass_skipped"] = True
     for n, kind in enumerate(kinds[:1] if equivalent_length else kinds):
         deadline = t0 + time_limit * .95 * (n + .65) / (1 if equivalent_length else len(kinds))
-        y, x, obj, cols = _cg(cp, kind, deadline, stats, pool)
+        if deterministic:
+            # Protect recovery before spending the remaining budget on secondary duals.
+            deadline = min(finish, t0 + time_limit * (.40 if n == 0 else .69 + .42 * n / len(kinds)))
+        try:
+            y, x, obj, cols = _cg(cp, kind, deadline, stats, pool, work_rounds=work_rounds,
+                                  snapshots=snapshots if n == 0 else None)
+        except MemoryError:
+            if ledger is None:
+                raise
+            break
         if y is None:
             break
         duals[kind], lp[kind] = y, obj
         pool = cols
-        if n == 0:
+        if n == 0 and ledger is not None:
+            recovery_end = min(finish, t0 + time_limit * (.70 if len(kinds) > 1 else .97))
+            _recover(cp, kind, cols, snapshots, ledger, recovery_end, time_limit, stats)
+            if ledger.best is not None and ledger.source != "input":
+                plan = ledger.best.plan
+        elif n == 0:
             # Full canonical lexicographic comparison, including lower levels.
             rounding = time.monotonic()
             rounded = _round(cp, cols, x)
@@ -346,7 +459,7 @@ def _solve(cp, time_limit, incumbent):
             cands = [c for c in (plan, rounded, integer) if c]
             if cands:
                 plan = min(cands, key=lambda c: objective_key(cp["objectives"], objective_values(cp, c)))
-    if plan and cp["objectives"][0] == "material_cost":
+    if not deterministic and plan and cp["objectives"][0] == "material_cost":
         started = time.monotonic()
         deadline = min(started + .10, t0 + time_limit * .98)
         repriced = _cheaper_stock(cp, plan, deadline)
@@ -432,22 +545,38 @@ def _restore_part_codes(cp, plan, groups, deadline):
     return [(s, counts, repeat) for (s, counts), repeat in output.items()]
 
 
+def deterministic_search(cp):
+    from .exact_t_sparse import MIN_PART_TYPES
+    from .solver_process import EXACT_UNIFIED_RESEARCH_MODE, exact_research_mode
+
+    parts = cp["parts"]
+    if (len(parts) < MIN_PART_TYPES or cp["objectives"][0] != "material_cost"
+            or exact_research_mode() != EXACT_UNIFIED_RESEARCH_MODE
+            or not any(stock["avail"] not in (None, 0) for stock in cp["stocks"])):
+        return False
+    # Compact masters already have room for the existing restricted MIP and
+    # exact code lift. Apply the bounded recovery only to genuinely wide ones.
+    classes = {(part["material"], part["w"]) for part in parts}
+    return len(classes) * 3 > len(parts) * 2
+
+
 def solve(cp, time_limit, incumbent=None):
     started = time.monotonic()
     if set(cp["objectives"]) - SUPPORTED_OBJECTIVES or set(cp["constraints"]) - SUPPORTED_CONSTRAINTS:
         return {"status": "incompatible", "reason": "column generation does not model this objective/constraint contract"}
+    deterministic = deterministic_search(cp)
     # Retained remnants make scrap pattern-dependent. The restricted master
     # prices only additive bar costs, so keep the original columns in this case.
     if cp["rules"]["rmin"] and "scrap_length" in cp["objectives"]:
         seed = incumbent.dense() if isinstance(incumbent, sparse_plan.SparsePlan) else incumbent
-        return _solve(cp, time_limit, seed)
+        return _solve(cp, time_limit, seed, deterministic=deterministic)
     reduced, seed, groups = _equivalent_parts(cp, incumbent)
     if groups is None:
-        return _solve(cp, time_limit, seed)
+        return _solve(cp, time_limit, seed, deterministic=deterministic)
     elapsed = time.monotonic() - started
     # Reserve a small portion of the existing budget for exact code recovery.
     recovery_budget = min(.25, max(.02, time_limit * .05))
-    result = _solve(reduced, max(0, time_limit - elapsed - recovery_budget), seed)
+    result = _solve(reduced, max(0, time_limit - elapsed - recovery_budget), seed, deterministic=deterministic)
     if result.get("plan") is not None:
         from .solver_process import INDUSTRIAL_RESEARCH_MODES, exact_research_mode
 
@@ -461,7 +590,10 @@ def solve(cp, time_limit, incumbent=None):
             except (Stop, MemoryError, ValueError):
                 restored = None
         else:
-            restored = _restore_part_codes(cp, result["plan"], groups, started + time_limit)
+            try:
+                restored = _restore_part_codes(cp, result["plan"], groups, started + time_limit)
+            except MemoryError:
+                restored = None
         if restored is None:
             result.update(plan=incumbent, status="feasible" if incumbent else "unknown",
                           first_feasible_s=0.0 if incumbent else None)

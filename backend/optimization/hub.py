@@ -66,7 +66,8 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
         module = "optimization.exact_k_hub_adapter" if research else SOLVERS[key]["module"]
         mod = importlib.import_module(module)
         version = mod.version() if hasattr(mod, "version") else version
-        if research and solver_deadline is not None:
+        deterministic_cg = key == "cg" and mod.deterministic_search(cp)
+        if (research or deterministic_cg) and solver_deadline is not None:
             budget = min(budget, max(0, solver_deadline - time.monotonic()))
         solving = time.monotonic()
         res = mod.solve(cp, budget, incumbent)
@@ -84,9 +85,15 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
             encoding_started = time.monotonic()
             res["plan"] = sparse_plan.payload(cp, res["plan"].rows)
             serialization_s = round(time.monotonic() - encoding_started, 6)
-        elif research and isinstance(res.get("plan"), (tuple, list)):
+        elif (research or deterministic_cg) and isinstance(res.get("plan"), (tuple, list)):
             encoding_started = time.monotonic()
-            res["plan"] = sparse_plan.encode(cp, res["plan"])
+            encoded = sparse_plan.encode(cp, res["plan"])
+            if deterministic_cg and type(encoded) is dict:
+                try:
+                    sparse_plan.decode(cp, encoded)
+                except ValueError:
+                    encoded = res["plan"]
+            res["plan"] = encoded
             serialization_s = round(time.monotonic() - encoding_started, 6)
     except Exception as exc:
         failure = type(exc).__name__
@@ -526,7 +533,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     def launch(key, directory):
         inj = inject.get(key) if inject.get(key) in INJECTIONS else None
         mailbox = SolverMailbox(Path(directory) / f"{key}.json")
-        kwargs = {"solver_deadline": min(solver_deadline, t0 + limit)} if key == "exact" and use_exact_research else {}
+        clamp_budget = (key == "exact" and use_exact_research) or (key == "cg" and use_unified)
+        kwargs = {"solver_deadline": min(solver_deadline, t0 + limit)} if clamp_budget else {}
         solver_incumbent = inc
         if isinstance(inc, sparse_plan.SparsePlan):
             if industrial_primal and key == "highs":

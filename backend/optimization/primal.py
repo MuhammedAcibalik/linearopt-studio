@@ -155,19 +155,23 @@ def _cheaper_stock(cp, plan, deadline):
     for i, s in enumerate(stocks):
         if s["avail"] is None:
             unlimited.setdefault(s["material"], []).append(i)
-    if not any(s["material"] in unlimited and any(stocks[j]["cost"] < s["cost"] for j in unlimited[s["material"]])
-               for s in stocks):
+    alternatives = [
+        sorted((j for j in unlimited.get(s["material"], ()) if stocks[j]["cost"] < s["cost"]),
+               key=lambda j: (stocks[j]["cost"], j))
+        for s in stocks
+    ]
+    if not any(alternatives):
         return plan
+    weights = [part["w"] for part in cp["parts"]]
     changed = False
     output = Counter()
     for i, counts, repeats in plan:
         if time.monotonic() >= deadline:
             return plan
-        stock = stocks[i]
-        load = sum(p["w"] * n for p, n in zip(cp["parts"], counts) if n)
-        cheaper = (j for j in unlimited.get(stock["material"], ())
-                   if stocks[j]["C"] >= load and stocks[j]["cost"] < stock["cost"])
-        chosen = min(cheaper, key=lambda j: (stocks[j]["cost"], j), default=i)
+        chosen = i
+        if alternatives[i]:
+            load = sum(weights[j] * count for j, count in enumerate(counts) if count)
+            chosen = next((j for j in alternatives[i] if stocks[j]["C"] >= load), i)
         changed |= chosen != i
         output[chosen, tuple(counts)] += repeats
     return [(i, counts, repeats) for (i, counts), repeats in output.items()] if changed else plan
@@ -214,7 +218,7 @@ def _place_with_displacement(group, capacity, weights, part, depth, deadline):
     return False
 
 
-def near_floor_cost_recovery(cp, plan, deadline):
+def near_floor_cost_recovery(cp, plan, deadline, *, work_limit=None, stats=None):
     """Repair the purchases of an existing plan near a one-large-piece-per-bar floor."""
     if cp["objectives"][0] != "material_cost" or cp["constraints"]:
         return plan
@@ -226,6 +230,7 @@ def near_floor_cost_recovery(cp, plan, deadline):
             stock_groups.setdefault(stock["material"], []).append(i)
     for i, counts, repeats in plan:
         plan_groups.setdefault(stocks[i]["material"], []).append((i, counts, repeats))
+    comparisons = 0
     for material, rows in plan_groups.items():
         if time.monotonic() >= deadline:
             break
@@ -249,7 +254,13 @@ def near_floor_cost_recovery(cp, plan, deadline):
             continue
         leftover = []
         if expensive:
-            partners = sorted((sum(w * q for w, q in zip(weights, counts) if q), counts) for counts in regular)
+            partners = []
+            for counts in regular:
+                if time.monotonic() >= deadline:
+                    break
+                entries = tuple((weights[j], j) for j, q in enumerate(counts) if q)
+                partners.append((sum(width * counts[j] for width, j in entries), counts, ((0, None), *entries)))
+            partners.sort()
             for i, old, repeats in expensive:
                 if time.monotonic() >= deadline:
                     leftover.append((i, old, repeats))
@@ -260,13 +271,16 @@ def near_floor_cost_recovery(cp, plan, deadline):
                     regular[old] += repeats
                     continue
                 can_transfer = sum(old) > 1
-                for load, donor in partners:
+                for load, donor, replacements in partners:
                     spare = capacity - load
                     if spare < deficit or not repeats or time.monotonic() >= deadline:
                         break
                     if regular[donor] <= 0:
                         continue
-                    replacements = [(0, None), *((weights[k], k) for k, q in enumerate(donor) if q)]
+                    effort = len(outgoing) * len(replacements)
+                    if work_limit is not None and comparisons + effort > work_limit:
+                        break
+                    comparisons += effort
                     exchange = next(((j, k) for j in outgoing for width, k in replacements
                                      if deficit <= weights[j] - width <= spare and (k is not None or can_transfer)), None)
                     if exchange is None:
@@ -289,4 +303,6 @@ def near_floor_cost_recovery(cp, plan, deadline):
                 if all(_place_with_displacement(proposal, capacity, weights, i, 4, deadline) for i in ordered):
                     regular = proposal
         plan_groups[material] = leftover + [(cheap, counts, repeats) for counts, repeats in regular.items() if repeats]
+    if stats is not None:
+        stats["cost_exchange_work"] = comparisons
     return [row for rows in plan_groups.values() for row in rows]
