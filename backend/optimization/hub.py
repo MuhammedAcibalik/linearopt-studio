@@ -43,7 +43,8 @@ def capabilities():
     return out
 
 
-def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=None, solver_deadline=None):
+def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=None, solver_deadline=None,
+           requested_time_limit=None):
     # Release reserved headroom after traceback unwinding so a MemoryError
     # can still be reported synchronously under the unchanged RLIMIT_AS.
     emergency = bytearray(MIB)
@@ -70,7 +71,8 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
         if (research or deterministic_cg) and solver_deadline is not None:
             budget = min(budget, max(0, solver_deadline - time.monotonic()))
         solving = time.monotonic()
-        res = mod.solve(cp, budget, incumbent)
+        options = {"requested_time_limit": requested_time_limit} if deterministic_cg else {}
+        res = mod.solve(cp, budget, incumbent, **options)
         solve_s = round(time.monotonic() - solving, 6)
         if inject == "invalid_output" and res.get("plan"):
             if isinstance(res["plan"], sparse_plan.SparsePlan):
@@ -535,6 +537,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         mailbox = SolverMailbox(Path(directory) / f"{key}.json")
         clamp_budget = (key == "exact" and use_exact_research) or (key == "cg" and use_unified)
         kwargs = {"solver_deadline": min(solver_deadline, t0 + limit)} if clamp_budget else {}
+        if key == "cg" and use_unified:
+            kwargs["requested_time_limit"] = limit
         solver_incumbent = inc
         if isinstance(inc, sparse_plan.SparsePlan):
             if industrial_primal and key == "highs":

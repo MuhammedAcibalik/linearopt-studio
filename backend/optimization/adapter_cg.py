@@ -379,7 +379,7 @@ def _recover(cp, kind, cols, snapshots, ledger, deadline, time_limit, stats):
                  retained_recovery=ledger.source)
 
 
-def _solve(cp, time_limit, incumbent, *, deterministic=False):
+def _solve(cp, time_limit, incumbent, *, work_rounds=None):
     from .canonical import objective_key
     from .physical import objective_values
     from .primal import _cheaper_stock, near_floor_cost_recovery
@@ -390,14 +390,14 @@ def _solve(cp, time_limit, incumbent, *, deterministic=False):
         return {"status": "incompatible", "reason": "no objective with a column-generation bound"}
     stats = {"lp_solves": 0}
     duals, lp, plan = {}, {}, incumbent
-    ledger = snapshots = work_rounds = None
+    ledger = snapshots = None
+    deterministic = work_rounds is not None
     finish = t0 + time_limit * .98
     if deterministic:
         from .exact_portfolio import Ledger
 
         ledger = Ledger(cp, finish)
         snapshots = deque(maxlen=3)
-        work_rounds = min(MAX_ITER, max(3, int(1.5 * time_limit)))
         stats["work_round_limit"] = work_rounds
         try:
             ledger.retain(incumbent, "input")
@@ -560,23 +560,28 @@ def deterministic_search(cp):
     return len(classes) * 3 > len(parts) * 2
 
 
-def solve(cp, time_limit, incumbent=None):
+def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None):
     started = time.monotonic()
     if set(cp["objectives"]) - SUPPORTED_OBJECTIVES or set(cp["constraints"]) - SUPPORTED_CONSTRAINTS:
         return {"status": "incompatible", "reason": "column generation does not model this objective/constraint contract"}
-    deterministic = deterministic_search(cp)
+    work_rounds = None
+    if deterministic_search(cp):
+        # Solver launch and import time may reduce the wall budget. The work
+        # limit is chosen from the original request, before those deductions.
+        requested = time_limit if requested_time_limit is None else requested_time_limit
+        work_rounds = min(MAX_ITER, max(3, int(.8 * requested)))
     # Retained remnants make scrap pattern-dependent. The restricted master
     # prices only additive bar costs, so keep the original columns in this case.
     if cp["rules"]["rmin"] and "scrap_length" in cp["objectives"]:
         seed = incumbent.dense() if isinstance(incumbent, sparse_plan.SparsePlan) else incumbent
-        return _solve(cp, time_limit, seed, deterministic=deterministic)
+        return _solve(cp, time_limit, seed, work_rounds=work_rounds)
     reduced, seed, groups = _equivalent_parts(cp, incumbent)
     if groups is None:
-        return _solve(cp, time_limit, seed, deterministic=deterministic)
+        return _solve(cp, time_limit, seed, work_rounds=work_rounds)
     elapsed = time.monotonic() - started
     # Reserve a small portion of the existing budget for exact code recovery.
     recovery_budget = min(.25, max(.02, time_limit * .05))
-    result = _solve(reduced, max(0, time_limit - elapsed - recovery_budget), seed, deterministic=deterministic)
+    result = _solve(reduced, max(0, time_limit - elapsed - recovery_budget), seed, work_rounds=work_rounds)
     if result.get("plan") is not None:
         from .solver_process import INDUSTRIAL_RESEARCH_MODES, exact_research_mode
 

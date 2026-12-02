@@ -551,6 +551,24 @@ def test_incremental_lp_deadline_after_append_retains_matching_primal_dimension(
     assert hub._evaluate(cp, adapter_cg._round(cp, cols, x))[1]["valid"]
 
 
+def test_cg_work_cap_is_unchanged_by_solver_start_delay(monkeypatch):
+    cp = canonicalize(ProblemIn(
+        stocks=[{"code": "S", "length_mm": 10, "quantity": 2, "unit_cost": 1}],
+        parts=[{"code": "A", "length_mm": 6, "quantity": 2},
+               {"code": "B", "length_mm": 4, "quantity": 2}],
+        objectives=["material_cost"]))
+    monkeypatch.setattr(adapter_cg, "deterministic_search", lambda _: True)
+    observed = []
+
+    def capture(_cp, wall, _seed, *, work_rounds):
+        observed.append((wall, work_rounds))
+
+    monkeypatch.setattr(adapter_cg, "_solve", capture)
+    for wall in (2.54, 3.10):
+        adapter_cg.solve(cp, wall, requested_time_limit=5)
+    assert observed == [(2.54, 4), (3.10, 4)]
+
+
 def test_work_limited_cg_discards_an_interrupted_pricing_round(monkeypatch):
     from collections import deque
     from optimization.exact_k_budget import Stop
