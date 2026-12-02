@@ -127,7 +127,9 @@ def test_cutting_export_price_coverage_and_independent_proof(api, tmp_path, pric
         "objectives": ["stock_count"], "currency": "TRY",
     }
     owner = api.headers()
-    response = api.client.post("/api/jobs", json={"problem": problem, "time_limit_s": 2}, headers=owner)
+    # Use the exact-only execution lane for these small report and proof fixtures.
+    request = {"problem": problem, "time_limit_s": 2, "mode": "exact", "solvers": ["exact"]}
+    response = api.client.post("/api/jobs", json=request, headers=owner)
     assert response.status_code == 201
     job = response.json()
     p = process(api, "worker", job)
