@@ -38,6 +38,11 @@ COPY *.py .
 COPY optimization/ ./optimization/
 COPY routes/ ./routes/
 
+# The service account only runs Python. Keep package inventory intact while
+# removing privilege transitions and restricting unused system utilities.
+RUN find /usr /bin /sbin -xdev -type f -perm /6000 -exec chmod a-s {} + \
+    && chmod 0700 /usr/bin/infocmp /usr/bin/mount /usr/bin/umount /usr/bin/nsenter
+
 USER 10001:10001
 
 FROM runtime AS worker

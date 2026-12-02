@@ -47,13 +47,22 @@ def verify(prefix):
             docker("build", "--platform", "linux/amd64", "--target", role, "-t", image, str(BACKEND),
                    capture=False, timeout=300)
         image_bytes = int(docker("image", "inspect", "--format", "{{.Size}}", api).stdout)
-        for image in (api, worker):
-            docker("run", "--rm", "--network", "none", *SANDBOX, image, "python", "-c",
-                   "import os, platform, sys; from pathlib import Path;"
-                   "assert sys.version_info[:3]==(3,11,17) and platform.machine()=='x86_64';"
-                   "assert os.geteuid()==10001 and os.environ['PYTHON_DOTENV_DISABLED']=='1';"
-                   "assert not any(Path(p).exists() for p in ('.env','tests','scripts','credentials.json'))")
+        for image in (api, worker, attempt):
+            docker("run", "--rm", "--network", "none", *SANDBOX, "--entrypoint", "python", image, "-c", """
+import os, platform, stat, sys
+from pathlib import Path
+assert sys.version_info[:3] == (3, 11, 17) and platform.machine() == "x86_64"
+assert os.geteuid() == 10001 and os.environ["PYTHON_DOTENV_DISABLED"] == "1"
+assert not any(Path(p).exists() for p in (".env", "tests", "scripts", "credentials.json"))
+for path in Path("/usr").rglob("*"):
+    mode = path.lstat().st_mode
+    assert not (stat.S_ISREG(mode) and mode & (stat.S_ISUID | stat.S_ISGID)), path
+for name in ("infocmp", "mount", "umount", "nsenter"):
+    path = Path("/usr/bin") / name
+    assert not os.access(path, os.X_OK), path
+""")
         checked.append("immutable_python_and_nonroot_image")
+        checked.append("no_setid_executables_and_unused_helpers_restricted")
 
         env = {"MONGO_URL": "mongodb://127.0.0.1:1", "DB_NAME": "linearopt_007_smoke",
                "CORS_ORIGINS": ORIGIN, "CLERK_AUTHORIZED_PARTIES": ORIGIN}
