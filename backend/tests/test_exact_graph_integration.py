@@ -49,6 +49,29 @@ def test_exchange_real_physical_guard_and_objective_key():
     assert objective_key(cp["objectives"], early.values) < objective_key(cp["objectives"], base.values)
 
 
+def test_indexed_remnant_swaps_match_every_width_on_the_same_two_bar_face():
+    from random import Random
+
+    indices = exact_residual_exchange._exchange_width_indices
+    assert indices((6, 10, 14), 10, 8, 8, 6) == (0, 1, 2)
+    rng = Random(17017)
+    for _ in range(1000):
+        kerf = rng.randrange(4)
+        minimum = rng.randrange(1, 13) + kerf
+        width, x, y = (rng.randrange(35) for _ in range(3))
+        weights = sorted(rng.sample(range(1, 55), rng.randrange(1, 19)))
+
+        def kept(target):
+            shift = width - target
+            slacks = (x + shift, y - shift)
+            return sum(slack - kerf for slack in slacks if slack >= minimum)
+
+        possible = [v for v in weights if width - y <= v <= width + x]
+        indexed = [weights[i] for i in indices(weights, width, x, y, minimum)]
+        assert all(v in possible for v in indexed)
+        assert max(map(kept, indexed), default=0) == max(map(kept, possible), default=0)
+
+
 @pytest.mark.parametrize("sparse", [False, True])
 def test_industrial_exchange_conserves_purchase_codes_and_replays_prefix(sparse, monkeypatch):
     from collections import Counter

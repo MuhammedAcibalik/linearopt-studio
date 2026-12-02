@@ -8,6 +8,8 @@ Dallanma tek bir orijinal desenin tamsayı tekrar aralığını (x \le t) ve (x 
 
 Her dal yüzünde tek native HiGHS master kurulur. Talep ve sonlu arz satırları korunurken yalnız yeni sütunlar eklenir. Karşılanmamış talep sıfıra inince yapay sütunlar sıfıra sabitlenir ve satın alma hedefi çözülür. Kardeş dallar yeni sınırlar ile ayrı master kurar. Native sonuçların kanıt değeri değişmez. Sütun fiyatlandırması ile bağımsız ağaç tekrar yürütme yükü endüstriyel kabul kapsamındadır.
 
+Yerel `k-unified-v1` artık araması, aynı satın alma yüzündeki iki çubuğun tek parça takasını genişliğe göre arar. Toplam boşluk sabittir. Tek kullanılabilir artığın kalabildiği bölgelerde kazanım uç genişlikte en büyüktür. İki artığın eşiği geçtiği bölgede kerf çıkarıldıktan sonraki toplam sabittir. İki uç ve varsa bu aralıktan bir genişlik, seçilen sol parça için bütün sağ genişliklerin en iyi değerini temsil eder. Tek yönlü aktarma için parça sayısı sınırı ayrıca uygulanır. Seçilen plan Hub’da bağımsız fiziksel kontrolden ve aynı kanıt önekinden geçer.
+
 ## 016D — Bağımsız birincil amaç tanığı
 
 `branch-price-primary/v1` kanonik hash, birinci amaç ve tam bölünme ağacını taşır. Ağaçta bağlayıcı bir solver alt sınırı yoktur. Bağımsız okuyucu üreticinin trie’sini kullanmadan bütün kabul edilen orijinal desenleri sayar ve dal aralıklarını tekrar kurar.

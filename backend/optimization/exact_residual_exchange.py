@@ -3,6 +3,7 @@
 Not a global proof. The caller's ledger must independently verify every offer.
 No stock identity or demand changes; the input is an already checked plan.
 """
+from bisect import bisect_left, bisect_right
 from collections import Counter
 
 from .exact_k_budget import Stop
@@ -88,10 +89,27 @@ def refine_large(cp, plan, objective, budget, is_cancelled):
     return None
 
 
+def _exchange_width_indices(weights, width, left_slack, right_slack, minimum):
+    """Cover both one-remnant extremes and the two-remnant plateau."""
+    first = bisect_left(weights, width - right_slack)
+    after = bisect_right(weights, width + left_slack, lo=first)
+    if first == after:
+        return ()
+    last = after - 1
+    if first == last:
+        return (first,)
+    if left_slack + right_slack >= 2 * minimum:
+        both = bisect_left(weights, width - right_slack + minimum, first, after)
+        if first < both < last and weights[both] <= width + left_slack - minimum:
+            return first, both, last
+    return first, last
+
+
 def _redistribute_remnants(cp, rows, widths, budget, is_cancelled):
     """Bound the gain by a pair's combined slack before inspecting occupied codes."""
     stocks = cp["stocks"]
     kerf, threshold = cp["rules"]["k"], cp["rules"]["rmin"]
+    minimum = threshold + kerf
     max_pieces = cp["constraints"].get("max_pieces_per_pattern", sum(p["d"] for p in cp["parts"]))
 
     def reusable(slack):
@@ -120,39 +138,43 @@ def _redistribute_remnants(cp, rows, widths, budget, is_cancelled):
                 stock, counts = pattern
                 budget.tick(len(counts))
                 slack = stocks[stock]["C"] - sum(widths[i] * count for i, count in counts)
-                data[pattern] = slack, sum(count for _, count in counts), reusable(slack)
+                by_width = sorted({widths[i]: i for i, _ in reversed(counts)}.items())
+                weights, codes = zip(*by_width, strict=True)
+                data[pattern] = slack, sum(count for _, count in counts), reusable(slack), weights, codes
             ordered = sorted(rows, key=lambda pattern: (-data[pattern][0], -rows[pattern], pattern))
             for index, left in enumerate(ordered):
                 if is_cancelled():
                     return None
-                x, nx, rx = data[left]
-                if x + x < threshold + kerf:
+                x, nx, rx, _, _ = data[left]
+                if x + x < minimum:
                     break
                 left_codes = (-1, *(i for i, _ in left[1]))
                 for right_index in range(index + 1, len(ordered)):
                     budget.tick()
                     right = ordered[right_index]
-                    y, ny, ry = data[right]
-                    if x + y < threshold + kerf:
+                    y, ny, ry, weights, codes = data[right]
+                    if x + y < minimum:
                         break
                     if stocks[left[0]]["material"] != stocks[right[0]]["material"]:
                         continue
                     repetitions = min(rows[left], rows[right])
                     if (x + y - kerf - rx - ry) * repetitions <= gain:
                         continue
-                    right_codes = (-1, *(i for i, _ in right[1]))
                     for a in left_codes:
-                        for b in right_codes:
+                        budget.tick()
+                        if a < 0 and (nx >= max_pieces or ny == 1):
+                            continue
+                        width = widths[a] if a >= 0 else 0
+                        indices = _exchange_width_indices(weights, width, x, y, minimum)
+                        choices = [(codes[i], weights[i]) for i in indices]
+                        if a >= 0 and nx > 1 and ny < max_pieces and width <= y:
+                            choices.append((-1, 0))
+                        for b, target in choices:
                             budget.tick()
-                            if a == b or not 1 <= nx - (a >= 0) + (b >= 0) <= max_pieces:
-                                continue
-                            if not 1 <= ny - (b >= 0) + (a >= 0) <= max_pieces:
-                                continue
-                            shift = (widths[a] if a >= 0 else 0) - (widths[b] if b >= 0 else 0)
-                            if -x <= shift <= y:
-                                improvement = repetitions * (reusable(x + shift) + reusable(y - shift) - rx - ry)
-                                if improvement > gain:
-                                    gain, best = improvement, (left, right, a, b, repetitions)
+                            shift = width - target
+                            improvement = repetitions * (reusable(x + shift) + reusable(y - shift) - rx - ry)
+                            if improvement > gain:
+                                gain, best = improvement, (left, right, a, b, repetitions)
         except Stop:
             exhausted = True
         if not best:
