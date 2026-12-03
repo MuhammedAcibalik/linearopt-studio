@@ -71,7 +71,7 @@ fi
       -o junit_suite_name=exact-structural --junitxml="$RUNNER_TEMP/backend-structural.xml" || test_status=$?
     WORKER_EVIDENCE_PATH="$RUNNER_TEMP/worker-measurements.json" \
     MATH_ORACLE_EVIDENCE_PATH="$RUNNER_TEMP/math-oracle.json" \
-    /tmp/linearopt-ci-python/bin/python -m pytest tests/test_authorization.py tests/test_data_integrity.py tests/test_inventory.py \
+    /tmp/linearopt-ci-python/bin/python -m pytest tests/test_authorization.py tests/test_data_integrity.py tests/test_inventory.py tests/test_inventory_receipts.py \
       tests/test_optimization.py tests/test_solver_integration.py tests/test_sparse_plan.py tests/test_integer_pricing.py tests/test_infeasibility_replay.py tests/test_worker_reliability.py tests/test_mathematical_oracle.py \
       tests/test_proof_adversarial.py tests/test_performance_algorithms.py tests/test_exact_multiplicity.py tests/test_exact_wide.py tests/test_exact_fill_core.py tests/test_exact_runtime.py tests/test_exact_resource_efficiency.py tests/test_exact_universe.py \
       tests/test_operational_integrity.py tests/test_operational_security.py tests/test_disaster_recovery.py \

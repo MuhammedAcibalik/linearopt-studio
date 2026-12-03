@@ -13,7 +13,7 @@ import re
 SCHEMA = "linearopt-program-evidence/v1"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
-STATES = {"PASS", "FAIL", "BLOCKED", "NOT_RUN", "UNRESOLVED"}
+STATES = {"PASS", "FAIL", "BLOCKED", "NOT_RUN", "UNRESOLVED", "DEFERRED_USER"}
 MAX_JSON = 4 * 1024 * 1024
 MAX_ARTIFACT = 256 * 1024 * 1024
 

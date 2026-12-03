@@ -44,7 +44,7 @@ def test_dependencies_and_review_only(tmp_path):
     assert [r["gate"] for r in result["gates"]]==["math","product"]
 
 
-@pytest.mark.parametrize("status",["FAIL","BLOCKED","NOT_RUN","UNRESOLVED"])
+@pytest.mark.parametrize("status",["FAIL","BLOCKED","NOT_RUN","UNRESOLVED","DEFERRED_USER"])
 def test_nonpass_dependency_blocks_even_if_later_claim_pass(tmp_path,status):
     obj=ledger(tmp_path)
     obj["gates"]["math"]={"status":status,"reason":"not qualified"}

@@ -9,6 +9,7 @@ from pymongo.read_concern import ReadConcern
 
 from job_store import DURABLE
 from production import identity
+from inventory_receipts import ReceiveLineage
 
 COLLECTION = "inventory_archive"
 BLOCK = 256
@@ -56,6 +57,9 @@ async def archived_receipt(archive, org, through, movement_id, *, session=None):
 def valid_segments(database, inventory):
     """Validate committed ranges without materializing an unbounded tenant history."""
     org, through = inventory["org_id"], inventory.get("archived_through", 0)
+    lineage = ReceiveLineage(inventory["lots"])
+    if not lineage.check(inventory["movements"]):
+        return False
     first = 1
     collection = database[COLLECTION]
     for stored in collection.find({"org_id": org}).sort("first", 1):
@@ -64,13 +68,13 @@ def valid_segments(database, inventory):
             return False
         if first > through:
             # A crash between prepare and CAS leaves at most the next block.
-            return (first == through + 1
+            return (first == through + 1 and lineage.complete()
                     and all(inventory["movements"].get(key) == val for key, val in rows.items())
                     and not collection.find_one({"org_id": org, "first": {"$gt": first}}, {"_id": 1}))
-        if stored["last"] > through:
+        if stored["last"] > through or not lineage.check(rows):
             return False
         first += BLOCK
-    return first == through + 1
+    return first == through + 1 and lineage.complete()
 
 
 def matches_segment(stored, org, first):
@@ -82,6 +86,9 @@ def matches_segment(stored, org, first):
 
 async def migration_archive_fence(archive, snapshot, session):
     org, through = snapshot["org_id"], snapshot.get("archived_through", 0)
+    lineage = ReceiveLineage(snapshot["lots"])
+    if not lineage.check(snapshot["movements"]):
+        return False
     first, prepared = 1, False
     async for block in archive.find({"org_id": org}, session=session).sort("first", 1):
         if prepared or not matches_segment(block, org, first):
@@ -91,10 +98,10 @@ async def migration_archive_fence(archive, snapshot, session):
             if any(snapshot["movements"].get(key) != value for key, value in block["rows"].items()):
                 return False
         else:
-            if block["last"] > through:
+            if block["last"] > through or not lineage.check(block["rows"]):
                 return False
             first += BLOCK
-    return first == through + 1
+    return first == through + 1 and lineage.complete()
 
 
 class ReceiptLookup:

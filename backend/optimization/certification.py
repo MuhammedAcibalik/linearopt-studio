@@ -1031,11 +1031,13 @@ def verify_result(cp, result, *, timings=None, deadline=None, is_cancelled=None,
     if timings is not None:
         timings["physical_s"] = round(proof_started - physical_started, 6)
     proof = result.get("certification")
-    if status == "FEASIBLE_NOT_PROVEN":
-        _require(key is not None)
+    # Empty proof envelopes must never bypass independent replay.
+    _require((key is not None) == (status in ("GLOBAL_OPTIMAL", "FEASIBLE_NOT_PROVEN")))
     if status in ("GLOBAL_OPTIMAL", "PROVEN_INFEASIBLE") or key is not None:
-        _require(isinstance(proof, dict))
-    if proof:
+        _require(proof is not None)
+    if proof is not None:
+        _require(isinstance(proof, dict) and proof.get("version") in ("lo-certifier/1.0", VERSION))
+        _require(isinstance(proof.get("certificates"), list) and 1 <= len(proof["certificates"]) <= 16)
         assessment = evaluate_certificates(cp, proof["certificates"], key, deadline, is_cancelled, accepted=accepted)
         reported = proof.get("conditional_bounds", [])
         _require(isinstance(reported, list) and all(isinstance(r, dict) and integer(r.get("lower"))

@@ -68,6 +68,11 @@ def test_atomic_migration_fences_old_writer_and_replays_archived_keys(monkeypatc
             await converter.migrate()
         assert await db.inventory.find_one({"_id": "A"}) == original
         await db.inventory_archive.replace_one({"_id": oldest["_id"]}, oldest)
+        await db.inventory.update_one({"_id": "A"}, {"$inc": {
+            f"lots.{first['lot_id']}.received": 1, f"lots.{first['lot_id']}.available": 1}})
+        with pytest.raises(HTTPException, match="reconciled source"):
+            await converter.migrate()
+        await db.inventory.replace_one({"_id": "A"}, original)
         assert await converter.migrate() == {"partition": 2, "revision": original["revision"]}
         assert (await db.inventory.replace_one({"_id": "A", "org_id": "A",
                                                "revision": original["revision"]}, original)).matched_count == 0
@@ -79,6 +84,13 @@ def test_atomic_migration_fences_old_writer_and_replays_archived_keys(monkeypatc
         await tenant.commit("receive", "after-cutover", stock("B"))
         with pytest.raises(HTTPException, match="writes after cutover"):
             await converter.migrate(rollback=True)
+        assert len(reconcile(reader)["lots"]) == 14
+        selector = {"org_id": "A", "kind": "lots", "key": first["lot_id"]}
+        reader[COLLECTION].update_one(selector, {"$inc": {"data.received": 1, "data.available": 1}})
+        tampered = restored_inventory(reader, reader.inventory.find_one({"_id": "A"}))
+        assert valid_inventory(tampered, ReceiptLookup(reader.inventory_archive, tampered), max_lots=None)
+        assert not valid_segments(reader, tampered)
+        reader[COLLECTION].update_one(selector, {"$inc": {"data.received": -1, "data.available": -1}})
         assert len(reconcile(reader)["lots"]) == 14
         assert (await tenant.page("lots", 12, 2))["items"][-1]["location"] == "B"
         assert (await store(db, "B").page("lots", 0, 50))["total"] == 0
