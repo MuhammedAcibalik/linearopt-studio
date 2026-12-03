@@ -242,6 +242,9 @@ def test_independent_branch_tree_replays_and_rejects_incomplete_or_forged_faces(
 
     incomplete = exact_branch_price.solve(cp, time.monotonic()+3, node_limit=1)
     assert incomplete["frontier"] == 2 and "research_certificate" not in incomplete
+    root_bound = incomplete["research_root_certificate"]
+    assert len(root_bound["tree"]) == 1
+    assert certification.check_certificate(cp, root_bound) == {"stock_count": 2}
 
 def test_compressed_branch_replay_above_legacy_pattern_limit(monkeypatch):
     from optimization import branch_price_proof as replay

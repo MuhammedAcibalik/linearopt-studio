@@ -17,7 +17,7 @@ from .price_penalty_proof import FIELDS, ProofLimit
 MAX_NODES = 32
 
 
-def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic, incumbent=None, node_order="best_bound"):
+def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic, incumbent=None, node_order="breadth"):
     """Split fractional pattern multiplicities, repricing every child face."""
     import highspy
     import numpy as np
@@ -52,7 +52,7 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic, incumbent=None
     pending = [(0, {}, 0, 0)]
     unresolved = 0
     seeded = False
-    root_profits = None
+    root_profits = root_leaf = None
 
     def checkpoint():
         if clock() >= deadline:
@@ -209,6 +209,17 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic, incumbent=None
         native(restricted.passModel(model.getLp()))
         native(restricted.changeColsIntegrality(
             loaded, ints(range(n, n + loaded)), np.full(loaded, highspy.HighsVarType.kInteger, dtype=np.uint8)))
+        hint = []
+        for j, counts, repeats in result["plan"] or ():
+            signature = j, tuple((i, q) for i, q in enumerate(counts) if q)
+            column = offsets.get(signature, loaded)
+            if column >= loaded:
+                hint = []
+                break
+            hint.append((n + column, repeats))
+        if hint:
+            indices, values = zip(*hint, strict=True)
+            result["integer_seeded"] = restricted.setSolution(len(hint), ints(indices), floats(values)) == ok
         remaining = end - clock()
         if remaining <= .001:
             return
@@ -351,12 +362,16 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic, incumbent=None
                 result["stop_reason"] = str(exc)
             if index == 0 and n >= 8:
                 now = clock()
-                recover_integer(min(deadline, now + min(.20, (deadline - now) * .20)))
+                # Large multiplicities benefit from a bounded native
+                # recovery slice. This leaves the outer deadline and node cap intact.
+                cap = .65 if sum(demands) >= 50_000 else .20
+                recover_integer(min(deadline, now + min(cap, (deadline - now) * .25)))
             if response is None:
                 unresolved += 1
                 continue
             values, lower, leaf = response
-            if not restrictions:
+            if index == 0:
+                root_leaf = leaf
                 result["research_root_lower"] = lower
             if best is not None and (lower > best[0] or n >= 8 and lower == best[0]):
                 tree[index] = leaf
@@ -413,7 +428,14 @@ def solve(cp, deadline, *, node_limit=MAX_NODES, clock=monotonic, incumbent=None
     result.update(frontier=len(pending) + unresolved, columns=len(active))
     if pending and "stop_reason" not in result:
         result["stop_reason"] = "branch_node_limit" if result["nodes"] == node_limit else "branch_deadline"
-    if result["frontier"] and root_profits is not None and "hash" in cp:
+    if result["frontier"] and root_leaf is not None and "hash" in cp:
+        # A fully priced root is a complete one-leaf lower-bound witness.
+        # It does not assert that any of the subsequently opened nodes closed.
+        result["research_root_certificate"] = {
+            "format": COMPRESSED_FORMAT, "canonical_hash": cp["hash"],
+            "objective": objective, "tree": [root_leaf],
+        }
+    elif result["frontier"] and root_profits is not None and "hash" in cp:
         bound_end = min(deadline, clock() + .06)
 
         def proof_checkpoint():
