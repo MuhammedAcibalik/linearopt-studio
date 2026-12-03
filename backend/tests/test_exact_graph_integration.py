@@ -242,3 +242,66 @@ def test_independent_branch_tree_replays_and_rejects_incomplete_or_forged_faces(
 
     incomplete = exact_branch_price.solve(cp, time.monotonic()+3, node_limit=1)
     assert incomplete["frontier"] == 2 and "research_certificate" not in incomplete
+
+def test_compressed_branch_replay_above_legacy_pattern_limit(monkeypatch):
+    from optimization import branch_price_proof as replay
+
+    cp = canonicalize(ProblemIn(
+        stocks=[dict(code="S", length_mm=100, quantity=80, unit_cost=3)],
+        parts=[dict(code=f"P{i}", length_mm=25, quantity=8) for i in range(20)],
+        rules=dict(kerf_mm=0, head_trim_mm=0, tail_trim_mm=0, min_remnant_mm=0),
+        constraints=[dict(type="max_pieces_per_pattern", value=4)], objectives=["stock_count"],
+    ))
+    leaf = dict(scale=4, profits=[1] * 20, penalties=[0])
+    v1 = dict(format=replay.FORMAT, canonical_hash=cp["hash"], objective="stock_count", tree=[leaf])
+    v2 = {**v1, "format": replay.COMPRESSED_FORMAT, "tree": [{**leaf, "exceptions": []}]}
+    with pytest.raises(price_penalty_proof.ProofLimit):
+        replay.check(cp, v1)
+    stats = {}
+    assert replay.check(cp, v2, stats=stats) == {"stock_count": 40}
+    assert stats["work"] < 1500 and stats["suffix_states"] > 0
+    assert certification.evaluate_certificates(cp, [v2], (40,))["levels_proven"] == 1
+    monkeypatch.setattr(replay, "MAX_WORK", 4)
+    with pytest.raises(certification.ValidationInterrupted):
+        certification.check_certificate(cp, v2)
+
+
+def test_compressed_branch_replay_requires_all_signed_code_exceptions():
+    from copy import deepcopy
+    from optimization import branch_price_proof as replay
+
+    cp = canonicalize(ProblemIn(
+        stocks=[dict(code="S", length_mm=10, quantity=2)],
+        parts=[dict(code=code, length_mm=5, quantity=1) for code in "ABCD"],
+        rules=dict(kerf_mm=0, head_trim_mm=0, tail_trim_mm=0, min_remnant_mm=0), objectives=["stock_count"],
+    ))
+    index = {p["code"]: i for i, p in enumerate(cp["parts"])}
+    profits = [dict(A=11, B=-1, C=0, D=0)[p["code"]] for p in cp["parts"]]
+    exceptions = [[0, [[i, 1] for i in sorted(index[x] for x in codes)]] for codes in ("A", "AC", "AD")]
+    leaf = dict(scale=10, profits=profits, penalties=[0])
+    legacy = dict(format=replay.FORMAT, canonical_hash=cp["hash"], objective="stock_count", tree=[leaf])
+    compressed = {**legacy, "format": replay.COMPRESSED_FORMAT, "tree": [{**leaf, "exceptions": exceptions}]}
+    assert replay.check(cp, legacy) == replay.check(cp, compressed) == {"stock_count": 1}
+    for wrong in (exceptions[1:], exceptions + [exceptions[0]], [[0, [[index["A"], 2]]]]):
+        bad = deepcopy(compressed)
+        bad["tree"][0]["exceptions"] = wrong
+        with pytest.raises(certification.Uncertified):
+            certification.check_certificate(cp, bad)
+
+def test_fixed_purchase_support_bound_requires_an_independent_prefix():
+    from optimization.residual_support import SUPPORT_COUNT_FORMAT, support_lower
+
+    cp = canonicalize(ProblemIn(
+        stocks=[dict(code=code, length_mm=10, quantity=3) for code in "STU"],
+        parts=[dict(code="P", length_mm=10, quantity=8)],
+        rules=dict(kerf_mm=0, head_trim_mm=0, tail_trim_mm=0, min_remnant_mm=0),
+        objectives=["stock_count", "distinct_patterns"],
+    ))
+    certificate = dict(format=SUPPORT_COUNT_FORMAT, canonical_hash=cp["hash"], prefix=[8], objective="distinct_patterns")
+    assert support_lower(cp) == 2
+    assert certification.check_certificate(cp, certificate) == 3
+    with pytest.raises(certification.Uncertified):
+        certification.evaluate_certificates(cp, [certificate], (8, 3))
+    independent = certification.initial_proof(cp)
+    proof = certification.evaluate_certificates(cp, [*independent["certificates"], certificate], (8, 3))
+    assert proof["levels_proven"] == 2 and proof["conditional_bounds"][0]["lower"] == 3

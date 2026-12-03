@@ -430,7 +430,7 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
     bound on every completion. Strictly decreasing demand makes this induction
     finite. A root None is accepted only if all completions are impossible.
     """
-    conditional = isinstance(certificate, dict) and certificate.get("format") in ("stock-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1", "residual-prefix/v1")
+    conditional = isinstance(certificate, dict) and certificate.get("format") in ("stock-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1", "residual-prefix/v1", "support-count-prefix/v1")
     control = _check_conditional if conditional else _check_work
 
     def checkpoint():
@@ -462,15 +462,15 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
 
             limit = deadline if deadline is not None else time.monotonic() + CONDITIONAL_SECONDS
             return check(cp, certificate, lambda: _check_conditional(limit, is_cancelled))
-        if kind in ("residual-prefix/v1", "support-cover/v1"):
+        if kind in ("residual-prefix/v1", "support-cover/v1", "support-count-prefix/v1"):
             from .residual_support import check
 
             limit = deadline if deadline is not None else time.monotonic() + CONDITIONAL_SECONDS
             return check(cp, certificate, lambda: _check_conditional(limit, is_cancelled))
-        if kind in ("price-penalty/v1", "branch-price-primary/v1"):
+        if kind in ("price-penalty/v1", "branch-price-primary/v1", "branch-price-primary/v2"):
             from .price_penalty_proof import ProofLimit
 
-            if kind == "branch-price-primary/v1":
+            if kind in ("branch-price-primary/v1", "branch-price-primary/v2"):
                 from .branch_price_proof import check
             else:
                 from .price_penalty_proof import check
@@ -641,7 +641,7 @@ def _assess_checked(cp, checked, key):
         elif kind == "bellman/v1":
             vectors.append(tuple(value))
         elif kind in ("relaxation/v1", "relaxation/v2", "affine-purchase/v1",
-                      "support-cover/v1", "price-penalty/v1", "branch-price-primary/v1"):
+                      "support-cover/v1", "price-penalty/v1", "branch-price-primary/v1", "branch-price-primary/v2"):
             for o, v in value.items():
                 lower[o] = max(lower.get(o, v), v)
         elif kind in FARLEY_FORMATS:
@@ -650,7 +650,7 @@ def _assess_checked(cp, checked, key):
             if o == "total_stock_length" and cp["rules"]["rmin"] == 0:
                 v = value - sum(p["l"] * p["d"] for p in cp["parts"])
                 lower["scrap_length"] = max(lower.get("scrap_length", v), v)
-        elif kind in ("stock-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1", "residual-prefix/v1"):
+        elif kind in ("stock-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1", "residual-prefix/v1", "support-count-prefix/v1"):
             prefix = certificate["prefix"]
             i = len(prefix)
             _require(key is not None and prefix == list(key[:i]))
@@ -658,7 +658,8 @@ def _assess_checked(cp, checked, key):
                 method = {"stock-prefix/v1": "fixed_stock_count_relaxation",
                           "purchase-prefix/v1": "fixed_purchase_objective_relaxation",
                           "affine-purchase-prefix/v1": "affine_fixed_cost_inventory",
-                          "residual-prefix/v1": "residual_fixed_face"}[kind]
+                          "residual-prefix/v1": "residual_fixed_face",
+                          "support-count-prefix/v1": "support_fixed_stock_count"}[kind]
                 conditional[i] = value, method
     _require(not impossible or key is None)
     relaxation = tuple(lower.get(o) for o in cp["objectives"])

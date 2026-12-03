@@ -345,6 +345,19 @@ def test_branch_pricing_excludes_exact_original_columns(seed):
             assert actual in eligible
             assert answer.value == max(sum(x*y for x, y in zip(a, profits, strict=True)) for a in eligible)
 
+        threshold = seed % 17 - 5
+        batch = pricing.price_missing(cp, stock, profits, blocked, threshold=threshold, batch_size=4)
+        expected = max((sum(x * y for x, y in zip(a, profits, strict=True)) for a in eligible), default=None)
+        assert bool(batch.columns) == (expected is not None and expected > threshold)
+        if batch.columns:
+            assert batch.columns[0][0] == expected
+        assert len({vector for _, vector in batch.columns}) == len(batch.columns) <= 4
+        for value, vector in batch.columns:
+            amounts = dict(vector)
+            dense = tuple(amounts.get(i, 0) for i in range(len(profits)))
+            assert dense in eligible
+            assert value == sum(x * y for x, y in zip(dense, profits, strict=True)) > threshold
+
 
 def test_branch_price_reprices_fractional_pattern_on_each_face():
     from time import monotonic
@@ -412,3 +425,12 @@ def test_completed_branch_primary_matches_independent_oracle(seed):
 
             bound = branch_price_proof.check(cp, result["research_certificate"])["material_cost"]
             assert bound == optimum
+
+@pytest.mark.parametrize("seed", range(24))
+def test_fixed_purchase_support_bound_on_every_small_feasible_face(seed):
+    from optimization.residual_support import support_count_lower
+
+    cp = fixture(seed)
+    for plan in all_plans(cp):
+        values = metrics(cp, plan)
+        assert support_count_lower(cp, values["stock_count"]) <= values["distinct_patterns"]

@@ -5,11 +5,13 @@ it), and abstains to a congruence bound before a deterministic work ceiling.
 All arithmetic is exact; these bounds do not prove feasibility.
 """
 from bisect import bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
+from itertools import accumulate
 from math import gcd, isqrt
 
 RESIDUAL_FORMAT = "residual-prefix/v1"
 SUPPORT_FORMAT = "support-cover/v1"
+SUPPORT_COUNT_FORMAT = "support-count-prefix/v1"
 MAX_CELLS = 250_000
 MAX_WORD_WORK = 1_000_000
 MAX_DIVISOR_TRIALS = 4096
@@ -222,13 +224,70 @@ def support_lower(cp, checkpoint=lambda: None):
     return total
 
 
+def support_count_lower(cp, bars, checkpoint=lambda: None):
+    """Bound distinct signatures on a fixed purchased-bar count.
+
+    Every pattern repeats at most the available stock and the largest
+    compatible per-code demand. The finite quota can contribute several
+    full repetition blocks and at most one partial block. Low-demand codes
+    also force a number of signatures with smaller repetition limits.
+    """
+    pieces = sum(p["d"] for p in cp["parts"])
+    _require(type(bars) is int and 0 <= bars <= pieces)
+    if not pieces:
+        return 0
+    _require(bars > 0)
+    bins = Counter()
+    max_capacity = 0
+    for parts, stocks in _groups(cp, checkpoint):
+        ordered = sorted((p["w"], p["d"]) for p in parts)
+        widths, demands = zip(*ordered, strict=True)
+        maximum = (0, *accumulate(demands, max))
+        for stock in stocks:
+            checkpoint()
+            max_demand = maximum[bisect_right(widths, stock["C"])]
+            if not max_demand:
+                continue
+            max_capacity = max(max_capacity, stock["C"])
+            avail = min(bars, stock["avail"]) if stock["avail"] is not None else bars
+            repetitions = min(avail, max_demand)
+            full, tail = divmod(avail, repetitions)
+            bins[repetitions] += full
+            if tail:
+                bins[tail] += 1
+    _require(bins and max_capacity)
+    remain, signatures = bars, 0
+    for repetitions, multiplicity in sorted(bins.items(), reverse=True):
+        checkpoint()
+        take = min(multiplicity, _ceil(remain, repetitions))
+        signatures += take
+        remain -= take * repetitions
+        if remain <= 0:
+            break
+    _require(remain <= 0)
+
+    bound = max(signatures, support_lower(cp, checkpoint))
+    repeat_cap = max(bins)
+    max_pieces = cp["constraints"].get("max_pieces_per_pattern", pieces)
+    volume = 0
+    for n, part in enumerate(sorted(cp["parts"], key=lambda p: p["d"]), 1):
+        checkpoint()
+        q = part["d"]
+        if q >= repeat_cap:
+            break
+        volume += part["w"]
+        required = max(_ceil(volume, max_capacity), _ceil(n, max_pieces))
+        bound = max(bound, _ceil(bars + (repeat_cap - q) * required, repeat_cap))
+    return bound
+
+
 def check(cp, certificate, checkpoint):
     """Canonical snapshot and hash validation are performed by certifier."""
     _require(certificate["canonical_hash"] == cp["hash"])
     if certificate["format"] == SUPPORT_FORMAT:
         _require(set(certificate) == {"format", "canonical_hash"} and "distinct_patterns" in cp["objectives"])
         return {"distinct_patterns": support_lower(cp, checkpoint)}
-    _require(certificate["format"] == RESIDUAL_FORMAT)
+    _require(certificate["format"] in (RESIDUAL_FORMAT, SUPPORT_COUNT_FORMAT))
     _require(set(certificate) == {"format", "canonical_hash", "prefix", "objective"})
     prefix, objective = certificate["prefix"], certificate["objective"]
     objs = cp["objectives"]
@@ -236,4 +295,7 @@ def check(cp, certificate, checkpoint):
     fixed = dict(zip(objs, prefix))
     _require(all(type(v) is int and v.bit_length() <= 128 and
                  (v <= 0 if o == "reusable_remnant" else v >= 0) for o, v in fixed.items()))
+    if certificate["format"] == SUPPORT_COUNT_FORMAT:
+        _require(objective == "distinct_patterns" and "stock_count" in fixed)
+        return support_count_lower(cp, fixed["stock_count"], checkpoint)
     return residual_lower(cp, fixed, objective, checkpoint)
