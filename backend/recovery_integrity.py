@@ -128,20 +128,25 @@ def validate(database):
                 if doc.get("project_id") and not database.projects.find_one({"org_id":doc["org_id"],"id":doc["project_id"]}):
                     defect("cross_tenant_project")
                 if doc.get("worker_protocol", PROTOCOL) > PROTOCOL: defect("worker_protocol")
-                if doc.get("canonical", {}).get("schema"):
-                    try:
-                        from optimization.certification import validate_snapshot,verify_result
-                        canonical = _native_integers(doc["canonical"])
-                        validate_snapshot(canonical)
-                        result = doc.get("result") or {}
-                        # An explicitly supplied receipt is not a legacy
-                        # uncertified record. Unknown and malformed envelopes
-                        # must fail restore rather than evade replay.
-                        if result.get("certification") is not None:
-                            verify_result(canonical, _native_integers(result))
-                            if "result_status" in doc and doc["result_status"] != result["status"]:
-                                raise ValueError("stored_result_status_mismatch")
-                    except Exception: defect("mathematical_snapshot_or_receipt")
+                try:
+                    from optimization.certification import validate_snapshot
+                    canonical = doc.get("canonical")
+                    result = doc.get("result") or {}
+                    # Hub 0.1 predates independent receipts. A newer Hub claim
+                    # cannot become legacy by losing its certificate or snapshot.
+                    native_claim = (result.get("hub") not in (None, "lo-solver-hub/0.1.0")
+                                    and result.get("status") in (
+                                        "GLOBAL_OPTIMAL", "FEASIBLE_NOT_PROVEN", "PROVEN_INFEASIBLE"))
+                    if "certification" in result or native_claim:
+                        if result.get("certification") is None:
+                            raise ValueError("missing_certificate_envelope")
+                        verify_stored_result(canonical, result)
+                        if "result_status" in doc and doc["result_status"] != result["status"]:
+                            raise ValueError("stored_result_status_mismatch")
+                    elif canonical and canonical.get("schema"):
+                        validate_snapshot(_native_integers(canonical))
+                except Exception:
+                    defect("mathematical_snapshot_or_receipt")
             elif collection == "job_submissions":
                 job=doc.get("job",{})
                 if not doc.get("tombstone") and (job.get("org_id") != doc["org_id"] or job.get("id") != doc["id"]):

@@ -166,8 +166,20 @@ def test_recovery_checks_exact_int64_receipts_and_rejects_float_values(api):
     assert validate(api.db)["mathematical_snapshot_or_receipt"] == 1
     api.db.jobs.update_one(query, {"$set": {"result_status": result["status"]}})
     assert validate(api.db).get("mathematical_snapshot_or_receipt", 0) == 0
-    api.db.jobs.update_one(query, {"$set": {"result.certification": {}}})
-    assert validate(api.db)["mathematical_snapshot_or_receipt"] == 1
+    for update in (
+        {"$set": {"result.certification": {}}},
+        {"$set": {"result.certification": None}},
+        {"$unset": {"result.certification": ""}},
+        {"$unset": {"canonical": ""}},
+    ):
+        api.db.jobs.update_one(query, {"$set": {"canonical": canonical, "result": result}})
+        api.db.jobs.update_one(query, update)
+        assert validate(api.db).get("mathematical_snapshot_or_receipt", 0) == 1, update
+
+    legacy = {**result, "hub": "lo-solver-hub/0.1.0"}
+    del legacy["certification"]
+    api.db.jobs.update_one(query, {"$set": {"canonical": canonical, "result": legacy}})
+    assert validate(api.db).get("mathematical_snapshot_or_receipt", 0) == 0
 
 
 @pytest.mark.parametrize("corruption", ["ciphertext", "wrong_key", "truncated"])
