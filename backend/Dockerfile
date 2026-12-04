@@ -13,7 +13,7 @@ ENV PYTHONUNBUFFERED=1 \
 RUN set -eu; \
     printf '%s\n' \
         'deb [check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian/20261201T160000Z/ trixie main' \
-        'deb [check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian-security/20261201T160000Z/ trixie-security main' \
+        'deb [check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian-security/20261204T160000Z/ trixie-security main' \
         > /tmp/linearopt-security.list; \
     set -- -o Acquire::Retries=0 -o Acquire::https::Timeout=30 \
         -o Dir::Etc::sourcelist=/tmp/linearopt-security.list -o Dir::Etc::sourceparts=-; \
@@ -21,7 +21,9 @@ RUN set -eu; \
     apt-get "$@" --yes --no-install-recommends --only-upgrade install \
         'apt=3.0.4' 'libapt-pkg7.0=3.0.4' \
         'libc-bin=2.41-12+deb13u5' 'libc6=2.41-12+deb13u5' \
-        'libzstd1=1.5.7+dfsg-1+deb13u1' 'zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1'; \
+        'libzstd1=1.5.7+dfsg-1+deb13u1' 'zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1' \
+        'libssl3t64=3.5.10-1~deb13u1' 'openssl=3.5.10-1~deb13u1' \
+        'openssl-provider-legacy=3.5.10-1~deb13u1'; \
     rm -f /tmp/linearopt-security.list; \
     rm -rf /var/lib/apt/lists/*
 
