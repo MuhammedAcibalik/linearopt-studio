@@ -38,7 +38,10 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             base="$(git merge-base "$BASE_COMMIT" "$EXPECTED_COMMIT")" || base=""
           fi
-          if [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == pull_request ]] &&
+          # The engineering program requires exact-SHA frontend evidence,
+          # including changes to backend proof/presentation semantics.
+          if [[ "$GITHUB_REF_NAME" != codex/task-017-engineering-program ]] &&
+            [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == pull_request ]] &&
             [[ "$base" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$base^{commit}" 2>/dev/null &&
              git diff --quiet "$base" "$EXPECTED_COMMIT" -- frontend backend/openapi.json backend/optimization/hub.py .github/workflows/frontend-verification.yml .github/workflows/verification.yml; then
             run=false

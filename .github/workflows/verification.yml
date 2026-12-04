@@ -12,6 +12,11 @@ on:
         required: false
         default: false
         type: boolean
+      staging_soak:
+        description: Explicitly authorize the full 3600-second hard-runtime staging soak; omission is NOT_RUN
+        required: false
+        default: false
+        type: boolean
       performance:
         description: Run the separate three-repeat synthetic performance lane after mandatory correctness gates
         required: false
@@ -490,7 +495,7 @@ jobs:
 
   staging-release:
     # No production deployment. Never receives live credentials or runs on PRs.
-    if: github.event_name == 'workflow_dispatch' && inputs.staging
+    if: github.event_name == 'workflow_dispatch' && inputs.staging && (github.ref == 'refs/heads/dev/phase-1-1-hardening' || github.ref == 'refs/heads/codex/task-017-engineering-program')
     runs-on: [self-hosted, linux, linearopt-staging]
     environment: linearopt-staging-validation
     timeout-minutes: 90
@@ -509,11 +514,19 @@ jobs:
       - name: Verify authorized development branch and immutable source
         env:
           STAGING_VALIDATION_AUTHORIZED: ${{ vars.STAGING_VALIDATION_AUTHORIZED }}
+          STAGING_VALIDATION_CANDIDATE_SHA: ${{ vars.STAGING_VALIDATION_CANDIDATE_SHA }}
         run: |
-          test "$GITHUB_REF" = refs/heads/dev/phase-1-1-hardening
           test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
           test "$STAGING_VALIDATION_AUTHORIZED" = linearopt-development-only
           test "$(id -u)" != 0
+          case "$GITHUB_REF" in
+            refs/heads/dev/phase-1-1-hardening) ;;
+            refs/heads/codex/task-017-engineering-program)
+              # An environment owner must approve this exact source revision.
+              [[ "$STAGING_VALIDATION_CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]
+              test "$STAGING_VALIDATION_CANDIDATE_SHA" = "$EXPECTED_COMMIT" ;;
+            *) exit 1 ;;
+          esac
       - name: Verify delegated application execution before accepting staging evidence
         run: |
           backend/.venv/bin/python backend/scripts/staging_containment.py --output "$RUNNER_TEMP/application-containment.json"
@@ -529,8 +542,13 @@ jobs:
         run: |
           backend/.venv/bin/python backend/scripts/staging_observability.py --output "$RUNNER_TEMP/staging-observability.json"
       - name: Execute actual one-hour isolated reliability gate
+        if: inputs.staging_soak
         run: |
           backend/.venv/bin/python backend/scripts/staging_soak.py --duration 3600 --interval 5 --require-hard --output "$RUNNER_TEMP/staging-soak.json"
+      - name: Record omitted protected soak without claiming acceptance
+        if: ${{ !inputs.staging_soak }}
+        run: |
+          printf '%s\n' '{"gate_id":"g-soak","status":"NOT_RUN","reason":"Explicit staging_soak authorization not supplied; full 3600-second hard-runtime contract remains required."}' > "$RUNNER_TEMP/staging-soak-not-run.json"
       - name: Verify source remained unchanged
         run: git diff --exit-code HEAD && test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -542,6 +560,7 @@ jobs:
             ${{ runner.temp }}/staging-authenticated.json
             ${{ runner.temp }}/staging-observability.json
             ${{ runner.temp }}/staging-soak.json
+            ${{ runner.temp }}/staging-soak-not-run.json
           if-no-files-found: warn
           retention-days: 7
 

@@ -159,6 +159,15 @@ def test_recovery_checks_exact_int64_receipts_and_rejects_float_values(api):
 
     api.db.jobs.update_one(query, {"$set": {"result.objective_vector.0.value": float(stored)}})
     assert validate(api.db)["mathematical_snapshot_or_receipt"] == 1
+    # A corrupt version cannot turn an invalid receipt into a legacy record.
+    api.db.jobs.update_one(query, {"$set": {"result.certification.version": "unknown"}})
+    assert validate(api.db)["mathematical_snapshot_or_receipt"] == 1
+    api.db.jobs.update_one(query, {"$set": {"result": result, "result_status": "UNKNOWN"}})
+    assert validate(api.db)["mathematical_snapshot_or_receipt"] == 1
+    api.db.jobs.update_one(query, {"$set": {"result_status": result["status"]}})
+    assert validate(api.db).get("mathematical_snapshot_or_receipt", 0) == 0
+    api.db.jobs.update_one(query, {"$set": {"result.certification": {}}})
+    assert validate(api.db)["mathematical_snapshot_or_receipt"] == 1
 
 
 @pytest.mark.parametrize("corruption", ["ciphertext", "wrong_key", "truncated"])

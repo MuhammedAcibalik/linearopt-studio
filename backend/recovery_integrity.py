@@ -133,8 +133,14 @@ def validate(database):
                         from optimization.certification import validate_snapshot,verify_result
                         canonical = _native_integers(doc["canonical"])
                         validate_snapshot(canonical)
-                        if (doc.get("result",{}).get("certification") or {}).get("version") in ("lo-certifier/1.0","lo-certifier/1.1"):
-                            verify_result(canonical, _native_integers(doc["result"]))
+                        result = doc.get("result") or {}
+                        # An explicitly supplied receipt is not a legacy
+                        # uncertified record. Unknown and malformed envelopes
+                        # must fail restore rather than evade replay.
+                        if result.get("certification") is not None:
+                            verify_result(canonical, _native_integers(result))
+                            if "result_status" in doc and doc["result_status"] != result["status"]:
+                                raise ValueError("stored_result_status_mismatch")
                     except Exception: defect("mathematical_snapshot_or_receipt")
             elif collection == "job_submissions":
                 job=doc.get("job",{})

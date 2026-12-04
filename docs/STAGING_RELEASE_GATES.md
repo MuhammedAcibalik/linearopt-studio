@@ -161,3 +161,25 @@ Clerk journeys with cleanup, a full hard-runtime hour soak, protected collector 
 tested external alert routing, and provisioned/verified backup/KMS/offsite restore
 contracts. Missing evidence is NO-GO. Do not infer production approval from local
 pytest, a native Docker primitive, a smoke run or synthetic small-database recovery.
+
+
+## TASK 017 protected candidate review (no automatic deployment)
+
+The existing `linearopt-staging-validation` protected environment and its
+independent owner authorization remain required. The engineering-program branch
+is permitted by the workflow only when the environment owner sets
+`STAGING_VALIDATION_CANDIDATE_SHA` to the exact approved 40-hex commit, in
+addition to `STAGING_VALIDATION_AUTHORIZED=linearopt-development-only`.
+Keep the environment's required reviewers and deployment-branch restriction
+under owner control; source changes do not provision or authorize that environment.
+
+Manual dispatch on the approved program branch with `staging=true` and
+`staging_soak=false` can collect the delegated containment, real Clerk and
+protected collector evidence separately. The explicit omission record is
+`NOT_RUN`, not a soak PASS. The user's existing `g-soak` deferral remains a
+non-PASS in the TASK 017 ledger. Only an explicitly authorized dispatch with
+`staging_soak=true` can attempt the unchanged full 3600-second hard-runtime
+contract. Do not do so while the deferral applies. A successful partial workflow
+does not establish release readiness, external receiver delivery, offsite/KMS
+restore, payment sandbox, or operator acceptance. None of these source changes
+enables production deployment.

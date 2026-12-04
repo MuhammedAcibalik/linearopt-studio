@@ -1016,6 +1016,12 @@ def verify_result(cp, result, *, timings=None, deadline=None, is_cancelled=None,
     _check_work(deadline, is_cancelled)
     status = result.get("status")
     _require(status in ("GLOBAL_OPTIMAL", "FEASIBLE_NOT_PROVEN", "PROVEN_INFEASIBLE", "UNKNOWN", "FAILED", "CANCELLED"))
+    # Published metadata must describe the same canonical problem. Older
+    # receipts may omit these fields, but must never contradict the snapshot.
+    for field, source in (("objectives", "objectives"), ("problem_hash", "hash"),
+                          ("schema_version", "schema"), ("cut_policy", "policy")):
+        if field in result:
+            _require(result[field] == cp[source])
     key = None
     physical_started = time.monotonic()
     if result.get("plan") is not None:
@@ -1035,6 +1041,8 @@ def verify_result(cp, result, *, timings=None, deadline=None, is_cancelled=None,
     _require((key is not None) == (status in ("GLOBAL_OPTIMAL", "FEASIBLE_NOT_PROVEN")))
     if status in ("GLOBAL_OPTIMAL", "PROVEN_INFEASIBLE") or key is not None:
         _require(proof is not None)
+    if proof is None:
+        validate_snapshot(cp)
     if proof is not None:
         _require(isinstance(proof, dict) and proof.get("version") in ("lo-certifier/1.0", VERSION))
         _require(isinstance(proof.get("certificates"), list) and 1 <= len(proof["certificates"]) <= 16)
@@ -1059,7 +1067,17 @@ def verify_result(cp, result, *, timings=None, deadline=None, is_cancelled=None,
                 _require(integer(result["bounds"]["lower"]) and integer(result["bounds"]["upper"]))
                 _require(result["bounds"]["lower"] == assessment["primary_lower"] and result["bounds"]["upper"] == key[0] and result["bounds"]["objective"] == cp["objectives"][0])
             if "certified_bounds" in result:
-                _require(result["certified_bounds"] == {k: v for k, v in assessment["unconditional_bounds"].items() if k in cp["objectives"]})
+                published_bounds = result["certified_bounds"]
+                _require(isinstance(published_bounds, dict) and all(integer(v) for v in published_bounds.values()))
+                _require(published_bounds == {k: v for k, v in assessment["unconditional_bounds"].items() if k in cp["objectives"]})
+            # Current publication computes the gap from the normalized bounds.
+            # Never trust a caller's rounded or substituted claim of zero gap.
+            if proof["version"] == VERSION and result.get("bounds") and "gap" in result["bounds"]:
+                lower, upper = result["bounds"]["lower"], result["bounds"]["upper"]
+                expected_gap = 0.0 if upper == lower else (upper - lower) / abs(upper) if upper else None
+                gap = result["bounds"]["gap"]
+                _require((gap is None and expected_gap is None) or
+                         (type(gap) in (int, float) and expected_gap is not None and gap == expected_gap))
         if status == "GLOBAL_OPTIMAL":
             _require(key is not None and assessment["levels_proven"] == len(cp["objectives"]) and not assessment["infeasible"])
         if status == "PROVEN_INFEASIBLE":

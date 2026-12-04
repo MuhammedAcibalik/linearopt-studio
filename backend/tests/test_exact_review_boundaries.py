@@ -57,3 +57,50 @@ def test_malformed_optional_receipt_rejected(proof):
 def test_no_plan_nonclaim_may_omit_certificate(status):
     cp, _ = fixture()
     assert certification.verify_result(cp, {"status": status})
+
+
+def verified_fixture():
+    cp, result = fixture()
+    values = verifier.verify_plan(cp, result["plan"])["objective_values"]
+    proof = certification.certify(cp, (2,))
+    certification.set_primal_proof(cp, result, values, proof)
+    result.update(objectives=cp["objectives"], problem_hash=cp["hash"],
+                  schema_version=cp["schema"], cut_policy=cp["policy"])
+    assert result["status"] == "FEASIBLE_NOT_PROVEN"
+    assert certification.verify_result(cp, result)
+    return cp, result
+
+
+@pytest.mark.parametrize("field,value", [
+    ("objectives", ["material_cost"]), ("problem_hash", "0"*64),
+    ("schema_version", "future"), ("cut_policy", "future"),
+])
+def test_result_publication_metadata_bound_to_snapshot(field, value):
+    cp, result = verified_fixture()
+    result[field] = value
+    with pytest.raises(certification.Uncertified):
+        certification.verify_result(cp, result)
+
+
+@pytest.mark.parametrize("gap", [0.0, True, None, float("nan")])
+def test_current_receipt_gap_cannot_be_substituted(gap):
+    cp, result = verified_fixture()
+    assert result["bounds"]["gap"] == 0.5
+    result["bounds"]["gap"] = gap
+    with pytest.raises(certification.Uncertified):
+        certification.verify_result(cp, result)
+
+
+def test_boolean_certified_bound_rejected():
+    cp, result = verified_fixture()
+    assert result["certified_bounds"]["stock_count"] == 1
+    result["certified_bounds"]["stock_count"] = True
+    with pytest.raises(certification.Uncertified):
+        certification.verify_result(cp, result)
+
+
+def test_no_proof_still_requires_valid_snapshot():
+    cp, _ = fixture()
+    cp["hash"] = "0"*64
+    with pytest.raises(certification.Uncertified):
+        certification.verify_result(cp, {"status": "UNKNOWN"})
