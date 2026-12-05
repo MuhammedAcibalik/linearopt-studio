@@ -1413,6 +1413,16 @@
             ],
             "title": "Project Id"
           },
+          "sale_binding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "solvers": {
             "items": {
               "enum": [
@@ -1733,6 +1743,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ResultStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sale_binding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderSnapshotOut"
               },
               {
                 "type": "null"
@@ -2271,6 +2291,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ResultStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sale_binding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderSnapshotOut"
               },
               {
                 "type": "null"
@@ -3190,6 +3220,51 @@
           "total"
         ],
         "title": "OrderPage",
+        "type": "object"
+      },
+      "OrderSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "sale_id": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sale Id",
+            "type": "string"
+          },
+          "version": {
+            "maximum": 9007199254740991.0,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sale_id",
+          "version"
+        ],
+        "title": "OrderSelection",
+        "type": "object"
+      },
+      "OrderSnapshotOut": {
+        "properties": {
+          "demand_hash": {
+            "title": "Demand Hash",
+            "type": "string"
+          },
+          "sale_id": {
+            "title": "Sale Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sale_id",
+          "version",
+          "demand_hash"
+        ],
+        "title": "OrderSnapshotOut",
         "type": "object"
       },
       "OrgIn": {

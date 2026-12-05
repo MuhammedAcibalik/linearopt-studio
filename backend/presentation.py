@@ -227,6 +227,8 @@ def job(doc, p, compact=False, *, include_input=True):
     coverage = job_price_coverage(doc) if financial else None
     out = pick(doc, "id org_id name project_id created_by mode solvers time_limit_s state attempt cancel_requested "
                     "created_at updated_at queued_at started_at completed_at result_status stage")
+    if p.can("project:read"):
+        out.update(pick(doc, "sale_binding"))
     if financial:
         out.update(pick(doc, "problem_hash"))
     if include_input and "input" in doc:

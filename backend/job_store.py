@@ -55,35 +55,38 @@ def usage_settlement(generation, outcome, metrics=None):
 
 
 class JobStore:
-    def __init__(self, database, lease_ms=30000, max_attempts=2, maintenance=False):
+    def __init__(self, database, lease_ms=30000, max_attempts=2, maintenance=False, *, session=None):
         self.db = database.with_options(write_concern=DURABLE, read_preference=ReadPreference.PRIMARY, read_concern=ReadConcern("majority"))
         self.jobs = self.db.jobs
         self.lease_ms = lease_ms
         self.max_attempts = max_attempts
         self.maintenance = maintenance
+        self.session_options = {"session": session} if session is not None else {}
 
     def initialize_org(self, org_id):
         if not self.maintenance:
-            marker = self.db["_linearopt_recovery"].find_one({"_id": "restore"}, {"state": 1})
+            marker = self.db["_linearopt_recovery"].find_one({"_id": "restore"}, {"state": 1}, **self.session_options)
             if marker and marker.get("state") != "ready":
                 raise HTTPException(503, "Restore recovery has not completed")
-        org = self.db.organizations.find_one({"id": org_id}, {"_id": 0})
+        org = self.db.organizations.find_one({"id": org_id}, {"_id": 0}, **self.session_options)
         if not org:
             raise HTTPException(404, "Workspace not found")
         if "admission_revision" not in org:
             # One-time import; all legacy writers must be stopped during rollout.
             refs = {j["id"]: {"id": j["id"], "legacy": True} for j in self.jobs.find(
-                {"org_id": org_id, "state": {"$in": NONTERMINAL}}, {"id": 1})}
+                {"org_id": org_id, "state": {"$in": NONTERMINAL}}, {"id": 1}, **self.session_options)}
             if len(BSON.encode({**org, "job_admissions": refs})) > 12 * 1024 * 1024:
                 raise HTTPException(503, "Workspace admission storage requires maintenance")
             try:
                 self.db.organizations.update_one({"id": org_id, "admission_revision": {"$exists": False}},
-                    {"$set": {"job_admissions": refs, "admission_revision": 0, "admission_protocol": PROTOCOL}})
+                    {"$set": {"job_admissions": refs, "admission_revision": 0, "admission_protocol": PROTOCOL}}, **self.session_options)
             except PyMongoError:
-                confirmed = self.db.organizations.find_one({"id": org_id}, {"admission_revision": 1})
+                if self.session_options:
+                    raise
+                confirmed = self.db.organizations.find_one({"id": org_id}, {"admission_revision": 1}, **self.session_options)
                 if not confirmed or "admission_revision" not in confirmed:
                     raise
-            org = self.db.organizations.find_one({"id": org_id}, {"_id": 0})
+            org = self.db.organizations.find_one({"id": org_id}, {"_id": 0}, **self.session_options)
         if org.get('admission_protocol',PROTOCOL)!=PROTOCOL:
             raise HTTPException(503,'Workspace admission protocol requires compatible software')
         return org
@@ -94,19 +97,20 @@ class JobStore:
         try:
             self.db.job_submissions.update_one({"org_id": job["org_id"], "id": job["id"]},
                 {"$setOnInsert": {"org_id": job["org_id"], "id": job["id"],
-                                  "request_hash": request_hash, "request_hash_version": 3, "job": seed}}, upsert=True)
+                                  "request_hash": request_hash, "request_hash_version": 3, "job": seed}}, upsert=True, **self.session_options)
         except DuplicateKeyError:
-            pass
-        except PyMongoError:
-            if not self.db.job_submissions.find_one({"org_id": job["org_id"], "id": job["id"]}):
+            if self.session_options:
                 raise
-        prepared = self.db.job_submissions.find_one({"org_id": job["org_id"], "id": job["id"]}, {"_id": 0})
+        except PyMongoError:
+            if self.session_options or not self.db.job_submissions.find_one({"org_id": job["org_id"], "id": job["id"]}, **self.session_options):
+                raise
+        prepared = self.db.job_submissions.find_one({"org_id": job["org_id"], "id": job["id"]}, {"_id": 0}, **self.session_options)
         if not prepared:
             raise HTTPException(503, "Submission outcome unavailable; retry with the same idempotency key")
         original = prepared["job"]
         if actor_id is not None and original.get("financial_input") is not False:
             from policy import PERMS
-            org = self.db.organizations.find_one({"id": job["org_id"]}) or {}
+            org = self.db.organizations.find_one({"id": job["org_id"]}, **self.session_options) or {}
             actor = next((m for m in org.get("members", []) if m["user_id"] == actor_id), {})
             if "cost:read" not in PERMS.get(actor.get("role"), set()):
                 # Always deny BEFORE comparing any confidential fingerprint.
@@ -155,9 +159,11 @@ class JobStore:
                 result = self.db.organizations.update_one(
                     {"id": org_id, "admission_revision": org["admission_revision"], "plan": org.get("plan"),
                      "authorization_revision": org.get("authorization_revision", {"$exists": False})},
-                    {"$set": {"job_admissions": refs}, "$inc": {"admission_revision": 1}})
+                    {"$set": {"job_admissions": refs}, "$inc": {"admission_revision": 1}}, **self.session_options)
             except PyMongoError:
-                current = self.db.organizations.find_one({"id": org_id}, {"job_admissions": 1})
+                if self.session_options:
+                    raise
+                current = self.db.organizations.find_one({"id": org_id}, {"job_admissions": 1}, **self.session_options)
                 if current and jid in current.get("job_admissions", {}):
                     return
                 raise
@@ -169,38 +175,38 @@ class JobStore:
         org = self.initialize_org(org_id)
         if jid not in org.get("job_admissions", {}):
             # A recovery worker may already have materialized, completed and released it.
-            return self.jobs.find_one({"org_id": org_id, "id": jid}, {"_id": 0})
-        existing = self.jobs.find_one({"org_id": org_id, "id": jid}, {"_id": 0})
+            return self.jobs.find_one({"org_id": org_id, "id": jid}, {"_id": 0}, **self.session_options)
+        existing = self.jobs.find_one({"org_id": org_id, "id": jid}, {"_id": 0}, **self.session_options)
         if existing:
             self._stamp_queue(org_id, jid)
-            return self.jobs.find_one({"org_id": org_id, "id": jid}, {"_id": 0})
-        seed = self.db.job_submissions.find_one({"org_id": org_id, "id": jid}, {"_id": 0})
+            return self.jobs.find_one({"org_id": org_id, "id": jid}, {"_id": 0}, **self.session_options)
+        seed = self.db.job_submissions.find_one({"org_id": org_id, "id": jid}, {"_id": 0}, **self.session_options)
         if not seed:
             raise RuntimeError("Reserved submission payload unavailable")
-        self.jobs.update_one({"org_id": org_id, "id": jid}, {"$setOnInsert": seed["job"]}, upsert=True)
+        self.jobs.update_one({"org_id": org_id, "id": jid}, {"$setOnInsert": seed["job"]}, upsert=True, **self.session_options)
         self._stamp_queue(org_id, jid)
-        return self.jobs.find_one({"org_id": org_id, "id": jid}, {"_id": 0})
+        return self.jobs.find_one({"org_id": org_id, "id": jid}, {"_id": 0}, **self.session_options)
 
     def _stamp_queue(self, org_id, jid):
         self.jobs.update_one({"org_id": org_id, "id": jid, "state": "QUEUED", "worker_protocol": PROTOCOL, "execution_generation": 0,
                               "queued_at_server": {"$exists": False}},
-                             [{"$set": {"queued_at_server": "$$NOW", "submitted_at_server": {"$ifNull": ["$submitted_at_server", "$$NOW"]}}}])
+                             [{"$set": {"queued_at_server": "$$NOW", "submitted_at_server": {"$ifNull": ["$submitted_at_server", "$$NOW"]}}}], **self.session_options)
 
     def submit(self, job, request_hash, actor_id=None, financial=False):
         self.initialize_org(job["org_id"])
-        existing = self.jobs.find_one({"org_id": job["org_id"], "idempotency_key": job["idempotency_key"]}, {"_id": 0}) \
+        existing = self.jobs.find_one({"org_id": job["org_id"], "idempotency_key": job["idempotency_key"]}, {"_id": 0}, **self.session_options) \
             if job.get("idempotency_key") else None
         if existing:
             # Legacy identities can predate deterministic IDs and prepared
             # receipts. Bootstrap only from the ORIGINAL immutable input/options.
-            if not self.db.job_submissions.find_one({"org_id": existing["org_id"], "id": existing["id"]}):
+            if not self.db.job_submissions.find_one({"org_id": existing["org_id"], "id": existing["id"]}, **self.session_options):
                 original = {**existing, "financial_input": existing.get("financial_input", True)}
                 self.prepare(original, legacy_fingerprint(original))
             self.prepare(existing, request_hash, actor_id, submitted=job)
             return existing
         seed = self.prepare({**job, "financial_input": financial}, request_hash, actor_id)
         if seed.get("project_id") and not self.db.projects.find_one(
-                {"org_id": seed["org_id"], "id": seed["project_id"]}, {"id": 1}):
+                {"org_id": seed["org_id"], "id": seed["project_id"]}, {"id": 1}, **self.session_options):
             raise HTTPException(404, "Not found")
         from policy import PLANS
         org = self.initialize_org(job["org_id"])
@@ -218,10 +224,10 @@ class JobStore:
 
     def release(self, org_id, jid):
         if not self.jobs.find_one({"org_id": org_id, "id": jid, "state": {"$in": TERMINAL},
-                                   "managed_attempt": {"$exists": False}}, {"_id": 1}):
+                                   "managed_attempt": {"$exists": False}}, {"_id": 1}, **self.session_options):
             return False
         result = self.db.organizations.update_one({"id": org_id, f"job_admissions.{jid}": {"$exists": True}},
-            {"$unset": {f"job_admissions.{jid}": ""}, "$inc": {"admission_revision": 1}})
+            {"$unset": {f"job_admissions.{jid}": ""}, "$inc": {"admission_revision": 1}}, **self.session_options)
         return bool(result.modified_count)
 
     def release_terminals(self, org):
@@ -517,11 +523,14 @@ def request_fingerprint(body, canonical=None, financial=None):
     value = {"protocol": "lo-job-request/3", "input": canonical, "name": body.name or "Optimizasyon",
         "project_id": body.project_id or None, "mode": body.mode, "solvers": sorted(set(body.solvers)),
         "time_limit_s": body.time_limit_s, "inject_failures": body.inject_failures, "financial_input": financial}
+    if binding := getattr(body, "sale_binding", None):
+        value["sale_binding"] = binding.model_dump()
     return sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def legacy_fingerprint(job):
     from routes.jobs import JobIn
+    from order_binding import OrderSelection
     try:
         problem = deepcopy(job["input"])
         if job.get("financial_input") is False:
@@ -530,6 +539,8 @@ def legacy_fingerprint(job):
         body = JobIn(problem=problem, name=job.get("name", ""), project_id=job.get("project_id"),
             mode=job.get("mode", "exact"), solvers=job.get("solvers", []),
             time_limit_s=job.get("time_limit_s", 30), inject_failures=job.get("inject_failures", {}))
+        if binding := job.get("sale_binding"):
+            body = body.model_copy(update={"sale_binding": OrderSelection(sale_id=binding["sale_id"], version=binding["version"])})
         return request_fingerprint(body, financial=job.get("financial_input", True))
     except (KeyError, TypeError, ValueError):
         raise HTTPException(409, "Legacy submission identity cannot be safely replayed") from None

@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, ClipboardPaste, ListChecks, Play, Plus, Search, Tra
 import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
 import { CATALOG_PAGE_SIZE, CatalogPicker } from "@/components/CatalogPicker";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { api, errMsg, getActiveOrg } from "@/lib/api";
+import { api, ApiError, errMsg, getActiveOrg } from "@/lib/api";
 import { parsePastedParts, parseQuantity, partIssueText, validateParts, type PartRow } from "@/lib/part-input";
 import { OBJECTIVE_LABELS, stockAvailability, uiLabel, useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
@@ -77,15 +77,17 @@ interface RowsTableProps {
   filter?: string;
   clearFilter?: () => void;
   invalid?: string;
+  readOnly?: boolean;
 }
 
-const EntryRow = memo(function EntryRow({ row, index, cols, prefix, invalid, showLabels, onEdit, onRemove }: {
+const EntryRow = memo(function EntryRow({ row, index, cols, prefix, invalid, showLabels, readOnly, onEdit, onRemove }: {
   row: StockRow;
   index: number;
   cols: readonly EntryColumn[];
   prefix: string;
   invalid?: string;
   showLabels: boolean;
+  readOnly: boolean;
   onEdit: (index: number, field: keyof StockRow, value: string) => void;
   onRemove: (index: number) => void;
 }) {
@@ -98,7 +100,7 @@ const EntryRow = memo(function EntryRow({ row, index, cols, prefix, invalid, sho
           <td key={col.k} role="cell" className="entry-cell" style={{ width: col.w }}>
             {showLabels && <span className="entry-label" aria-hidden="true">{col.label}</span>}
             <input
-              className={inp} value={row[col.k] ?? ""} placeholder={col.ph}
+              className={inp} value={row[col.k] ?? ""} placeholder={col.ph} readOnly={readOnly}
               aria-label={`${col.label} · ${index + 1}`}
               aria-invalid={invalid === id || undefined}
               aria-describedby={invalid === id ? "optimization-error" : undefined}
@@ -109,13 +111,13 @@ const EntryRow = memo(function EntryRow({ row, index, cols, prefix, invalid, sho
           </td>
         );
       })}
-      <td role="cell" className="entry-remove">
+      {!readOnly && <td role="cell" className="entry-remove">
         <button type="button" className="button button-icon text-muted-foreground" onClick={() => onRemove(index)}
           data-testid={`${prefix}-${index}-remove`}
           aria-label={lang === "tr" ? `${index + 1}. satırı kaldır` : `Remove row ${index + 1}`}>
           <Trash2 size={14} aria-hidden="true" />
         </button>
-      </td>
+      </td>}
     </tr>
   );
 });
@@ -134,6 +136,7 @@ const RowsTable = memo(function RowsTable({
   filter = "",
   clearFilter,
   invalid,
+  readOnly = false,
 }: RowsTableProps) {
   const { t, lang } = useI18n();
   const showLabels = useSyncExternalStore(watchInlineLabels, inlineLabels, () => false);
@@ -168,7 +171,7 @@ const RowsTable = memo(function RowsTable({
 
   return (
     <div>
-      {!count && <Empty>{term ? (lang === "tr" ? "Filtreye uyan parça yok." : "No parts match this filter.") : (lang === "tr" ? "Başlamak için satır ekleyin." : "Add a row to get started.")}</Empty>}
+      {!count && <Empty>{term ? (lang === "tr" ? "Filtreye uyan parça yok." : "No parts match this filter.") : (readOnly ? (lang === "tr" ? "Sipariş parçaları uygulanmadı." : "Order parts have not been applied.") : lang === "tr" ? "Başlamak için satır ekleyin." : "Add a row to get started.")}</Empty>}
       <div className="table-wrap" hidden={!count}>
         <table className="entry-table tnum" role="table" aria-label={t(prefix === "stock" ? "stocks" : "parts")} data-testid={`${prefix}-table`}>
           <thead>
@@ -178,14 +181,14 @@ const RowsTable = memo(function RowsTable({
                   {c.label}
                 </th>
               ))}
-              <th scope="col"><span className="sr-only">{lang === "tr" ? "Eylemler" : "Actions"}</span></th>
+              {!readOnly && <th scope="col"><span className="sr-only">{lang === "tr" ? "Eylemler" : "Actions"}</span></th>}
             </tr>
           </thead>
           <tbody role="rowgroup">
             {visibleRows.map((index) => (
               <EntryRow key={index} row={rows[index]!} index={index} cols={cols} prefix={prefix}
                 invalid={invalid?.startsWith(`${prefix}-${index}-`) ? invalid : undefined}
-                showLabels={showLabels}
+                showLabels={showLabels} readOnly={readOnly}
                 onEdit={setCell} onRemove={remove} />
             ))}
           </tbody>
@@ -210,7 +213,7 @@ const RowsTable = memo(function RowsTable({
           )}
         </div>
       )}
-      <button
+      {!readOnly && <button
         type="button"
         className={`${btn2} mt-2`}
         onClick={() => {
@@ -222,7 +225,7 @@ const RowsTable = memo(function RowsTable({
       >
         <Plus size={13} />
         {t("add_row")}
-      </button>
+      </button>}
     </div>
   );
 });
@@ -484,6 +487,13 @@ const DEFAULT_PARTS: PartRow[] = [
 ];
 
 export default function Optimize() {
+  const [params] = useSearchParams();
+  const { org } = useWorkspace();
+  const saleId = params.get("sale");
+  return <OptimizeForm key={saleId ? JSON.stringify([org?.org.id, saleId]) : "standalone"} saleId={saleId} />;
+}
+
+function OptimizeForm({ saleId }: { saleId: string | null }) {
   const { t, lang, num, objLabel } = useI18n();
   const { can, org } = useWorkspace();
   const financial = can("cost:read");
@@ -491,7 +501,8 @@ export default function Optimize() {
   const queryClient = useQueryClient();
   const [sp] = useSearchParams();
   const [stocks, setStocks] = useState<StockRow[]>(DEFAULT_STOCKS);
-  const [parts, setParts] = useState<PartRow[]>(DEFAULT_PARTS);
+  const [draftParts, setParts] = useState<PartRow[]>(DEFAULT_PARTS);
+  const [appliedVersion, setAppliedVersion] = useState<number>();
   const [partPage, setPartPage] = useState(0);
   const [partFilter, setPartFilter] = useState("");
   const [undoParts, setUndoParts] = useState<PartRow[] | null>(null);
@@ -516,21 +527,47 @@ export default function Optimize() {
   const [issue, setIssue] = useState<{ message: string; field?: string } | null>(null);
   const pasteButton = useRef<HTMLButtonElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
+  const submitting = useRef(false);
   const pendingRun = useRef<{ signature: string; key: string } | null>(null);
   const orgId = org?.org.id ?? "";
   const allowed = can("job:run");
   const canReadProject = can("project:read");
   const timeMax = Math.min(3600, org?.entitlements.max_time_limit_s ?? 3600);
   const tr = lang === "tr";
-  const saleId = sp.get("sale");
   const sale = useQuery({
     queryKey: ["sale", orgId, saleId],
     enabled: !!(allowed && orgId && saleId),
     queryFn: async ({signal}) => (await api.get<components["schemas"]["Sale"]>(`/inventory/sales/${encodeURIComponent(saleId || "")}`, {
       headers: {"X-Org-Id": orgId}, signal,
     })).data,
+    retry: false,
   });
-  const saleRevision = sale.data?.state === "draft" ? sale.data.revisions.at(-1) : undefined;
+  const currentSale = sale.data?.id === saleId && sale.data.state === "draft" ? sale.data : undefined;
+  const saleRevision = currentSale?.revisions.at(-1);
+  const orderParts = useMemo(() => saleRevision?.lines.map((line) => ({
+    code: line.code, material: line.material, length_mm: String(line.length_units / 100),
+    quantity: String(line.quantity),
+  })) ?? [], [saleRevision]);
+  const validOrder = useMemo(() => orderParts.length > 0 && !validateParts(orderParts).issues.length, [orderParts]);
+  const orderDenied = !allowed || (sale.error instanceof ApiError && [401, 403].includes(sale.error.status));
+  const orderChanged = appliedVersion !== undefined && currentSale?.version !== appliedVersion;
+  const orderState = orderDenied ? "denied" : sale.isLoading || !orgId ? "loading"
+    : sale.isFetching ? "checking" : sale.isError || !currentSale ? "error"
+    : !validOrder ? "empty" : orderChanged ? "changed"
+    : appliedVersion === undefined ? "apply" : "ready";
+  const orderText = {
+    denied: tr ? "Bu rolde siparişten optimizasyon yapamazsınız." : "Your role cannot optimize this order.",
+    loading: tr ? "Sipariş yükleniyor." : "Loading the order.",
+    checking: tr ? "Sipariş revizyonu doğrulanıyor." : "Checking the order revision.",
+    error: tr ? "Sipariş yüklenemedi veya artık taslak durumda değil." : "The order could not be loaded or is no longer a draft.",
+    empty: tr ? "Siparişte geçerli parça yok. Sipariş satırlarını düzeltin." : "The order has no valid parts. Correct its lines.",
+    changed: tr ? "Sipariş revizyonu değişti. Güncel parçaları yeniden uygulayın." : "The order changed. Apply its current parts again.",
+    apply: tr ? "Optimizasyon için sipariş parçalarını uygulayın." : "Apply the order parts before optimizing.",
+    ready: tr ? "Sipariş parçaları hazır. Stok ve kesim kurallarını kontrol edin." : "Order parts are ready. Review stock and cutting rules.",
+  };
+  const orderReady = !saleId || orderState === "ready";
+  const parts = useMemo(() => saleId ? (orderState === "ready" ? orderParts : []) : draftParts,
+    [saleId, orderState, orderParts, draftParts]);
 
   useEffect(() => {
     if (!issue) return;
@@ -588,9 +625,10 @@ export default function Optimize() {
 
   const loadMaterial = (m: Material) => {
     if (getActiveOrg() !== orgId) return false;
-    if ((stocks !== DEFAULT_STOCKS || parts !== DEFAULT_PARTS) && !window.confirm(tr
-      ? "Mevcut stok satırları değiştirilecek ve tüm parçalara katalog malzemesi atanacak. Devam edilsin mi?"
-      : "Replace the current stock rows and assign this material to every part?")) return false;
+    if ((stocks !== DEFAULT_STOCKS || parts !== DEFAULT_PARTS) && !window.confirm(saleId
+      ? (tr ? "Mevcut stok satırları değiştirilecek. Devam edilsin mi?" : "Replace the current stock rows?")
+      : (tr ? "Mevcut stok satırları değiştirilecek ve tüm parçalara katalog malzemesi atanacak. Devam edilsin mi?"
+        : "Replace the current stock rows and assign this material to every part?"))) return false;
     const materialCode = [...m.code];
     const needsShortCode = m.stock_lengths.some((s) => materialCode.length + String(s.length_mm).length + 1 > 64);
     setStocks(
@@ -605,7 +643,7 @@ export default function Optimize() {
         };
       }),
     );
-    setParts(parts.map((p) => ({ ...p, material: m.code })));
+    if (!saleId) setParts(parts.map((p) => ({ ...p, material: m.code })));
     setLoadedMaterial({ id: m.id, code: m.code });
     setPartFilter("");
     setIssue(null);
@@ -619,7 +657,8 @@ export default function Optimize() {
 
   const run = async () => {
     const targetOrg = org?.org.id;
-    if (busy || !targetOrg || !allowed) return;
+    if (submitting.current || !targetOrg || !allowed || !orderReady) return;
+    const stillHere = () => getActiveOrg() === targetOrg && new URLSearchParams(window.location.search).get("sale") === saleId;
     const fail = (message: string, field?: string) => setIssue({ message, field });
     if (projectError) return fail(projectError, "project-select");
     if (projectPending) return fail(loadingProject, "project-select");
@@ -679,11 +718,18 @@ export default function Optimize() {
       return fail(tr ? "Desen başına en az 1, tam sayı girin." : "Enter a whole number of at least one piece per pattern.", "max-pieces-input");
     }
     setIssue(null);
+    submitting.current = true;
     setBusy(true);
     try {
+      if (saleId) {
+        const checked = await sale.refetch({ cancelRefetch: false });
+        if (!stillHere()) return;
+        if (checked.isError || checked.data?.id !== saleId || checked.data.state !== "draft") return fail(orderText.error);
+        if (checked.data.version !== appliedVersion) return fail(orderText.changed);
+      }
       if (projectId) {
         const checked = await linkedProject.refetch({ cancelRefetch: false });
-        if (getActiveOrg() !== targetOrg) return;
+        if (!stillHere()) return;
         if (checked.isError || checked.data?.id !== projectId || checked.data.status !== "active") {
           return fail(checked.data?.status === "archived" ? archivedProject : unavailableProject, "project-select");
         }
@@ -691,6 +737,7 @@ export default function Optimize() {
       const body: JobSubmission = {
         name,
         project_id: projectId || null,
+        ...(saleId && appliedVersion !== undefined ? { sale_binding: { sale_id: saleId, version: appliedVersion } } : {}),
         mode,
         solvers,
         time_limit_s: time,
@@ -729,10 +776,21 @@ export default function Optimize() {
         },
       });
       pendingRun.current = null;
-      nav(`/app/jobs/${data.id}`);
+      if (stillHere()) nav(`/app/jobs/${data.id}`);
     } catch (e) {
-      fail(errMsg(e));
+      if (stillHere()) {
+        if (saleId && e instanceof ApiError && e.status === 409
+          && e.message.startsWith("Order revision changed")) {
+          await sale.refetch({ cancelRefetch: false });
+          fail(orderText.changed);
+        } else if (saleId && e instanceof ApiError && e.status === 503
+          && e.message.startsWith("Order-bound optimization requires")) {
+          fail(tr ? "Sipariş bağlantılı işler için yazılabilir MongoDB replica set gerekir."
+            : "Order-bound optimization requires a writable MongoDB replica set.");
+        } else fail(errMsg(e));
+      }
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };
@@ -786,7 +844,8 @@ export default function Optimize() {
         actions={
           <button type="button"
             onClick={() => void run()}
-            disabled={busy || !can("job:run")}
+            disabled={busy || !allowed || !orderReady}
+            aria-describedby={saleId ? "order-parts-state" : undefined}
             className="button button-primary"
             data-testid="run-optimization-btn"
           >
@@ -796,17 +855,19 @@ export default function Optimize() {
       />
       {busy && <p role="status" className="query-state mb-4">{tr ? "Optimizasyon işi oluşturuluyor…" : "Creating the optimization job…"}</p>}
       {!allowed && <p className="query-state mb-4">{tr ? "Bu rolde optimizasyon çalıştırma yetkiniz yok." : "Your role cannot submit optimization jobs."}</p>}
-      {saleId && allowed && <p className="notice-warning p-3">
-        {saleRevision ? <button type="button" className="button" onClick={() => {
-          setUndoParts(parts);
-          setParts(saleRevision.lines.map((line) => ({code: line.code, material: line.material,
-            length_mm: String(line.length_units / 100), quantity: String(line.quantity)})));
-          setPartFilter(""); setPartPage(0); setIssue(null);
-          if (!name) setName(saleRevision.reference);
-        }}>{tr ? "Sipariş parçalarını yükle" : "Load order parts"} · {saleRevision.reference}</button>
-          : (sale.isLoading ? (tr ? "Sipariş yükleniyor…" : "Loading order…")
-            : tr ? "Taslak sipariş kullanılamıyor." : "Draft order unavailable.")}
-      </p>}
+      {saleId && <div className="notice-warning p-3">
+        <p id="order-parts-state" role="status" data-testid="order-parts-state">{orderText[orderState]}</p>
+        {(orderState === "apply" || orderState === "changed") && currentSale && saleRevision && (
+          <button type="button" className="button" data-testid="order-apply" disabled={busy} onClick={() => {
+            setAppliedVersion(currentSale.version);
+            setPartFilter(""); setPartPage(0); setIssue(null);
+            if (!name) setName(saleRevision.reference);
+          }}>{tr ? "Sipariş parçalarını uygula" : "Apply order parts"} · {saleRevision.reference}</button>
+        )}
+        {orderState === "error" && <button type="button" className="button" onClick={() => void sale.refetch()}>
+          {tr ? "Siparişi yeniden yükle" : "Reload order"}
+        </button>}
+      </div>}
       {error}
       <nav className="builder-nav" aria-label={tr ? "Girdi bölümleri" : "Input sections"}>
         {sections.map(([id, name], i) => <a key={id} href={`#${id}`}><span aria-hidden="true">{i + 1}</span>{t(name)}</a>)}
@@ -858,7 +919,7 @@ export default function Optimize() {
             description={tr ? "Uzunluk milimetre, adet tam sayı olarak girilir." : "Enter lengths in millimetres and quantities as whole numbers."}
             testId="parts-panel"
             actions={
-              <button type="button" ref={pasteButton}
+              !saleId && <button type="button" ref={pasteButton}
                 className={btn2}
                 onClick={() => setPaste(true)}
                 data-testid="paste-parts-btn"
@@ -874,7 +935,7 @@ export default function Optimize() {
                   placeholder={tr ? "Kod veya malzeme ara" : "Find code or material"}
                   value={partFilter} onChange={(event) => { setPartFilter(event.target.value); setPartPage(0); }} />
               </label>
-              {undoParts && <button type="button" className="button" onClick={() => {
+              {!saleId && undoParts && <button type="button" className="button" onClick={() => {
                 setParts(undoParts); setUndoParts(null); setPartFilter(""); setPartPage(0);
               }}>{tr ? "Yapıştırmayı geri al" : "Undo paste"}</button>}
             </div>
@@ -889,6 +950,7 @@ export default function Optimize() {
               invalid={issue?.field}
               prefix="part"
               blank={PartTableRow}
+              readOnly={Boolean(saleId)}
             />
           </Panel>
           <Panel title={`3 · ${t("rules")}`} id="cut-rules" testId="rules-panel">
@@ -1086,12 +1148,12 @@ export default function Optimize() {
           {(!stocks.length || !parts.length || !partSummary.valid) && <p className="notice-warning mt-4 rounded-md p-2 text-sm">
             {tr ? "Stok, parça ve adet alanlarını kontrol edin." : "Check the stock, part and quantity fields."}
           </p>}
-          <button className="button button-primary mt-4 w-full" type="button" disabled={busy || !allowed} onClick={() => void run()}>
+          <button className="button button-primary mt-4 w-full" type="button" disabled={busy || !allowed || !orderReady} aria-describedby={saleId ? "order-parts-state" : undefined} onClick={() => void run()}>
             <Play size={16} aria-hidden="true" />{busy ? (tr ? "Gönderiliyor…" : "Submitting…") : t("run")}
           </button>
         </Panel>
       </div>
-      <PasteDialog open={paste} rowCount={parts.length} onClose={() => setPaste(false)}
+      <PasteDialog open={!saleId && paste} rowCount={parts.length} onClose={() => setPaste(false)}
         restoreFocus={() => pasteButton.current?.focus()} onApply={(rows) => {
           setUndoParts(parts); setParts(rows); setPartFilter(""); setPartPage(0); setIssue(null);
         }} />

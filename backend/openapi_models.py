@@ -460,7 +460,14 @@ class JobSummaryOut(BaseModel):
     result: Optional[JobResultOut] = None
 
 
+class OrderSnapshotOut(BaseModel):
+    sale_id: str
+    version: int
+    demand_hash: str
+
+
 class JobOut(BaseModel):
+    sale_binding: OrderSnapshotOut | None = None
     id: str
     org_id: str
     name: str

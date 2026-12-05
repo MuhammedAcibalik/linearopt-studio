@@ -14,6 +14,7 @@ from core import Principal, Repo, require
 from inventory import InventoryStore, identity
 from production import pattern_manifest, pattern_snapshot, progress
 from openapi_models import ERROR_RESPONSES
+from order_binding import ORDER_CHANGED, canonical_demand, validate_order_binding
 from optimization.certification import Uncertified
 from presentation import stock_id
 from recovery_integrity import verify_stored_result
@@ -448,15 +449,23 @@ async def approve_production(body: ApproveIn, key: idempotency, p: Principal = D
         raise HTTPException(403, "Commercial order linking requires project:write")
 
     async def prepare():
-        job = await Repo("jobs", p).get(body.job_id, {"state": 1, "canonical": 1, "result": 1, "project_id": 1})
+        job = await Repo("jobs", p).get(body.job_id, {"state": 1, "canonical": 1, "result": 1, "project_id": 1, "sale_binding": 1})
+        binding = job.get("sale_binding")
+        if binding and body.sale_id != binding["sale_id"]:
+            raise HTTPException(409, "The plan must be released to its original order.")
         verified = await run_in_threadpool(verified_stock, job, body.assignments)
         if body.sale_id:
             doc = await store.read(f"sales.{body.sale_id}")
             sale = doc.get("sales", {}).get(body.sale_id)
             if not sale:
                 raise HTTPException(404, "Commercial order not found")
-            demanded = {(p["code"], p["material"], p["l"]): p["d"] for p in job["canonical"]["parts"]}
-            if demanded != {(p["code"], p["material"], p["length_units"]): p["quantity"] for p in sale["revisions"][-1]["lines"]}:
+            if binding:
+                digest = validate_order_binding(sale, binding, job["canonical"])
+                if digest != binding.get("demand_hash"):
+                    raise HTTPException(409, ORDER_CHANGED)
+            elif canonical_demand(job["canonical"]) != sorted(
+                (line["code"], line["material"], line["length_units"], line["quantity"]) for line in sale["revisions"][-1]["lines"]
+            ):
                 raise HTTPException(422, "Optimization input does not match the commercial order revision")
             verified.update(sale_id=body.sale_id, sale_version=sale["version"])
         return {"job_id": body.job_id, "project_id": job.get("project_id"), **verified}

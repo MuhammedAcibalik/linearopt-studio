@@ -14,6 +14,7 @@ import core
 from cutting_reports import Pdf, ReportLimit, Workbook, XLSX, summary_rows
 from inventory import InventoryStore, identity as inventory_identity
 from job_store import JobStore, request_fingerprint, submission_id
+from order_binding import OrderSelection, submit_order_job
 from throttling import Throttle
 
 from core import Principal, Repo, audit, db, now_iso, require
@@ -74,6 +75,7 @@ def failure_injection_enabled():
 class JobIn(BaseModel):
     name: str = Field(default="", max_length=160)
     project_id: Optional[str] = None
+    sale_binding: OrderSelection | None = None
     problem: ProblemIn
     mode: Literal["fast", "exact", "adaptive", "portfolio"] = "exact"
     solvers: List[Literal["exact", "ortools", "highs", "cg"]] = Field(default_factory=list)
@@ -108,19 +110,28 @@ async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
            "pricing_status": presentation.stock_price_coverage(problem["stocks"]),
            "state": "VALIDATING", "attempt": 0, "cancel_requested": False, "events": [], "created_at": ts,
            "updated_at": ts, "idempotency_key": idempotency_key}
+    if body.sale_binding:
+        if any(p.quantity == 0 for p in body.problem.parts):
+            raise HTTPException(422, "Order-bound demand must contain only positive quantities.")
+        job["sale_binding"] = body.sale_binding.model_dump()
     try:
         cp = canonicalize(body.problem)
         job.update({"canonical": cp, "problem_hash": cp["hash"], "state": "QUEUED", "queued_at": ts})
     except (InvalidInput, UnsupportedConstraint) as e:
+        if body.sale_binding:
+            raise HTTPException(422, "Order-bound optimization input is invalid.") from None
         status = "INVALID_INPUT" if isinstance(e, InvalidInput) else "UNSUPPORTED_CONSTRAINT"
         job.update({"state": "COMPLETED", "result_status": status, "completed_at": ts,
                     "result": {"status": status, "diagnostics": [str(e)]}})
     try:
         # PyMongo is thread-safe; use the same database binding as the API, off its event loop.
         await run_in_threadpool(Throttle(core.sync_db).take, p.user_id, "job-requests", 120)
-        await run_in_threadpool(Throttle(core.sync_db).take, p.user_id, "job-admissions", 20, 60, job["id"])
-        job = await run_in_threadpool(JobStore(core.sync_db).submit, job, request_fingerprint(body, job.get("canonical")),
-                                     p.user_id, financial)
+        fingerprint = request_fingerprint(body, job.get("canonical"))
+        if body.sale_binding:
+            job = await run_in_threadpool(submit_order_job, core.sync_db, job, fingerprint, p.user_id, financial)
+        else:
+            await run_in_threadpool(Throttle(core.sync_db).take, p.user_id, "job-admissions", 20, 60, job["id"])
+            job = await run_in_threadpool(JobStore(core.sync_db).submit, job, fingerprint, p.user_id, financial)
     except PyMongoError:
         raise HTTPException(503, "Submission outcome unavailable; retry with the same idempotency key") from None
     await audit(p, "job.submit", "job", job["id"], detail={"mode": job["mode"]})

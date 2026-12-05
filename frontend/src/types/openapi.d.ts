@@ -1224,6 +1224,7 @@ export interface components {
             problem: components["schemas"]["ProblemIn"];
             /** Project Id */
             project_id?: string | null;
+            sale_binding?: components["schemas"]["OrderSelection"] | null;
             /** Solvers */
             solvers?: ("exact" | "ortools" | "highs" | "cg")[];
             /**
@@ -1300,6 +1301,7 @@ export interface components {
             queued_at?: string | null;
             result?: components["schemas"]["JobResultOut"] | null;
             result_status?: components["schemas"]["ResultStatus"] | null;
+            sale_binding?: components["schemas"]["OrderSnapshotOut"] | null;
             /** Solvers */
             solvers?: components["schemas"]["SolverKey"][] | null;
             /** Stage */
@@ -1405,6 +1407,7 @@ export interface components {
             queued_at?: string | null;
             result?: components["schemas"]["JobResultOut"] | null;
             result_status?: components["schemas"]["ResultStatus"] | null;
+            sale_binding?: components["schemas"]["OrderSnapshotOut"] | null;
             /** Solvers */
             solvers?: components["schemas"]["SolverKey"][] | null;
             /** Stage */
@@ -1683,6 +1686,22 @@ export interface components {
             revision: number;
             /** Total */
             total: number;
+        };
+        /** OrderSelection */
+        OrderSelection: {
+            /** Sale Id */
+            sale_id: string;
+            /** Version */
+            version: number;
+        };
+        /** OrderSnapshotOut */
+        OrderSnapshotOut: {
+            /** Demand Hash */
+            demand_hash: string;
+            /** Sale Id */
+            sale_id: string;
+            /** Version */
+            version: number;
         };
         /** OrgIn */
         OrgIn: {

@@ -12,6 +12,7 @@ from job_store import JobStore, ACTIVE, PROTOCOL, lease_deadline
 from project_store import ProjectStore
 from organization_store import OrganizationStore, valid_account, valid_intent
 from inventory import valid_inventory
+from order_binding import valid_restored_binding
 from inventory_archive import ReceiptLookup, valid_segments
 from inventory_partition import COLLECTION as INVENTORY_RECORDS, restored_inventory
 from production import pattern_snapshot
@@ -125,6 +126,8 @@ def validate(database):
         for doc in database[collection].find({}):
             if doc.get("org_id") not in orgs: defect("orphan_"+collection)
             if collection == "jobs":
+                if not valid_restored_binding(database, doc):
+                    defect("order_job_snapshot")
                 if doc.get("project_id") and not database.projects.find_one({"org_id":doc["org_id"],"id":doc["project_id"]}):
                     defect("cross_tenant_project")
                 if doc.get("worker_protocol", PROTOCOL) > PROTOCOL: defect("worker_protocol")
@@ -151,6 +154,8 @@ def validate(database):
                 job=doc.get("job",{})
                 if not doc.get("tombstone") and (job.get("org_id") != doc["org_id"] or job.get("id") != doc["id"]):
                     defect("submission_identity")
+                if not doc.get("tombstone") and not valid_restored_binding(database, job):
+                    defect("order_submission_snapshot")
                 if doc.get("request_hash_version",3)>3: defect("request_identity_protocol")
             elif collection == "project_operations":
                 result=doc.get("result") or {}

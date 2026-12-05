@@ -24,7 +24,7 @@ type Handoff = components["schemas"]["ProductionHandoff"];
 
 const btn2 = "button";
 
-function Production({ id, orgId }: { id: string; orgId: string }) {
+function Production({ id, orgId, saleId }: { id: string; orgId: string; saleId?: string }) {
   const { lang, mm, num } = useI18n();
   const { can } = useWorkspace();
   const tr = lang === "tr";
@@ -54,7 +54,7 @@ function Production({ id, orgId }: { id: string; orgId: string }) {
   });
   const sales = useQuery({
     queryKey: ["sales", orgId],
-    enabled: open && !!data && !order,
+    enabled: open && !!data && !order && !saleId,
     queryFn: async ({ signal }) => (await api.get<components["schemas"]["SalesPage"]>("/inventory/sales", {
       headers: {"X-Org-Id": orgId}, signal,
     })).data,
@@ -149,7 +149,7 @@ function Production({ id, orgId }: { id: string; orgId: string }) {
               return;
             }
           }
-          const sale = values.get("sale_id");
+          const sale = saleId || values.get("sale_id");
           void save(root, { job_id: id, assignments, ...(sale ? {sale_id: sale} : {}) });
         }}>
           <Field label={tr ? "Depo konumu" : "Stock location"}>
@@ -159,7 +159,8 @@ function Production({ id, orgId }: { id: string; orgId: string }) {
                 <option key={location}>{location}</option>)}
             </select>
           </Field>
-          {sales.data?.items.some((sale) => sale.state === "draft") && <Field label={tr ? "Ticari sipariş" : "Sales order"}>
+          {saleId && <p>{tr ? "Plan yalnız bağlı sipariş revizyonuna aktarılır." : "This plan is released to its bound order revision."}</p>}
+          {!saleId && sales.data?.items.some((sale) => sale.state === "draft") && <Field label={tr ? "Ticari sipariş" : "Sales order"}>
             <select className={inp} name="sale_id"><option value="">—</option>
               {sales.data.items.filter((sale) => sale.state === "draft").map((sale) =>
                 <option key={sale.id} value={sale.id}>{sale.revisions.at(-1)?.reference}</option>)}
@@ -712,7 +713,7 @@ export default function JobDetail() {
       )}
       {!terminal && <Live job={job} />}
       {orgId && job.state === "COMPLETED" && r?.verification?.valid && can("job:run") && can("material:write") &&
-        <Production key={`${orgId}:${id}`} id={id} orgId={orgId} />}
+        <Production key={`${orgId}:${id}`} id={id} orgId={orgId} saleId={job.sale_binding?.sale_id} />}
       {r?.diagnostics && r.diagnostics.length > 0 && (
         <div
           className="mb-5 rounded-md border border-[var(--warning-soft)] bg-[var(--warning-soft)] p-3 text-sm text-[var(--warning)]"
