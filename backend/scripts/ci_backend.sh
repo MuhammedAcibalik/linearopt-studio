@@ -72,7 +72,7 @@ fi
     WORKER_EVIDENCE_PATH="$RUNNER_TEMP/worker-measurements.json" \
     MATH_ORACLE_EVIDENCE_PATH="$RUNNER_TEMP/math-oracle.json" \
     /tmp/linearopt-ci-python/bin/python -m pytest tests/test_authorization.py tests/test_data_integrity.py tests/test_inventory.py tests/test_inventory_receipts.py \
-      tests/test_optimization.py tests/test_solver_integration.py tests/test_sparse_plan.py tests/test_integer_pricing.py tests/test_infeasibility_replay.py tests/test_worker_reliability.py tests/test_mathematical_oracle.py \
+      tests/test_optimization.py tests/test_solver_integration.py tests/test_sparse_plan.py tests/test_integer_pricing.py tests/test_infeasibility_replay.py tests/test_infeasibility_view.py tests/test_worker_reliability.py tests/test_mathematical_oracle.py \
       tests/test_proof_adversarial.py tests/test_performance_algorithms.py tests/test_exact_multiplicity.py tests/test_exact_wide.py tests/test_exact_fill_core.py tests/test_exact_runtime.py tests/test_exact_resource_efficiency.py tests/test_exact_universe.py \
       tests/test_operational_integrity.py tests/test_operational_security.py tests/test_disaster_recovery.py \
       tests/test_organization_entitlements.py tests/test_staging_gates.py tests/test_soak_reliability.py \
@@ -96,7 +96,7 @@ ElementTree.ElementTree(report).write(directory / "backend-results.xml", encodin
 PYTHON
     if [ "$test_status" -ne 0 ]; then exit "$test_status"; fi
     if [ "${RUN_INVENTORY_REPLICA_TESTS:-0}" = 1 ]; then
-      /tmp/linearopt-ci-python/bin/python -m pytest tests/test_inventory_partition.py \
+      /tmp/linearopt-ci-python/bin/python -m pytest tests/test_inventory_partition.py tests/test_order_binding.py \
         -q --tb=short -p no:cacheprovider --junitxml="$RUNNER_TEMP/inventory-replica.xml"
     fi
     if [ "${RUN_PERF_BENCHMARK:-0}" = 1 ]; then

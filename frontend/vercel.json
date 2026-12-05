@@ -34,7 +34,8 @@
       "codex/task-015s-anytime-primal-intelligence": false,
       "codex/task-015t-industrial-scale-intelligence": false,
       "codex/task-015u-proof-driven-intelligence": false,
-      "codex/task-017-engineering-program": false
+      "codex/task-017-engineering-program": false,
+      "codex/task-018-p02-r-industrial-pilot-remediation": false
     }
   },
   "rewrites": [

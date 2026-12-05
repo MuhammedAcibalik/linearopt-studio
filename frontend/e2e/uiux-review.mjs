@@ -346,9 +346,21 @@ try {
     });
     await open("optimize");
     await page.getByTestId("paste-parts-btn").click();
-    await page.getByLabel("CSV or XLSX file").setInputFiles({ name: "parts.csv", mimeType: "text/csv",
-      buffer: Buffer.from("code,length_mm,quantity\nFILE-01,71.25,3") });
-    await expect(page.getByText(/FILE-01 · 71.25 mm/)).toBeVisible();
+    const uploadParts = async () => {
+      const [chooser] = await Promise.all([
+        page.waitForEvent("filechooser"),
+        page.getByRole("button", { name: "Choose CSV or XLSX" }).click(),
+      ]);
+      await chooser.setFiles({ name: "ölçü-listesi.csv", mimeType: "text/csv",
+        buffer: Buffer.from("code,length_mm,quantity\nFILE-01,71.25,3") });
+      await expect(page.getByText(/FILE-01 · 71.25 mm/)).toBeVisible();
+      await expect(page.getByTestId("part-file-name")).toHaveText("ölçü-listesi.csv");
+    };
+    await uploadParts();
+    await page.getByRole("button", { name: "Remove file" }).click();
+    await expect(page.getByTestId("part-file-name")).toHaveText("No file selected.");
+    await expect(page.getByRole("button", { name: "Choose CSV or XLSX" })).toBeFocused();
+    await uploadParts();
     if (phase === "after") await page.screenshot({ path: path.join(evidence, "import-preview.png") });
     await page.getByTestId("paste-apply").click();
     await expect(page.getByTestId("part-0-quantity")).toHaveValue("3");

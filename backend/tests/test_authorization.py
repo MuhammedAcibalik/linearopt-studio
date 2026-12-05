@@ -120,11 +120,11 @@ class SessionHeaders(dict):
 
 @pytest.fixture
 def api(monkeypatch, mongo_store):
-    sync, name = mongo_store
+    sync, name, mongo_uri = mongo_store
     db = sync[name]
     for collection in db.list_collection_names():
         db[collection].delete_many({})
-    async_client = AsyncMongoClient(TEST_URI)
+    async_client = AsyncMongoClient(mongo_uri)
     for module in (core, server):
         monkeypatch.setattr(module, "sync_db", db)
     for module in [core, server, account, admin, jobs, materials, projects, team]:
@@ -187,14 +187,15 @@ def api(monkeypatch, mongo_store):
 
 
 @pytest.fixture(scope="session")
-def mongo_store():
+def mongo_store(request):
+    mongo_uri = getattr(request, "param", TEST_URI)
     name = "linearopt_authz_test_"+uuid.uuid4().hex
-    sync = MongoClient(TEST_URI, serverSelectionTimeoutMS=3000)
+    sync = MongoClient(mongo_uri, serverSelectionTimeoutMS=3000)
     try:
         sync.admin.command("ping")
         for collection, indexes in server.INDEXES.items():
             sync[name][collection].create_indexes(indexes)
-        yield sync, name
+        yield sync, name, mongo_uri
     finally:
         assert name.startswith("linearopt_authz_test_")
         sync.drop_database(name)

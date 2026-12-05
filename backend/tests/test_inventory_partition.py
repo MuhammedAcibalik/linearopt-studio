@@ -3,6 +3,7 @@ import asyncio
 from collections import Counter
 import os
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -17,7 +18,9 @@ from inventory_archive import ReceiptLookup, valid_segments
 from inventory_partition import COLLECTION, PartitionedInventory, restored_inventory
 from storage_schema import INDEXES
 
-URI = "mongodb://127.0.0.1:27028/?replicaSet=lo017"
+URI = os.getenv("INVENTORY_REPLICA_TEST_URI", "mongodb://127.0.0.1:27028/?replicaSet=lo017")
+if urlsplit(URI).hostname not in {"127.0.0.1", "localhost"} or urlsplit(URI).port != 27028:
+    raise RuntimeError("Inventory replica tests require the dedicated local replica set")
 pytestmark = pytest.mark.skipif(os.getenv("RUN_INVENTORY_REPLICA_TESTS") != "1",
                                reason="explicit isolated replica-set qualification lane")
 
