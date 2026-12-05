@@ -13,7 +13,7 @@ from hashlib import sha256
 from itertools import product
 import os
 import json
-from math import ceil
+from math import ceil, gcd
 import time
 from threading import Lock
 
@@ -201,6 +201,51 @@ def relaxation_bounds(cp):
         out["scrap_length"] = max(0, out["total_stock_length"] - sum(p["l"] * p["d"] for p in cp["parts"]))
         out["reusable_remnant"] = 0
     return {o: out[o] for o in cp["objectives"]}
+
+
+def _stock_lattice_lower(cp, checkpoint):
+    """Cover raw demand by independently bounded bar loads and finite stock."""
+    from .bounds import _cover_count
+
+    if len(cp["parts"]) > 2000 or len(cp["stocks"]) > 200:
+        return None
+    groups = {}
+    for part in cp["parts"]:
+        group = groups.setdefault(part["material"], {})
+        group[part["l"]] = group.get(part["l"], 0) + part["d"]
+    k = cp["rules"]["k"]
+    offers = {material: [] for material in groups}
+    for stock in cp["stocks"]:
+        checkpoint()
+        group = groups.get(stock["material"])
+        if not group or stock["avail"] == 0:
+            continue
+        capacity = stock["C"]
+        lengths = [length for length in group if length + k <= capacity]
+        if not lengths:
+            continue
+        # At n pieces, the raw span is <= min(n*longest, C-n*k).
+        # Its continuous maximum is at the intersection of those lines.
+        # With an integer n, the adjacent clipped counts bound every load.
+        longest = max(lengths)
+        top = min(capacity // (min(lengths) + k), sum(group[length] for length in lengths),
+                  cp["constraints"].get("max_pieces_per_pattern", capacity))
+        pivot = capacity // (longest + k)
+        cardinalities = (max(1, min(top, pivot)), max(1, min(top, pivot + 1)))
+        upper = max(min(n * longest, capacity - n * k) for n in cardinalities)
+        unit = gcd(*lengths)
+        upper -= upper % unit
+        if upper:
+            offers[stock["material"]].append((upper, 0, stock["avail"]))
+    total = 0
+    for material, lengths in groups.items():
+        checkpoint()
+        demand = sum(length * quantity for length, quantity in lengths.items())
+        bound = _cover_count(offers[material], demand)
+        if bound is None:
+            return None  # This format has no infeasibility authority.
+        total += bound
+    return total
 
 
 def _legacy_relaxation_bounds(cp):
@@ -455,6 +500,13 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
             _require(certificate["bounds"] == (_legacy_relaxation_bounds(cp) if kind == "relaxation/v1" else relaxation_bounds(cp)))
             checkpoint()
             return certificate["bounds"]
+        if kind == "stock-lattice/v1":
+            _require(set(certificate) == {"format", "canonical_hash", "value"} and "stock_count" in cp["objectives"]
+                     and integer(certificate["value"]))
+            lower = _stock_lattice_lower(cp, checkpoint)
+            _require(lower is not None and lower == certificate["value"])
+            checkpoint()
+            return {"stock_count": lower}
         if kind == "affine-purchase/v1":
             return _check_affine_purchase(cp, certificate, checkpoint)
         if kind == "affine-purchase-prefix/v1":
@@ -640,7 +692,7 @@ def _assess_checked(cp, checked, key):
             impossible = True
         elif kind == "bellman/v1":
             vectors.append(tuple(value))
-        elif kind in ("relaxation/v1", "relaxation/v2", "affine-purchase/v1",
+        elif kind in ("relaxation/v1", "relaxation/v2", "stock-lattice/v1", "affine-purchase/v1",
                       "support-cover/v1", "price-penalty/v1", "branch-price-primary/v1", "branch-price-primary/v2"):
             for o, v in value.items():
                 lower[o] = max(lower.get(o, v), v)
@@ -810,6 +862,27 @@ def replay_on_primal(cp, proof, key, deadline, is_cancelled):
     """Rebuild the receipt for a changed primal from the original witnesses."""
     assessment = evaluate_certificates(cp, proof["certificates"], key, deadline, is_cancelled)
     return _finish_proof(cp, dict(proof), key, assessment, proof["rejected_evidence"])
+
+
+def stock_lattice_probe(cp, initial, key, deadline, is_cancelled):
+    """Offer a bound to the normal evidence pipeline and advance only a checked prefix."""
+    if "stock_count" not in cp["objectives"] or initial["guarantee"] == "independent_infeasibility":
+        return initial, None
+    try:
+        value = _stock_lattice_lower(cp, lambda: _check_work(deadline, is_cancelled))
+        if value is None or value <= initial["certificates"][0]["bounds"]["stock_count"]:
+            return initial, None
+        if key is not None and value > key[cp["objectives"].index("stock_count")]:
+            return initial, None
+        certificate = {"format": "stock-lattice/v1", "canonical_hash": cp["hash"], "value": value}
+        certificates = [*initial["certificates"], certificate]
+        assessment = evaluate_certificates(cp, certificates, key, deadline, is_cancelled)
+        updated = {**initial, "certificates": certificates}
+        if key is not None and assessment["levels_proven"] == len(key):
+            return updated, _finish_proof(cp, dict(updated), key, assessment, [])
+        return updated, None
+    except (Uncertified, MemoryError):
+        return initial, None
 
 
 def _stock_count_profits(cp):

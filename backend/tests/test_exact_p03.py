@@ -1,6 +1,9 @@
 from copy import deepcopy
 
-from optimization import exact_engine, exact_p03, exact_t_sparse, hub
+import pytest
+
+from independent_cutting_oracle import case, solve
+from optimization import certification, exact_engine, exact_p03, exact_t_sparse, hub
 from optimization.canonical import ProblemIn, canonicalize
 
 
@@ -61,3 +64,53 @@ def test_invalid_grouped_plan_never_reaches_the_publisher(monkeypatch):
     })
     plan, stats = exact_p03.improve(cp, None, 10)
     assert plan is None and stats["outcome"] == "invalid_grouped_candidate"
+
+
+def test_lattice_witness_against_independent_piece_oracle():
+    checked = 0
+    for index in range(0, 3072, 23):
+        raw = {**case(index), "objectives": ["stock_count"]}
+        cp = canonicalize(ProblemIn(**raw))
+        expected = solve(raw)
+        bound = certification._stock_lattice_lower(cp, lambda: None)
+        if expected["key"] is not None:
+            assert bound is not None and bound <= expected["values"]["stock_count"]
+            witness = {"format": "stock-lattice/v1", "canonical_hash": cp["hash"], "value": bound}
+            assert certification.check_certificate(cp, witness) == {"stock_count": bound}
+            checked += 1
+    assert checked >= 50
+
+
+def lattice_case():
+    return canonicalize(ProblemIn(
+        stocks=[{"code": "SHORT", "length_mm": 100, "quantity": 1}, {"code": "LONG", "length_mm": 120}],
+        parts=[{"code": "P", "length_mm": 20, "quantity": 14}],
+        rules={"kerf_mm": 1}, objectives=["stock_count"],
+    ))
+
+
+def test_lattice_keeps_kerf_and_finite_stock_and_can_prove_incumbent():
+    cp = lattice_case()
+    initial = certification.initial_proof(cp)
+    assert initial["certificates"][0]["bounds"]["stock_count"] == 3
+    witness = {"format": "stock-lattice/v1", "canonical_hash": cp["hash"], "value": 3}
+    assert certification.check_certificate(cp, witness) == {"stock_count": 3}
+    cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 100}],
+                               parts=[{"code": "P", "length_mm": 20, "quantity": 20}],
+                               rules={"kerf_mm": 1}, objectives=["stock_count"]))
+    initial = certification.initial_proof(cp)
+    updated, proof = certification.stock_lattice_probe(cp, initial, (5,), None, lambda: False)
+    assert updated["certificates"][-1]["value"] == 5
+    assert proof["guarantee"] == "independent_global"
+    assert proof["levels_proven"] == 1
+
+
+@pytest.mark.parametrize("patch", [
+    {"value": 4}, {"value": True}, {"canonical_hash": "0" * 64},
+    {"format": "stock-lattice/v2"}, {"unexpected_field": 0},
+])
+def test_lattice_witness_rejects_wrong_value_hash_and_schema(patch):
+    cp = lattice_case()
+    witness = {"format": "stock-lattice/v1", "canonical_hash": cp["hash"], "value": 3, **patch}
+    with pytest.raises(certification.Uncertified):
+        certification.check_certificate(cp, witness)
