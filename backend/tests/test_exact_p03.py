@@ -5,6 +5,7 @@ import pytest
 from independent_cutting_oracle import case, solve
 from optimization import certification, exact_engine, exact_p03, exact_t_sparse, hub
 from optimization.canonical import ProblemIn, canonicalize
+from optimization.solver_process import EXACT_P03_RESEARCH_MODE, EXACT_RESEARCH_ENV, exact_research_mode
 
 
 def repeated_problem(objectives=("stock_count",)):
@@ -114,3 +115,37 @@ def test_lattice_witness_rejects_wrong_value_hash_and_schema(patch):
     witness = {"format": "stock-lattice/v1", "canonical_hash": cp["hash"], "value": 3, **patch}
     with pytest.raises(certification.Uncertified):
         certification.check_certificate(cp, witness)
+
+
+@pytest.mark.parametrize("key", ["LINEAROPT_MANAGED_ROLE", "CLERK_SECRET_KEY", "CLERK_PUBLISHABLE_KEY"])
+def test_research_mode_rejects_managed_or_live_identity(key, monkeypatch):
+    monkeypatch.setenv(EXACT_RESEARCH_ENV, EXACT_P03_RESEARCH_MODE)
+    monkeypatch.setenv(key, {"LINEAROPT_MANAGED_ROLE": "worker", "CLERK_SECRET_KEY": "sk_live_stub",
+                            "CLERK_PUBLISHABLE_KEY": "pk_live_stub"}[key])
+    assert exact_research_mode() is None
+
+
+def test_opt_in_hub_proves_lattice_candidate_and_preserves_default(monkeypatch):
+    cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 100}],
+                               parts=[{"code": f"P{i}", "length_mm": 20, "quantity": 20} for i in range(30)],
+                               rules={"kerf_mm": 1}, objectives=["stock_count"]))
+    monkeypatch.delenv(EXACT_RESEARCH_ENV, raising=False)
+    default = hub.run(cp, time_limit=2)
+    assert "p03" not in default["strategy"]
+    assert all(c["format"] != "stock-lattice/v1" for c in default["certification"]["certificates"])
+    monkeypatch.setenv(EXACT_RESEARCH_ENV, EXACT_P03_RESEARCH_MODE)
+    result = hub.run(cp, time_limit=2)
+    assert result["attempts"] == []
+    assert result["status"] == "GLOBAL_OPTIMAL"
+    assert result["verification"]["objective_values"]["stock_count"] == 150
+    assert certification.verify_result(cp, result)
+
+
+def test_opt_in_retains_valid_incumbent_on_exact_child_failure(monkeypatch):
+    monkeypatch.setenv(EXACT_RESEARCH_ENV, EXACT_P03_RESEARCH_MODE)
+    cp = repeated_problem()
+    result = hub.run(cp, time_limit=3, requested=["exact"], inject={"exact": "crash"})
+    assert result["verification"]["valid"]
+    assert result["best_solver"] == "constructive"
+    assert result["attempts"][0]["outcome"] == "crashed"
+    assert certification.verify_result(cp, result)

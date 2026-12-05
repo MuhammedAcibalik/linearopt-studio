@@ -12,7 +12,9 @@ from tempfile import TemporaryDirectory
 from . import certification, exact_engine, physical, verifier, primal, sparse_plan
 from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
-from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE, EXACT_UNIFIED_RESEARCH_MODE, INDUSTRIAL_RESEARCH_MODES, AFFINE_RESEARCH_MODES, exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
+from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE,
+                             EXACT_P03_RESEARCH_MODE, UNIFIED_RESEARCH_MODES, INDUSTRIAL_RESEARCH_MODES,
+                             AFFINE_RESEARCH_MODES, exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
                              linux_metrics, own_metrics, private_json, signal_name)
 
 HUB_VERSION = "lo-solver-hub/0.4.0"
@@ -115,7 +117,7 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
             "memo_entries", "memo_limit", "bound_cache_hits", "bound_cache_misses",
             "q_purchase_outcome", "q_sparse_recoveries", "r_route", "r_decision",
             "r_candidate", "r_compact_recovered", "s_candidate", "s_neighborhood",
-            "residual_candidate", "arc_candidate", "arc_nodes", "arc_arcs") if k in res}
+            "residual_candidate", "arc_candidate", "arc_nodes", "arc_arcs", "p03") if k in res}
         diagnostics.update(solve_s=solve_s, process_setup_s=round(solving - started, 6),
                            mailbox_write_started_ns=time.monotonic_ns())
         if research:
@@ -412,7 +414,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     limit = min(time_limit, 10) if mode == "fast" else time_limit
     research_mode = exact_research_mode()
     use_exact_research = research_mode is not None
-    use_unified = research_mode == EXACT_UNIFIED_RESEARCH_MODE
+    use_unified = research_mode in UNIFIED_RESEARCH_MODES
+    use_p03 = research_mode == EXACT_P03_RESEARCH_MODE
     use_u_proof = research_mode in AFFINE_RESEARCH_MODES
     industrial_primal = research_mode in INDUSTRIAL_RESEARCH_MODES
     construct_budget = min(5, time_limit)
@@ -472,6 +475,16 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     res["timings"]["selection_s"] = round(time.monotonic() - select_started, 4)
     res["strategy"] = {"selected": chosen, "incompatible": incompatible, "rationale": rationale,
                        "unavailable": [{"solver": k, "reason": r} for k, r in UNAVAILABLE.items()]}
+    lattice_proof = None
+    if use_p03:
+        from .exact_p03 import classify
+
+        res["strategy"]["p03"] = classify(cp, limit)
+        probe_started = time.monotonic()
+        if not inject:
+            initial, lattice_proof = certification.stock_lattice_probe(
+                cp, initial, inc_key, min(t0 + limit, deadline - .65, probe_started + .075), is_cancelled)
+        res["timings"]["p03_lattice_s"] = round(time.monotonic() - probe_started, 6)
     purchase_witness = None
     proof_on_improvement = use_u_proof and not inject and not requested
     if use_u_proof:
@@ -497,7 +510,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     if candidates and not inject and not requested and not is_cancelled():
         probe_started = time.monotonic()
         best = min(candidates, key=lambda c: c["key"])
-        proof = proof_probe(best["key"]) if proof_on_improvement else None
+        proof = lattice_proof or (proof_probe(best["key"]) if proof_on_improvement else None)
         if proof is None:
             proof = certification.early_stock_proof(
                 cp, initial, best["key"], min(t0 + time_limit, probe_started + certification.CONDITIONAL_SECONDS),
@@ -543,7 +556,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         if isinstance(inc, sparse_plan.SparsePlan):
             if industrial_primal and key == "highs":
                 solver_incumbent = None  # HiGHS does not consume an incumbent.
-            elif not industrial_primal or key != "cg":
+            elif (not industrial_primal or key != "cg") and not (use_p03 and key == "exact"):
                 solver_incumbent = inc.dense()
         p = ctx.Process(target=_child, args=(key, cp, max(.01, solver_deadline - time.monotonic()),
                                              solver_incumbent,

@@ -547,11 +547,11 @@ def _restore_part_codes(cp, plan, groups, deadline):
 
 def deterministic_search(cp):
     from .exact_t_sparse import MIN_PART_TYPES
-    from .solver_process import EXACT_UNIFIED_RESEARCH_MODE, exact_research_mode
+    from .solver_process import UNIFIED_RESEARCH_MODES, exact_research_mode
 
     parts = cp["parts"]
     if (len(parts) < MIN_PART_TYPES or cp["objectives"][0] != "material_cost"
-            or exact_research_mode() != EXACT_UNIFIED_RESEARCH_MODE
+            or exact_research_mode() not in UNIFIED_RESEARCH_MODES
             or not any(stock["avail"] not in (None, 0) for stock in cp["stocks"])):
         return False
     # Compact masters already have room for the existing restricted MIP and

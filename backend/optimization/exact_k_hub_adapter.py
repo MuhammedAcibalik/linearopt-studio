@@ -5,7 +5,7 @@ The existing Hub must still independently publish/verify/certify every plan.
 import time
 from . import exact_k_runtime as runtime,exact_runtime as rt,exact_plan_guard as guard
 from .canonical import objective_key
-from .solver_process import EXACT_Q_RESEARCH_MODE, EXACT_R_RESEARCH_MODE, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE, EXACT_U_RESEARCH_MODE, EXACT_UNIFIED_RESEARCH_MODE, exact_research_mode
+from .solver_process import EXACT_Q_RESEARCH_MODE, EXACT_R_RESEARCH_MODE, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE, EXACT_U_RESEARCH_MODE, EXACT_UNIFIED_RESEARCH_MODE, EXACT_P03_RESEARCH_MODE, exact_research_mode
 ENGINE_VERSION='lo-exact-k-adapter/0.1.0-research'
 Q_ENGINE_VERSION='lo-exact-k-adapter/0.2.0-q-research'
 R_ENGINE_VERSION='lo-exact-k-adapter/0.3.0-r-research'
@@ -13,6 +13,7 @@ S_ENGINE_VERSION='lo-exact-k-adapter/0.4.1-s-research'
 T_ENGINE_VERSION='lo-exact-k-adapter/0.5.0-t-research'
 U_ENGINE_VERSION='lo-exact-k-adapter/0.6.0-u-research'
 UNIFIED_ENGINE_VERSION='lo-exact-k-adapter/0.7.0-unified-research'
+P03_ENGINE_VERSION='lo-exact-k-adapter/0.8.0-p03-research'
 SUPPORTED_OBJECTIVES=rt.OBJECTIVES
 HUB_SEGMENT_BUDGET=100_000
 PURCHASE_OUTCOMES = frozenset({"retained", "no_candidate", "equal", "rejected_invalid",
@@ -21,7 +22,7 @@ PURCHASE_OUTCOMES = frozenset({"retained", "no_candidate", "equal", "rejected_in
 def version():
     return {EXACT_Q_RESEARCH_MODE: Q_ENGINE_VERSION, EXACT_R_RESEARCH_MODE: R_ENGINE_VERSION,
             EXACT_S_RESEARCH_MODE: S_ENGINE_VERSION, EXACT_T_RESEARCH_MODE: T_ENGINE_VERSION, EXACT_U_RESEARCH_MODE: U_ENGINE_VERSION,
-            EXACT_UNIFIED_RESEARCH_MODE: UNIFIED_ENGINE_VERSION}.get(
+            EXACT_UNIFIED_RESEARCH_MODE: UNIFIED_ENGINE_VERSION, EXACT_P03_RESEARCH_MODE: P03_ENGINE_VERSION}.get(
         exact_research_mode(), ENGINE_VERSION)
 
 
@@ -53,8 +54,25 @@ def hub_admitted(cp,plan):
         if segments>HUB_SEGMENT_BUDGET:return False
     return True
 
-def solve(cp,time_limit,incumbent=None):
-    start=time.monotonic();engine=version()
+def solve(cp, time_limit, incumbent=None):
+    if exact_research_mode() != EXACT_P03_RESEARCH_MODE:
+        return _solve(cp, time_limit, incumbent, version())
+    from . import exact_p03, sparse_plan
+
+    deadline = time.monotonic() + time_limit
+    plan, decision = exact_p03.improve(cp, incumbent, time_limit)
+    if plan is not None:
+        return {"engine": P03_ENGINE_VERSION, "status": "feasible", "levels_proven": 0,
+                "search_complete": False, "plan": plan, "stop_reason": "p03_grouped_candidate", "p03": decision}
+    if isinstance(incumbent, sparse_plan.SparsePlan):
+        incumbent = incumbent.dense()
+    result = _solve(cp, max(0, deadline - time.monotonic()), incumbent, UNIFIED_ENGINE_VERSION)
+    result.update(engine=P03_ENGINE_VERSION, p03=decision)
+    return result
+
+
+def _solve(cp,time_limit,incumbent,engine):
+    start=time.monotonic()
     policy = {Q_ENGINE_VERSION: 'purchase-refinement', R_ENGINE_VERSION: 'adaptive-memory',
               S_ENGINE_VERSION: 'anytime-primal', T_ENGINE_VERSION: 'anytime-primal', U_ENGINE_VERSION: 'anytime-primal',
               UNIFIED_ENGINE_VERSION: 'unified'}.get(engine, 'latency')
