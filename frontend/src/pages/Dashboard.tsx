@@ -77,8 +77,8 @@ export default function Dashboard() {
                   <li key={s.key} className="flex items-start gap-2.5 py-3 first:pt-0 last:pb-0" data-testid={`solver-${s.key}`}>
                     <Cpu size={17} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <div className="min-w-0 flex-1 text-sm">
-                      <p className="font-semibold">{s.name}</p>
-                      {s.reason && !s.available && <p className="mt-1 text-xs text-muted-foreground">{s.reason}</p>}
+                      <p className="font-semibold">{uiLabel(lang, s.name)}</p>
+                      {s.reason && !s.available && <p className="mt-1 text-xs text-muted-foreground">{uiLabel(lang, s.reason)}</p>}
                     </div>
                     <span className={`status-pill ${s.available ? "notice-success" : "bg-muted text-muted-foreground"}`}>
                       {s.available ? (tr ? "Hazır" : "Available") : (tr ? "Kapalı" : "Unavailable")}

@@ -11,6 +11,7 @@ import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
 import type { Project, ProjectListResponse } from "@/types/api";
 import type { components } from "@/types/openapi";
+import { PartFileInput } from "@/components/PartFileInput";
 
 type ProjectStatusFilter = "active" | "archived" | "all";
 const PAGE_SIZE = 100;
@@ -21,6 +22,7 @@ function Sales({orgId, writable}: {orgId: string; writable: boolean}) {
   const [open, setOpen] = useState(false);
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState<components["schemas"]["Sale"]>();
+  const [orderFile, setOrderFile] = useState<File>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const pending = useRef<{signature: string; key: string} | undefined>(undefined);
@@ -43,7 +45,10 @@ function Sales({orgId, writable}: {orgId: string; writable: boolean}) {
       await api.post("/inventory/" + path, body, {headers: {...headers, "Idempotency-Key": pending.current.key}});
       pending.current = undefined;
       form?.reset();
-      setRevision(undefined);
+      if (path.startsWith("sales")) {
+        setRevision(undefined);
+        setOrderFile(undefined);
+      }
       await Promise.all([orders.refetch(), customers.refetch()]);
     } catch (error) {
       setFailure(errMsg(error));
@@ -70,7 +75,8 @@ function Sales({orgId, writable}: {orgId: string; writable: boolean}) {
           event.preventDefault();
           const form = event.currentTarget;
           const data = new FormData(form);
-          const file = data.get("file") as File;
+          const file = orderFile;
+          if (!file) return;
           void save(revision ? `sales/${revision.id}/revisions` : "sales", async () => {
             const format = file.name.toLowerCase().endsWith(".xlsx") ? "xlsx" : "csv";
             const {data: preview} = await api.post<components["schemas"]["PartImportPreview"]>("/imports/parts/preview", file, {
@@ -88,8 +94,8 @@ function Sales({orgId, writable}: {orgId: string; writable: boolean}) {
         </select></Field>
         <Field label={tr ? "Sipariş referansı" : "Order reference"}><input className={inp} name="reference" required maxLength={160} defaultValue={last?.reference} /></Field>
         <Field label={tr ? "Termin" : "Due date"}><input className={inp} type="date" name="due" required defaultValue={last?.due} /></Field>
-        <Field label={tr ? "Parça dosyası" : "Parts file"}><input type="file" name="file" required accept=".csv,.xlsx" /></Field>
-        <button className="button button-primary" disabled={busy}>{revision ? (tr ? "Revizyonu kaydet" : "Save revision")
+        <PartFileInput file={orderFile} onFile={setOrderFile} disabled={busy} />
+        <button className="button button-primary" disabled={busy || !orderFile}>{revision ? (tr ? "Revizyonu kaydet" : "Save revision")
           : (tr ? "Sipariş oluştur" : "Create order")}</button>
       </form>}
       {!orders.data && !orders.isError && <QueryState />}
@@ -103,7 +109,7 @@ function Sales({orgId, writable}: {orgId: string; writable: boolean}) {
               delivered: tr ? "Teslim edildi" : "Delivered", cancelled: tr ? "İptal" : "Cancelled"}[order.state]}</span>
             {order.state === "draft" && <>
               <Link className="button" to={`/app/optimize?sale=${order.id}`}>{tr ? "Kesim planı hazırla" : "Prepare cutting plan"}</Link>
-              {writable && <button className="button" onClick={() => setRevision(order)}>{tr ? "Revize et" : "Revise"}</button>}
+              {writable && <button className="button" onClick={() => { setRevision(order); setOrderFile(undefined); }}>{tr ? "Revize et" : "Revise"}</button>}
             </>}
             {writable && order.state === "completed" && <button className="button" disabled={busy}
               onClick={() => void save(`sales/${order.id}/deliver`, () => ({}))}>{tr ? "Teslimi kaydet" : "Record delivery"}</button>}

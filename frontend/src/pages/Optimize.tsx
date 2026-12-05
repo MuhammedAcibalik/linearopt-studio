@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ClipboardPaste, ListChecks, Play, Plus, Search, Trash2, X } from "lucide-react";
 import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
 import { CATALOG_PAGE_SIZE, CatalogPicker } from "@/components/CatalogPicker";
+import { PartFileInput } from "@/components/PartFileInput";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, ApiError, errMsg, getActiveOrg } from "@/lib/api";
 import { parsePastedParts, parseQuantity, partIssueText, validateParts, type PartRow } from "@/lib/part-input";
@@ -247,6 +248,7 @@ const PasteDialog = ({
   const [text, setText] = useState("");
   const [issues, setIssues] = useState<ReturnType<typeof parsePastedParts>["issues"]>([]);
   const [preview, setPreview] = useState<components["schemas"]["PartImportPreview"]>();
+  const [file, setFile] = useState<File>();
   const [fileError, setFileError] = useState("");
   const [loading, setLoading] = useState(false);
   const uploadRequest = useRef<AbortController>(null);
@@ -255,6 +257,7 @@ const PasteDialog = ({
   const goodLines = badLines.size ? text.split("\n").filter((line) => line.trim()).length - badLines.size : 0;
   const clearFile = () => {
     uploadRequest.current?.abort();
+    setFile(undefined);
     setPreview(undefined);
     setFileError("");
     setLoading(false);
@@ -262,6 +265,7 @@ const PasteDialog = ({
   const upload = async (file?: File) => {
     clearFile();
     if (!file) return;
+    setFile(file);
     setIssues([]);
     const request = new AbortController();
     uploadRequest.current = request;
@@ -279,6 +283,7 @@ const PasteDialog = ({
     }
   };
   const apply = () => {
+    if (file && !preview) return;
     if (preview) {
       if (preview.issues.length || !preview.rows.length) return;
       onApply(preview.rows.map(({ code, material, length_mm, quantity }) => ({ code, material, length_mm, quantity: String(quantity) })));
@@ -323,13 +328,11 @@ const PasteDialog = ({
         <p id="part-file-format" className="text-xs text-muted-foreground">{lang === "tr"
           ? "CSV dosyası başlığı kod;uzunluk_mm;adet;malzeme. Noktalı virgülle ayırın, ondalık virgül kullanın."
           : "CSV file header is code,length_mm,quantity,material. Separate columns with commas and use decimal points."}</p>
-        <input type="file" accept=".csv,.xlsx" aria-describedby="part-file-format"
-          aria-label={lang === "tr" ? "CSV veya XLSX dosyası" : "CSV or XLSX file"}
-          onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; void upload(file); }} />
+        <PartFileInput file={file} describedBy="part-file-format" onFile={(next) => void upload(next)} />
         {loading && <QueryState />}
         {fileError && <p role="alert">{fileError}</p>}
         {preview && <div role="status" className="max-h-36 overflow-y-auto text-sm">
-          <p>{lang === "tr" ? "İçe aktarma önizlemesi" : "Import preview"} · {preview.rows.length}</p>
+          <p>{lang === "tr" ? "İçe aktarma önizlemesi" : "Import preview"} · {preview.rows.length} {lang === "tr" ? "geçerli" : "valid"} · {preview.issues.length} {lang === "tr" ? "hatalı" : "invalid"}</p>
           {preview.issues.map(({ line, code }) => <p key={line}>{lang === "tr" ? "Satır" : "Row"} {line} · {code === "quantity_or_length"
             ? lang === "tr" ? "Uzunluk veya adet geçersiz." : "Invalid length or quantity."
             : (
@@ -367,7 +370,7 @@ const PasteDialog = ({
         )}
         <button
           type="button" className="button button-primary"
-          disabled={loading || !!fileError || !!preview?.issues.length}
+          disabled={loading || !!fileError || (!!file && (!preview?.rows.length || !!preview.issues.length))}
           onClick={apply}
           data-testid="paste-apply"
         >
@@ -1066,7 +1069,7 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
                           }
                           data-testid={`solver-check-${s.key}`}
                         />
-                        {s.name}
+                        {uiLabel(lang, s.name)}
                       </label>
                     );
                   })}
