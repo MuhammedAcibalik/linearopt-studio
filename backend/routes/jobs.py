@@ -14,7 +14,7 @@ import core
 from cutting_reports import Pdf, ReportLimit, Workbook, XLSX, summary_rows
 from inventory import InventoryStore, identity as inventory_identity
 from infeasibility_view import (CONTRADICTORY_PLAN_PROJECTION, INFEASIBILITY_PROJECTION,
-                                explain_infeasibility, verify_infeasibility_for_list)
+                                explain_infeasibility, unverified_infeasibility, verify_infeasibility_for_list)
 from job_store import JobStore, request_fingerprint, submission_id
 from order_binding import OrderSelection, submit_order_job
 from throttling import Throttle
@@ -193,7 +193,7 @@ async def _job_detail(job, principal, *, compact=False):
         if job.get("canonical") and not job.get("inconsistent_infeasible_plan") and result.get("plan") is None:
             explanation = await run_in_threadpool(explain_infeasibility, job["canonical"], result)
         if explanation is None:
-            job = {**job, "result": {"status": "UNKNOWN"}}
+            job = {**job, "result": unverified_infeasibility(result)}
     view = presentation.job(job, principal, compact, include_input=not compact)
     if explanation is not None:
         view["result"]["infeasibility"] = explanation

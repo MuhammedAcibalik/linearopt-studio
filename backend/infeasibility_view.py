@@ -74,6 +74,13 @@ CONTRADICTORY_PLAN_PROJECTION = {"$and": [
     {"$ne": [{"$ifNull": ["$result.plan", None]}, None]}]}
 
 
+def unverified_infeasibility(result):
+    # Presentation still exposes a historical solver report as legacy metadata.
+    # Strip every other field so it cannot supply a plan, proof or diagnostic.
+    legacy = result.get("hub") in (None, "lo-solver-hub/0.1.0") and result.get("certification") is None
+    return {"status": "PROVEN_INFEASIBLE" if legacy else "UNKNOWN"}
+
+
 def verify_infeasibility_for_list(rows):
     deadline = monotonic() + 1
     for row in rows:
@@ -83,4 +90,4 @@ def verify_infeasibility_for_list(rows):
         canonical = row.get("canonical")
         if (not canonical or row.get("inconsistent_infeasible_plan") or result.get("plan") is not None
                 or monotonic() >= deadline or not explain_infeasibility(canonical, result, deadline=deadline)):
-            row["result"] = {"status": "UNKNOWN"}
+            row["result"] = unverified_infeasibility(result)

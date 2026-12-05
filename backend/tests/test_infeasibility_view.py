@@ -56,6 +56,7 @@ def test_untrusted_payload_cannot_publish_proof(api, change):
         assert response.status_code == 200, response.json()
         assert response.json()["result"]["status"] == "UNKNOWN"
         assert "infeasibility" not in response.json()["result"]
+        assert "legacy_solver_reported_status" not in response.json()["result"]
         assert "do_not_export" not in response.text
     jobs = api.client.get("/api/jobs", headers=api.headers()).json()["items"]
     assert next(job for job in jobs if job["id"] == "job-A")["result_status"] == "UNKNOWN"
