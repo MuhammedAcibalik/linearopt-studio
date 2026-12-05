@@ -1,6 +1,6 @@
 from copy import deepcopy
 
-from optimization import exact_p03, exact_t_sparse
+from optimization import exact_engine, exact_p03, exact_t_sparse, hub
 from optimization.canonical import ProblemIn, canonicalize
 
 
@@ -38,3 +38,26 @@ def test_pattern_identity_and_short_budgets_keep_unified_policy():
     cp = repeated_problem(("stock_count", "distinct_patterns"))
     assert exact_p03.classify(cp, 10)["reason"] == "pattern_identity_sensitive"
     assert exact_t_sparse.project(cp, min_part_types=exact_p03.MIN_CODES) is None
+
+
+def test_native_grouped_master_improves_decreasing_fit_and_lifts_exact_codes():
+    parts = [{"code": f"P{series}-{length}", "length_mm": length, "quantity": quantity}
+             for series in range(8) for length, quantity in ((51, 20), (27, 20), (26, 20), (23, 40))]
+    cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 100}], parts=parts,
+                               objectives=["stock_count"]))
+    incumbent = exact_engine.construct(cp)
+    _, _, before = hub._evaluate(cp, incumbent)
+    plan, stats = exact_p03.improve(cp, incumbent, 10)
+    assert stats["outcome"] == "lifted"
+    assert stats["model"]["warm_start"]
+    _, verified, after = hub._evaluate(cp, plan)
+    assert verified["valid"] and after == (240,) and before > after
+
+
+def test_invalid_grouped_plan_never_reaches_the_publisher(monkeypatch):
+    cp = repeated_problem()
+    monkeypatch.setattr(exact_p03.adapter_highs, "solve", lambda *args, **kwargs: {
+        "status": "optimal", "plan": [(0, (1, 0, 0, 0), 1)],
+    })
+    plan, stats = exact_p03.improve(cp, None, 10)
+    assert plan is None and stats["outcome"] == "invalid_grouped_candidate"

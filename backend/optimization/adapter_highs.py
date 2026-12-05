@@ -1,5 +1,6 @@
 """HiGHS adapter — exact pattern-based integer program over the complete feasible pattern set."""
 import time
+from collections import Counter
 from math import ceil
 
 from . import physical
@@ -17,7 +18,7 @@ def version():
     return f"highs/{h.versionMajor()}.{h.versionMinor()}.{h.versionPatch()}"
 
 
-def solve(cp, time_limit, incumbent=None):
+def solve(cp, time_limit, incumbent=None, *, pattern_limit=PATTERN_LIMIT, build_deadline=None):
     import highspy
 
     t0 = time.monotonic()
@@ -32,9 +33,12 @@ def solve(cp, time_limit, incumbent=None):
     if top >= 2**52:
         return {"status": "incompatible", "reason": "total objective magnitude exceeds safe double-precision range"}
     try:
-        pats = enumerate_patterns(cp, PATTERN_LIMIT, t0 + max(0, time_limit) * .25)
+        enumeration_end = t0 + max(0, time_limit) * .25
+        if build_deadline is not None:
+            enumeration_end = min(enumeration_end, build_deadline)
+        pats = enumerate_patterns(cp, pattern_limit, enumeration_end)
     except PatternLimit:
-        return {"status": "incompatible", "reason": f"complete pattern set unavailable within {PATTERN_LIMIT} patterns / enumeration budget"}
+        return {"status": "incompatible", "reason": f"complete pattern set unavailable within {pattern_limit} patterns / enumeration budget"}
     parts, stocks = cp["parts"], cp["stocks"]
     h = highspy.Highs()
     h.setOptionValue("output_flag", False)
@@ -43,6 +47,8 @@ def solve(cp, time_limit, incumbent=None):
     h.setOptionValue("threads", 1)
     xs, coefs = [], []
     for s_idx, counts in pats:
+        if build_deadline is not None and time.monotonic() >= build_deadline:
+            return {"status": "unknown", "reason": "bounded master setup deadline"}
         ub = min(parts[i]["d"] // c for i, c in enumerate(counts) if c)
         if stocks[s_idx]["avail"] is not None:
             ub = min(ub, stocks[s_idx]["avail"])
@@ -72,6 +78,17 @@ def solve(cp, time_limit, incumbent=None):
             expr[o] = sum(-c["reusable_remnant"] * xs[j] for j, (c, _) in enumerate(coefs) if c["reusable_remnant"]) + 0 * xs[0]
         else:
             expr[o] = sum(c[o] * xs[j] for j, (c, _) in enumerate(coefs)) + 0 * xs[0]
+    warm_start = False
+    # The regular adapter keeps its established entry point. The bounded
+    # research caller offers a verified complete seed in the grouped model.
+    if build_deadline is not None and incumbent:
+        counts = Counter()
+        for s_idx, pattern, repetitions in incumbent:
+            counts[s_idx, pattern] += repetitions
+        columns = {signature: j for j, signature in enumerate(pats)}
+        if counts.keys() <= columns.keys():
+            indexes = [columns[signature] for signature in counts]
+            warm_start = h.setSolution(len(indexes), indexes, list(counts.values())) == highspy.HighsStatus.kOk
     plan, levels, lbs, first_feasible = None, 0, [], None
     MS = highspy.HighsModelStatus
     for lvl, o in enumerate(objs):
@@ -108,4 +125,4 @@ def solve(cp, time_limit, incumbent=None):
     return {"status": status, "plan": plan, "levels_proven": levels, "lower_bound": lbs,
             "basis": "HiGHS MIP optimal (gap < 1 on integer objective) per lexicographic level" if levels else None,
             "first_feasible_s": first_feasible, "duration_s": round(time.monotonic() - t0, 4),
-            "model": {"patterns": len(pats)}}
+            "model": {"patterns": len(pats), **({"warm_start": warm_start} if build_deadline is not None else {})}}
