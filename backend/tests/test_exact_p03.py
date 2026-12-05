@@ -96,12 +96,15 @@ def test_lattice_keeps_kerf_and_finite_stock_and_can_prove_incumbent():
     assert initial["certificates"][0]["bounds"]["stock_count"] == 3
     witness = {"format": "stock-lattice/v1", "canonical_hash": cp["hash"], "value": 3}
     assert certification.check_certificate(cp, witness) == {"stock_count": 3}
-    cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 100}],
-                               parts=[{"code": "P", "length_mm": 20, "quantity": 20}],
-                               rules={"kerf_mm": 1}, objectives=["stock_count"]))
+    cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 6000}],
+                               parts=[{"code": f"P{length}", "length_mm": length, "quantity": 10}
+                                      for length in (600, 1200, 1800, 2400)],
+                               rules={"kerf_mm": 3.2}, objectives=["stock_count"]))
     initial = certification.initial_proof(cp)
-    updated, proof = certification.stock_lattice_probe(cp, initial, (5,), None, lambda: False)
-    assert updated["certificates"][-1]["value"] == 5
+    _, report, key = hub._evaluate(cp, exact_engine.construct(cp))
+    assert report["valid"] and key == (12,)
+    updated, proof = certification.stock_lattice_probe(cp, initial, key, None, lambda: False)
+    assert updated["certificates"][-1]["value"] == 12
     assert proof["guarantee"] == "independent_global"
     assert proof["levels_proven"] == 1
 
