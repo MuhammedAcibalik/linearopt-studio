@@ -404,7 +404,40 @@ class ProblemOut(BaseModel):
     objectives: List[ObjectiveKey]
 
 
+class InfeasibilityStockOut(BaseModel):
+    code: str
+    stock_length_units: int
+    usable_length_units: int
+    quantity: int | None
+    pieces_per_bar_upper: int
+
+
+class InfeasibilityOut(BaseModel):
+    schema_version: Literal["lo-infeasibility-explanation/1"]
+    length_unit: Literal["0.01mm"]
+    certificate_format: str
+    reason: Literal["verified_infeasible", "no_available_compatible_stock", "part_exceeds_usable_stock",
+                    "finite_piece_capacity", "finite_material_capacity"]
+    actions: list[Literal["review_demand", "add_compatible_stock", "choose_longer_stock", "increase_stock_capacity"]]
+    part_code: str | None = None
+    material: str | None = None
+    part_length_units: int | None = None
+    threshold_part_length_units: int | None = None
+    kerf_units: int | None = None
+    head_trim_units: int | None = None
+    tail_trim_units: int | None = None
+    demand_count: int | None = None
+    maximum_fulfillable_count: int | None = None
+    minimum_unmet_count: int | None = None
+    minimum_stock_length_units: int | None = None
+    maximum_usable_stock_length_units: int | None = None
+    demand_padded_units: str | None = None
+    available_padded_units: str | None = None
+    compatible_stocks: list[InfeasibilityStockOut] | None = None
+
+
 class JobResultOut(BaseModel):
+    infeasibility: InfeasibilityOut | None = None
     hub: Optional[str] = None
     schema_version: Optional[str] = None
     cut_policy: Optional[str] = None

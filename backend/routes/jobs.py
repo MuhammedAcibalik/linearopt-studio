@@ -13,6 +13,8 @@ from starlette.concurrency import run_in_threadpool
 import core
 from cutting_reports import Pdf, ReportLimit, Workbook, XLSX, summary_rows
 from inventory import InventoryStore, identity as inventory_identity
+from infeasibility_view import (CONTRADICTORY_PLAN_PROJECTION, INFEASIBILITY_PROJECTION,
+                                explain_infeasibility, verify_infeasibility_for_list)
 from job_store import JobStore, request_fingerprint, submission_id
 from order_binding import OrderSelection, submit_order_job
 from throttling import Throttle
@@ -135,7 +137,7 @@ async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
     except PyMongoError:
         raise HTTPException(503, "Submission outcome unavailable; retry with the same idempotency key") from None
     await audit(p, "job.submit", "job", job["id"], detail={"mode": job["mode"]})
-    return presentation.job(job, p)
+    return await _job_detail(job, p)
 
 
 @router.get("/jobs", responses={200: {"model": JobListOut}, **ERROR_RESPONSES})
@@ -145,9 +147,14 @@ async def list_jobs(p: Principal = Depends(require("job:read")), project_id: Opt
     if project_id:
         await Repo("projects", p).get(project_id)
     repo = Repo("jobs", p)
-    items = await repo.c.find(repo._q(flt), {"_id": 0, "canonical": 0, **dict.fromkeys(OMIT_INPUT, 0),
-                                              "events": 0, "result.plan": 0, "result.verification": 0}).sort("created_at", -1) \
-        .skip((page - 1) * size).limit(size).to_list(size)
+    async with await repo.c.aggregate([
+        {"$match": repo._q(flt)}, {"$sort": {"created_at": -1}}, {"$skip": (page - 1) * size}, {"$limit": size},
+        {"$set": {"canonical": INFEASIBILITY_PROJECTION, "inconsistent_infeasible_plan": CONTRADICTORY_PLAN_PROJECTION}},
+        {"$unset": ["_id", "events", "result.plan", "result.verification", *OMIT_INPUT]},
+    ]) as cursor:
+        items = await cursor.to_list(size)
+    if any((j.get("result") or {}).get("status") == "PROVEN_INFEASIBLE" for j in items):
+        await run_in_threadpool(verify_infeasibility_for_list, items)
     return _bounded_json({"items": [presentation.job(j, p, compact, include_input=False) for j in items],
                           "total": await repo.count(flt)}, LEGACY_RESPONSE_LIMIT, "Select a smaller job list page")
 
@@ -155,7 +162,7 @@ async def list_jobs(p: Principal = Depends(require("job:read")), project_id: Opt
 @router.get("/jobs/{jid}", responses={200: {"model": JobOut}, **ERROR_RESPONSES})
 async def get_job(jid: str, p: Principal = Depends(require("job:read"))):
     j = await Repo("jobs", p).get(jid)
-    return _bounded_json(presentation.job(j, p), LEGACY_RESPONSE_LIMIT,
+    return _bounded_json(await _job_detail(j, p), LEGACY_RESPONSE_LIMIT,
                          "Job detail exceeds the response limit. Use /status, /patterns or the CSV export.")
 
 
@@ -164,17 +171,33 @@ async def job_status(jid: str, p: Principal = Depends(require("job:read"))):
     repo = Repo("jobs", p)
     async with await repo.c.aggregate([
         {"$match": repo._q({"id": jid})},
-        {"$set": {"pattern_count": {"$size": PATTERN_ARRAY}}},
-        {"$unset": ["_id", "canonical", *OMIT_INPUT, "result.plan", "result.attempts.model",
+        {"$set": {"pattern_count": {"$size": PATTERN_ARRAY},
+                  "canonical": INFEASIBILITY_PROJECTION,
+                  "inconsistent_infeasible_plan": CONTRADICTORY_PLAN_PROJECTION}},
+        {"$unset": ["_id", *OMIT_INPUT, "result.plan", "result.attempts.model",
                     "result.certification.level_records", "result.certification.rejected_evidence"]},
     ]) as cursor:
         docs = await cursor.to_list(1)
     if not docs:
         raise HTTPException(404, "Not found")
     job = docs[0]
-    return _bounded_json({**presentation.job(job, p, compact=True, include_input=False),
-                          "pattern_count": job["pattern_count"]},
+    view = await _job_detail(job, p, compact=True)
+    return _bounded_json({**view, "pattern_count": 0 if job.get("inconsistent_infeasible_plan") else job["pattern_count"]},
                          PAGE_LIMIT, "Job status exceeds the response limit")
+
+
+async def _job_detail(job, principal, *, compact=False):
+    result = job.get("result") or {}
+    explanation = None
+    if result.get("status") == "PROVEN_INFEASIBLE":
+        if job.get("canonical") and not job.get("inconsistent_infeasible_plan") and result.get("plan") is None:
+            explanation = await run_in_threadpool(explain_infeasibility, job["canonical"], result)
+        if explanation is None:
+            job = {**job, "result": {"status": "UNKNOWN"}}
+    view = presentation.job(job, principal, compact, include_input=not compact)
+    if explanation is not None:
+        view["result"]["infeasibility"] = explanation
+    return view
 
 
 def _bounded_json(data, limit, detail):
@@ -188,8 +211,9 @@ async def _pattern_slice(repo, jid, offset, limit, *, pricing=False):
     price_fields = {**PRICE_INPUT, **PRICE_KPIS} if pricing else {}
     async with await repo.c.aggregate([
         {"$match": repo._q({"id": jid})},
-        {"$project": {"_id": 0, "total": {"$size": PATTERN_ARRAY},
-                      "patterns": {"$slice": [PATTERN_ARRAY, offset, limit]},
+        {"$project": {"_id": 0, "total": {"$cond": [{"$eq": ["$result.status", "PROVEN_INFEASIBLE"]}, 0, {"$size": PATTERN_ARRAY}]},
+                      "patterns": {"$cond": [{"$eq": ["$result.status", "PROVEN_INFEASIBLE"]}, [],
+                                             {"$slice": [PATTERN_ARRAY, offset, limit]}]},
                       "generation": {"$ifNull": ["$execution_generation", 0]}, "completed_at": 1, **price_fields}},
     ]) as cursor:
         docs = await cursor.to_list(1)
@@ -240,7 +264,7 @@ async def cancel_job(jid: str, p: Principal = Depends(require("job:cancel")), co
     except PyMongoError:
         raise HTTPException(503, "Cancellation outcome unavailable; retry the same request") from None
     await audit(p, "job.cancel", "job", jid)
-    return _bounded_json(presentation.job(job, p), LEGACY_RESPONSE_LIMIT,
+    return _bounded_json(await _job_detail(job, p), LEGACY_RESPONSE_LIMIT,
                          "Job detail exceeds the response limit. Check /status for cancellation state.")
 
 

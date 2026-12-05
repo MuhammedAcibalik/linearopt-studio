@@ -19,6 +19,7 @@ import {
 import type { components } from "@/types/openapi";
 
 type JobStatus = components["schemas"]["JobStatusOut"];
+type Infeasibility = components["schemas"]["InfeasibilityOut"];
 type PatternPage = components["schemas"]["JobPatternPageOut"];
 type Handoff = components["schemas"]["ProductionHandoff"];
 
@@ -584,6 +585,73 @@ const Verification = ({ v }: { v: VerificationReport }) => {
   );
 };
 
+
+function InfeasibilityExplanation({ value }: { value: Infeasibility }) {
+  const { lang, mm, num } = useI18n();
+  const tr = lang === "tr";
+  const reasons = {
+    verified_infeasible: tr ? "Bağımsız kanıt, bu girdilerle tam talebin karşılanamayacağını gösteriyor."
+      : "Independent proof shows that these inputs cannot meet all demand.",
+    no_available_compatible_stock: tr ? "Bu malzeme için kullanılabilir uyumlu stok yok."
+      : "No available stock matches this material.",
+    part_exceeds_usable_stock: tr ? "Parça, kırpma ve kırpma kesimlerinden sonra hiçbir uygun çubuğa sığmıyor."
+      : "The part does not fit any compatible bar after trims and their cuts.",
+    finite_piece_capacity: tr ? "Uygun çubukların parça kapasitesi bu talep grubuna yetmiyor."
+      : "The compatible bars cannot carry enough pieces in this demand group.",
+    finite_material_capacity: tr ? "Sonlu stokun kesim kapasitesi bu malzemenin talebinin altında."
+      : "Finite stock cutting capacity is below demand for this material.",
+  };
+  const actions = {
+    review_demand: tr ? "Sipariş talebini ve kesim kurallarını kontrol edin." : "Review order demand and cutting rules.",
+    add_compatible_stock: tr ? "Aynı malzemeye ait kullanılabilir stok ekleyin." : "Add available stock of the same material.",
+    choose_longer_stock: tr ? "Belirtilen asgari boyu karşılayan uyumlu stok seçin." : "Select compatible stock that meets the minimum length.",
+    increase_stock_capacity: tr ? "Uyumlu stok kapasitesini artırmayı değerlendirin." : "Consider increasing compatible stock capacity.",
+  };
+  const facts: Array<[string, string]> = [];
+  const add = (label: string, amount: number | null | undefined, asLength = false) => {
+    if (amount != null) facts.push([label, asLength ? mm(amount) : num(amount)]);
+  };
+  if (value.part_code) facts.push([tr ? "Parça" : "Part", value.part_code]);
+  if (value.material) facts.push([tr ? "Malzeme" : "Material", value.material]);
+  add(tr ? "Parça boyu" : "Part length", value.part_length_units, true);
+  if (!value.part_code) add(tr ? "Grubun en kısa parça boyu" : "Shortest part in the group", value.threshold_part_length_units, true);
+  add(tr ? "Talep edilen adet" : "Demanded pieces", value.demand_count);
+  add(tr ? "Karşılanabilir adet üst sınırı" : "Upper bound on fulfillable pieces", value.maximum_fulfillable_count);
+  add(tr ? "En az karşılanamayan adet" : "Minimum unmet pieces", value.minimum_unmet_count);
+  add(tr ? "Gereken en kısa stok boyu" : "Minimum required stock length", value.minimum_stock_length_units, true);
+  add(tr ? "En büyük kullanılabilir stok boyu" : "Largest usable stock length", value.maximum_usable_stock_length_units, true);
+  add(tr ? "Testere payı" : "Kerf", value.kerf_units, true);
+  add(tr ? "Baş kırpma" : "Head trim", value.head_trim_units, true);
+  add(tr ? "Son kırpma" : "End trim", value.tail_trim_units, true);
+  if (value.demand_padded_units && value.available_padded_units) {
+    const exactUnits = (units: string) => Number.isSafeInteger(Number(units))
+      ? mm(Number(units)) : units + (tr ? " × 0,01 mm" : " × 0.01 mm");
+    facts.push([tr ? "Kesim payı eklenmiş talep" : "Kerf-adjusted demand", exactUnits(value.demand_padded_units)]);
+    facts.push([tr ? "Kesim payı eklenmiş kapasite" : "Kerf-adjusted capacity", exactUnits(value.available_padded_units)]);
+  }
+  return (
+    <Panel title={tr ? "Talep neden karşılanamadı?" : "Why could the demand not be met?"} testId="infeasibility-explanation">
+      <p className="notice-warning p-3">{reasons[value.reason]}</p>
+      {facts.length > 0 && <dl className="builder-totals mt-3">
+        {facts.map(([label, amount]) => <div key={label}><dt>{label}</dt><dd className="break-words" dir="auto">{amount}</dd></div>)}
+      </dl>}
+      {!!value.compatible_stocks?.length && <details className="mt-3">
+        <summary className="text-link">{tr ? "Uyumlu stoklar" : "Compatible stock"}</summary>
+        <ul className="mt-2 space-y-1">
+          {value.compatible_stocks.map((s) => <li key={s.code} className="break-words">
+            <bdi>{s.code}</bdi>{" · "}{mm(s.stock_length_units)}
+            {" · "}{tr ? "Kullanılabilir" : "Usable"}{" "}{mm(s.usable_length_units)}
+            {" · "}{s.quantity == null ? (tr ? "Sınırsız" : "Unlimited") : num(s.quantity)}
+            {" · "}{tr ? "Çubuk başına en çok" : "At most per bar"}{" "}{num(s.pieces_per_bar_upper)}
+          </li>)}
+        </ul>
+      </details>}
+      <ul className="mt-3 list-disc space-y-1 pl-5">{value.actions.map((action) => <li key={action}>{actions[action]}</li>)}</ul>
+      <p className="mt-3 text-xs text-muted-foreground">{tr ? "Yeniden doğrulanan kanıt" : "Independently replayed proof"}{" · "}{value.certificate_format}</p>
+    </Panel>
+  );
+}
+
 export default function JobDetail() {
   const { can, org } = useWorkspace();
   const { id = "" } = useParams();
@@ -714,7 +782,12 @@ export default function JobDetail() {
       {!terminal && <Live job={job} />}
       {orgId && job.state === "COMPLETED" && r?.verification?.valid && can("job:run") && can("material:write") &&
         <Production key={`${orgId}:${id}`} id={id} orgId={orgId} saleId={job.sale_binding?.sale_id} />}
-      {r?.diagnostics && r.diagnostics.length > 0 && (
+      {job.result_status === "PROVEN_INFEASIBLE" && r?.infeasibility && <InfeasibilityExplanation value={r.infeasibility} />}
+      {job.result_status === "UNKNOWN" && <p className="notice-warning mb-5 p-3">
+        {tr ? "Doğrulanmış bir plan veya bağımsız çözümsüzlük kanıtı bulunamadı."
+          : "A verified plan or an independent infeasibility proof is unavailable."}
+      </p>}
+      {!r?.infeasibility && r?.diagnostics && r.diagnostics.length > 0 && (
         <div
           className="mb-5 rounded-md border border-[var(--warning-soft)] bg-[var(--warning-soft)] p-3 text-sm text-[var(--warning)]"
           data-testid="diagnostics"

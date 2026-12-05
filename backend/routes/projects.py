@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from core import Principal, Repo, audit, new_id, now_iso, require
 import core
 from openapi_models import ERROR_RESPONSES, ProjectListOut, ProjectOut
+from infeasibility_view import verify_infeasibility_for_list
 from project_store import ProjectStore
 import presentation
 
@@ -61,6 +62,8 @@ async def create_project(body: ProjectIn, p: Principal = Depends(require("projec
 async def get_project(pid: str, p: Principal = Depends(require("project:read"))):
     proj = await Repo("projects", p).get(pid)
     jobs = await Repo("jobs", p).find({"project_id": pid}, limit=200)
+    if any((job.get("result") or {}).get("status") == "PROVEN_INFEASIBLE" for job in jobs):
+        await run_in_threadpool(verify_infeasibility_for_list, jobs)
     return presentation.project(proj, p, jobs)
 
 

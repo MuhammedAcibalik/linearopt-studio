@@ -1181,6 +1181,71 @@ export interface components {
             /** Quantity */
             quantity: number;
         };
+        /** InfeasibilityOut */
+        InfeasibilityOut: {
+            /** Actions */
+            actions: ("review_demand" | "add_compatible_stock" | "choose_longer_stock" | "increase_stock_capacity")[];
+            /** Available Padded Units */
+            available_padded_units?: string | null;
+            /** Certificate Format */
+            certificate_format: string;
+            /** Compatible Stocks */
+            compatible_stocks?: components["schemas"]["InfeasibilityStockOut"][] | null;
+            /** Demand Count */
+            demand_count?: number | null;
+            /** Demand Padded Units */
+            demand_padded_units?: string | null;
+            /** Head Trim Units */
+            head_trim_units?: number | null;
+            /** Kerf Units */
+            kerf_units?: number | null;
+            /**
+             * Length Unit
+             * @constant
+             */
+            length_unit: "0.01mm";
+            /** Material */
+            material?: string | null;
+            /** Maximum Fulfillable Count */
+            maximum_fulfillable_count?: number | null;
+            /** Maximum Usable Stock Length Units */
+            maximum_usable_stock_length_units?: number | null;
+            /** Minimum Stock Length Units */
+            minimum_stock_length_units?: number | null;
+            /** Minimum Unmet Count */
+            minimum_unmet_count?: number | null;
+            /** Part Code */
+            part_code?: string | null;
+            /** Part Length Units */
+            part_length_units?: number | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "verified_infeasible" | "no_available_compatible_stock" | "part_exceeds_usable_stock" | "finite_piece_capacity" | "finite_material_capacity";
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: "lo-infeasibility-explanation/1";
+            /** Tail Trim Units */
+            tail_trim_units?: number | null;
+            /** Threshold Part Length Units */
+            threshold_part_length_units?: number | null;
+        };
+        /** InfeasibilityStockOut */
+        InfeasibilityStockOut: {
+            /** Code */
+            code: string;
+            /** Pieces Per Bar Upper */
+            pieces_per_bar_upper: number;
+            /** Quantity */
+            quantity: number | null;
+            /** Stock Length Units */
+            stock_length_units: number;
+            /** Usable Length Units */
+            usable_length_units: number;
+        };
         /** InviteIn */
         InviteIn: {
             /**
@@ -1345,6 +1410,7 @@ export interface components {
             fallback_activated?: boolean | null;
             /** Hub */
             hub?: string | null;
+            infeasibility?: components["schemas"]["InfeasibilityOut"] | null;
             kpis?: components["schemas"]["JobKpisOut"] | null;
             legacy_solver_reported_bounds?: components["schemas"]["BoundsInfoOut"] | null;
             /** Legacy Solver Reported Status */

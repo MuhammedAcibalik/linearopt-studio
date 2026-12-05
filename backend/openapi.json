@@ -1285,6 +1285,265 @@
         "title": "ImportedPart",
         "type": "object"
       },
+      "InfeasibilityOut": {
+        "properties": {
+          "actions": {
+            "items": {
+              "enum": [
+                "review_demand",
+                "add_compatible_stock",
+                "choose_longer_stock",
+                "increase_stock_capacity"
+              ],
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "available_padded_units": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available Padded Units"
+          },
+          "certificate_format": {
+            "title": "Certificate Format",
+            "type": "string"
+          },
+          "compatible_stocks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/InfeasibilityStockOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compatible Stocks"
+          },
+          "demand_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demand Count"
+          },
+          "demand_padded_units": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demand Padded Units"
+          },
+          "head_trim_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Trim Units"
+          },
+          "kerf_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kerf Units"
+          },
+          "length_unit": {
+            "const": "0.01mm",
+            "title": "Length Unit",
+            "type": "string"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          },
+          "maximum_fulfillable_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum Fulfillable Count"
+          },
+          "maximum_usable_stock_length_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum Usable Stock Length Units"
+          },
+          "minimum_stock_length_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Stock Length Units"
+          },
+          "minimum_unmet_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Unmet Count"
+          },
+          "part_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Code"
+          },
+          "part_length_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Length Units"
+          },
+          "reason": {
+            "enum": [
+              "verified_infeasible",
+              "no_available_compatible_stock",
+              "part_exceeds_usable_stock",
+              "finite_piece_capacity",
+              "finite_material_capacity"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "lo-infeasibility-explanation/1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "tail_trim_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tail Trim Units"
+          },
+          "threshold_part_length_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold Part Length Units"
+          }
+        },
+        "required": [
+          "schema_version",
+          "length_unit",
+          "certificate_format",
+          "reason",
+          "actions"
+        ],
+        "title": "InfeasibilityOut",
+        "type": "object"
+      },
+      "InfeasibilityStockOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "pieces_per_bar_upper": {
+            "title": "Pieces Per Bar Upper",
+            "type": "integer"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "stock_length_units": {
+            "title": "Stock Length Units",
+            "type": "integer"
+          },
+          "usable_length_units": {
+            "title": "Usable Length Units",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "stock_length_units",
+          "usable_length_units",
+          "quantity",
+          "pieces_per_bar_upper"
+        ],
+        "title": "InfeasibilityStockOut",
+        "type": "object"
+      },
       "InviteIn": {
         "properties": {
           "email": {
@@ -1965,6 +2224,16 @@
               }
             ],
             "title": "Hub"
+          },
+          "infeasibility": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InfeasibilityOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "kpis": {
             "anyOf": [
