@@ -1,0 +1,9 @@
+# TASK 018-P03 deney protokolü
+
+- Kaynak tabanı `a4bdeab862a307ad5e9beca3fa4c410a1fcfc602`, ağaç `f9eafd3118fe06c80cf1321bf65c3e156255a34f`. P02 matrisinin SHA-256 değeri `158d184fab2f2ee30cab2426e772666e9e5fc45b7634f32c4dafb28c80ab73f9`.
+- Geliştirme, held-out ve ölçek girdileri `backend/scripts/benchmark_p03.py --freeze` ile sabitlenir. Bu kümelerdeki her ad, tohum, dağılım, hedef ve bütçe sabittir. Matris özeti algoritma değişikliklerinden önce commit edilir. Held-out sonuçları görüldükten sonra ayar yapılırsa ayrı bir veri kümesi gerekir.
+- Dört vCPU ve 9 GiB cgroup v2 sınırı, sıfır swap, sabit Python ve native kütüphaneler. Vaka başına ayrı Python süreci, eşlenmiş sırada A/B ve B/A. F12 için ayrıca A/A ve 8/10/15 saniyelik orijinal bütçe. 1.800/2.000/2.500 satırda 30/120 saniye. Ürün sınırını aşan girdi red deneyi olarak saklanır.
+- A dondurulmuş P02-R varsayılanı. B açıkça seçilen P03. Opt-in olmayan yeni SHA ayrı geriye uyumluluk koşuludur. Ablation kolları sıkıştırılmış aday, bağımsız alt sınır ve birlikte kullanım. Aynı kanonik hash, amaç sırası ve bağımsız doğrulama. FFD, BFD ve input-order kontrolü yalnız eşdeğer fizik ve stok kuralları altında karşılaştırılır.
+- İlk plan süresi, toplam Hub süresi, CPU ve süreç RSS makbuzları ayrıdır. cgroup tepe belleği, kapsadığı süreçlerle birlikte raporlanır. Profiler ve Python tahsis ölçümleri tanısaldır. API ve Worker süreleri gerçek ürün koşularından alınır.
+- Geçersiz fiziksel plan, yanlış optimalite veya çözümsüzlük, talep kaybı, eski ispat replay gerilemesi ve kaynak sınırı gevşetmesi kabulü durdurur. F12'de iki primal kazanım araştırma hedefidir. Bağımsız ispat ve primal sonuç ayrı ayrı değerlendirilir. Kanıtlı önek eşleşmeden çok hedefli açıklar karşılaştırılmaz. Tarihsel 26 çiftin kaynak eşikleri aynen korunur.
+- Yeni yol yalnız opt-in. Varsayılan yol, üretim ve bağımsız insan kabulü ayrı kararlardır.
