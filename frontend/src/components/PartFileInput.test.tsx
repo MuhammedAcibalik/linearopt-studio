@@ -45,7 +45,7 @@ describe("industrial file picker", () => {
     const file = choose("Alüminyum ölçüleri.xlsx");
     expect(notice.querySelector("bdi")?.textContent).toBe(file.name);
     expect(changed).toHaveBeenCalledWith(file);
-    act(() => host.querySelectorAll("button")[1].click());
+    act(() => host.querySelector<HTMLButtonElement>("button:nth-of-type(2)")!.click());
     expect(notice.textContent).toBe("Dosya seçilmedi.");
     expect(document.activeElement).toBe(trigger);
     expect(changed).toHaveBeenLastCalledWith(undefined);
