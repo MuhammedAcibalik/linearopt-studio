@@ -10,9 +10,9 @@ MAX_CLASSES = 64
 MAX_WORK = 350_000
 
 
-def project(cp):
+def project(cp, *, min_part_types=MIN_PART_TYPES):
     """Return private grouped demand. Stock identity and quotas stay intact."""
-    if len(cp["parts"]) < MIN_PART_TYPES or "distinct_patterns" in cp["objectives"]:
+    if len(cp["parts"]) < min_part_types or "distinct_patterns" in cp["objectives"]:
         return None
     groups = {}
     for i, part in enumerate(cp["parts"]):
