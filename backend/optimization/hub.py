@@ -13,7 +13,7 @@ from . import certification, exact_engine, physical, verifier, primal, sparse_pl
 from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
 from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE,
-                             EXACT_P03_RESEARCH_MODE, UNIFIED_RESEARCH_MODES, INDUSTRIAL_RESEARCH_MODES,
+                             EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE, UNIFIED_RESEARCH_MODES, INDUSTRIAL_RESEARCH_MODES,
                              AFFINE_RESEARCH_MODES, exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
                              linux_metrics, own_metrics, private_json, signal_name)
 
@@ -284,7 +284,7 @@ def _refine_residual(cp, best, proof, search_end, is_cancelled):
 
 
 def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=None, *, deadline=None, initial=None,
-             purchase_witness=None, affine_conditions=(), unified=False, residual_end=None):
+             purchase_witness=None, affine_conditions=(), unified=False, residual_end=None, retained_proof=None):
     """Shared production/test aggregation: only independently checked evidence has proof authority."""
     started = started or time.monotonic()
     selection_started = time.monotonic()
@@ -301,6 +301,11 @@ def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=No
                                   deadline=deadline - 0.65 if deadline is not None else None,
                                   is_cancelled=is_cancelled, timings=timings, purchase_witness=purchase_witness,
                                   affine_conditions=affine_conditions, unified=unified)
+    if retained_proof is not None and best and retained_proof[0] == best["key"]:
+        from .exact_p04 import proof_rank
+
+        if proof_rank(retained_proof[1]) > proof_rank(proof):
+            proof = retained_proof[1]
     timings["certification_s"] = round(time.monotonic() - proof_started, 4)
     if is_cancelled and is_cancelled():
         return _complete(cp, res, started, "CANCELLED")
@@ -381,7 +386,7 @@ def _solution_hash(plan):
 
 
 def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=None, is_cancelled=None, workspace=None,
-        *, deadline=None):
+        *, deadline=None, research_features=None):
     on_event = on_event or (lambda e: None)
     is_cancelled = is_cancelled or (lambda: False)
     inject = inject or {}
@@ -415,7 +420,13 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     research_mode = exact_research_mode()
     use_exact_research = research_mode is not None
     use_unified = research_mode in UNIFIED_RESEARCH_MODES
-    use_p03 = research_mode == EXACT_P03_RESEARCH_MODE
+    use_p04 = research_mode == EXACT_P04_RESEARCH_MODE
+    use_p03 = research_mode in (EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE)
+    features = frozenset()
+    if use_p04:
+        from . import exact_p04
+
+        features = exact_p04.FEATURES if research_features is None else exact_p04.FEATURES & research_features
     use_u_proof = research_mode in AFFINE_RESEARCH_MODES
     industrial_primal = research_mode in INDUSTRIAL_RESEARCH_MODES
     construct_budget = min(5, time_limit)
@@ -493,6 +504,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         purchase_witness = exact_t_purchase.witness(cp)
 
     proved_candidate = None
+    retained_proof = None
 
     def proof_probe(key):
         if (not purchase_witness and not use_unified) or time.monotonic() >= t0 + limit or is_cancelled():
@@ -611,7 +623,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         return outcome, payload if outcome == "ok" else o
 
     def record(key, outcome, payload):
-        nonlocal full_proof, inc, inc_key, proved_candidate
+        nonlocal full_proof, inc, inc_key, proved_candidate, retained_proof
         if outcome != "ok":
             att = {"solver": key, "name": SOLVERS[key]["name"], "outcome": outcome, "error": payload["reason"]}
         else:
@@ -626,22 +638,44 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                 duals[key] = ys
             if candidate:
                 candidates.append(candidate)
-                if inc_key is None or candidate["key"] < inc_key:
+                improved = inc_key is None or candidate["key"] < inc_key
+                if improved:
                     inc, inc_key = candidate["plan"], candidate["key"]
                     res["timings"]["best_incumbent_s"] = round(time.monotonic() - t0, 4)
                     on_event({"stage": "INCUMBENT", "solver": key, "message": "Improved independently verified plan",
                               "objective": list(candidate["key"])})
-                    if proof_on_improvement:
+                    if proof_on_improvement and "proof" not in features:
                         proof = proof_probe(inc_key)
                         if proof is not None:
                             proved_candidate = candidate, proof
                             full_proof = True
                 if "first_feasible_s" not in res["timings"]:
                     res["timings"]["first_feasible_s"] = round(time.monotonic() - t0, 4)
-                checked = certification.evaluate_certificates(cp, initial["certificates"], candidate["key"])
-                for i in range(checked["levels_proven"]):
-                    res["timings"].setdefault("prefix_proven_by_s", {}).setdefault(str(i), round(time.monotonic() - t0, 4))
-                full_proof = full_proof or checked["levels_proven"] == len(objs)
+                if "proof" in features and proof_on_improvement:
+                    if improved:
+                        full_proof = False
+                    if (improved or ys and candidate["key"] == inc_key) and not full_proof and not is_cancelled():
+                        probe_started = time.monotonic()
+                        proof = exact_p04.incumbent_proof(
+                            cp, initial, inc_key, duals, purchase_witness,
+                            min(t0 + limit, deadline - .65), is_cancelled)
+                        res["timings"]["p04_incumbent_proof_s"] = round(
+                            res["timings"].get("p04_incumbent_proof_s", 0) + time.monotonic() - probe_started, 6)
+                        if proof is not None:
+                            if (retained_proof is None or retained_proof[0] != inc_key
+                                    or exact_p04.proof_rank(proof) > exact_p04.proof_rank(retained_proof[1])):
+                                retained_proof = inc_key, proof
+                            for i in range(proof["levels_proven"]):
+                                res["timings"].setdefault("prefix_proven_by_s", {}).setdefault(
+                                    str(i), round(time.monotonic() - t0, 4))
+                            if proof["levels_proven"] == len(objs):
+                                proved_candidate = candidate, proof
+                                full_proof = True
+                else:
+                    checked = certification.evaluate_certificates(cp, initial["certificates"], candidate["key"])
+                    for i in range(checked["levels_proven"]):
+                        res["timings"].setdefault("prefix_proven_by_s", {}).setdefault(str(i), round(time.monotonic() - t0, 4))
+                    full_proof = full_proof or checked["levels_proven"] == len(objs)
         if key in observations:
             o = observations[key]
             o["verified_incumbent_retained"] = inc is not None
@@ -737,7 +771,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                             and residual_objectives.intersection(objs)) else None)
         result = finalize(cp, candidates, res, duals, t0, is_cancelled=is_cancelled, deadline=deadline, initial=initial,
                           purchase_witness=purchase_witness, affine_conditions=conditions, unified=use_unified,
-                          residual_end=residual_end)
+                          residual_end=residual_end, retained_proof=retained_proof)
     if "exact" in observations:
         o = observations["exact"]
         o["verified_fallback_completed"] = result.get("best_solver") not in (None, "exact") and bool(
