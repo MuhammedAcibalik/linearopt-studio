@@ -1,5 +1,6 @@
 """Independent proof and resource routing contracts for opt-in P04."""
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -21,7 +22,8 @@ def test_incumbent_proof_uses_conditional_purchase_only_after_stock_count():
     initial = certification.initial_proof(cp)
     _, physical, key = hub._evaluate(cp, [(0, (2,), 2)])
     assert physical["valid"] and key == (2, 4000)
-    proof = exact_p04.incumbent_proof(cp, initial, key, {}, None, time.monotonic() + 1, lambda: False)
+    proof = exact_p04.incumbent_proof(cp, initial, key, {"cg": {"stock_count": [.5]}}, None,
+                                      time.monotonic() + 1, lambda: False)
     assert proof["levels_proven"] == 2
     assert proof["guarantee"] == "independent_global"
     assessment = certification.evaluate_certificates(cp, proof["certificates"], key)
@@ -31,12 +33,17 @@ def test_incumbent_proof_uses_conditional_purchase_only_after_stock_count():
 
 
 def test_partial_proof_and_cancel_do_not_authorize_terminal():
-    cp = cutting_problem(("stock_count", "distinct_patterns", "reusable_remnant"), min_remnant_mm=10)
+    cp = canonicalize(ProblemIn(stocks=[{"code": "S", "length_mm": 100}],
+                                parts=[{"code": code, "length_mm": 40, "quantity": 2} for code in ("A", "B")],
+                                rules={"min_remnant_mm": 10},
+                                objectives=["stock_count", "distinct_patterns", "reusable_remnant"]))
+    _, valid, key = hub._evaluate(cp, [(0, (2, 0), 1), (0, (0, 2), 1)])
+    assert valid["valid"]
     proof = certification.initial_proof(cp)
-    partial = exact_p04.incumbent_proof(cp, proof, (2, 1, -4000), {}, None,
+    partial = exact_p04.incumbent_proof(cp, proof, key, {}, None,
                                         time.monotonic() + 1, lambda: False)
     assert partial["levels_proven"] < 3
-    assert exact_p04.incumbent_proof(cp, proof, (2, 1, -4000), {}, None, time.monotonic() + 1,
+    assert exact_p04.incumbent_proof(cp, proof, key, {}, None, time.monotonic() + 1,
                                     lambda: True) is None
 
 
@@ -58,3 +65,20 @@ def test_p04_operator_flag_remains_blocked_for_managed_or_live(field, value, mon
     monkeypatch.setenv(EXACT_RESEARCH_ENV, EXACT_P04_RESEARCH_MODE)
     monkeypatch.setenv(field, value)
     assert exact_research_mode() is None
+
+
+def test_routing_omits_only_adapters_over_a_proven_model_limit():
+    raw = dict(stocks=[{"code": "S", "length_mm": 100}],
+               parts=[{"code": f"P{i}", "length_mm": 20, "quantity": 10} for i in range(650)],
+               objectives=["stock_count"])
+    now = time.monotonic()
+    capacity = SimpleNamespace(cpu_units=4000, memory_bytes=9 * 1024**3)
+    active = ["ortools", "highs", "cg", "exact"]
+    cp = canonicalize(ProblemIn(**raw))
+    decision = exact_p04.route(cp, active, {"stock_count": 1300}, 30, now + 1, capacity)
+    assert decision["omitted"] == {"ortools": "bar_index_limit", "highs": "complete_pattern_limit"}
+    assert decision["exact_fallback"] == "work_bounded"
+    cp = canonicalize(ProblemIn(**raw, constraints=[{"type": "max_pieces_per_pattern", "value": 1}]))
+    decision = exact_p04.route(cp, active, None, 30, now + 1, capacity)
+    assert decision["omitted"] == {"ortools": "bar_index_limit"}
+    assert decision["exact_fallback"] == "unified"

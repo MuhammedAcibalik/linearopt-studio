@@ -16,10 +16,11 @@ def version():
     return f"ortools-cpsat/{ortools.__version__}"
 
 
-def _bar_bounds(cp, incumbent):
+def _bar_bounds(cp, incumbent=None, *, verified_values=None):
     parts, stocks = cp["parts"], cp["stocks"]
     first = cp["objectives"][0]
-    inc = physical.objective_values(cp, incumbent) if incumbent else None
+    inc = verified_values if verified_values is not None else (
+        physical.objective_values(cp, incumbent) if incumbent else None)
     nb = []
     for s_idx, s in enumerate(stocks):
         ub = sum(parts[i]["d"] for i in compatible_parts(cp, s_idx))

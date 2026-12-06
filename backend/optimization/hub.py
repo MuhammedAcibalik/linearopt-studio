@@ -46,7 +46,7 @@ def capabilities():
 
 
 def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=None, solver_deadline=None,
-           requested_time_limit=None):
+           requested_time_limit=None, legacy_fallback=False):
     # Release reserved headroom after traceback unwinding so a MemoryError
     # can still be reported synchronously under the unchanged RLIMIT_AS.
     emergency = bytearray(MIB)
@@ -74,6 +74,8 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
             budget = min(budget, max(0, solver_deadline - time.monotonic()))
         solving = time.monotonic()
         options = {"requested_time_limit": requested_time_limit} if deterministic_cg else {}
+        if key == "exact" and research and legacy_fallback:
+            options["legacy_fallback"] = True
         res = mod.solve(cp, budget, incumbent, **options)
         solve_s = round(time.monotonic() - solving, 6)
         if inject == "invalid_output" and res.get("plan"):
@@ -534,10 +536,20 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             res["strategy"].update(selected=[], stop_reason="verified_full_proof_before_launch")
             on_event({"stage": "VERIFYING", "message": "Checking the independently proven incumbent"})
             return _complete(cp, res, t0, "GLOBAL_OPTIMAL", best, proof, deadline=deadline, is_cancelled=is_cancelled)
+    from worker_resources import capacity
+    limits = capacity()
+    adaptive = None
+    if "routing" in features and not requested and not inject:
+        route_started = time.monotonic()
+        best = min(candidates, key=lambda c: c["key"]) if candidates else None
+        adaptive = exact_p04.route(cp, chosen, best["report"]["objective_values"] if best else None,
+                                   t0 + limit - route_started, min(t0 + limit, route_started + .10), limits)
+        chosen = [key for key in chosen if key not in adaptive["omitted"]]
+        res["strategy"].update(selected=chosen, p04_routing=adaptive)
+        res["timings"]["p04_routing_s"] = round(time.monotonic() - route_started, 6)
     budget = max(0.5, limit - (time.monotonic() - t0))
     ctx = mp.get_context("spawn")
-    from worker_resources import capacity
-    parallel = min(MAX_PARALLEL_SOLVERS, max(1, capacity().cpu_units // 1000))
+    parallel = min(MAX_PARALLEL_SOLVERS, max(1, limits.cpu_units // 1000))
     res["strategy"]["parallel_limit"] = parallel
     waiting = list(chosen)
     procs, mailboxes, observations, launched, memory_at_launch = {}, {}, {}, {}, {}
@@ -564,6 +576,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         kwargs = {"solver_deadline": min(solver_deadline, t0 + limit)} if clamp_budget else {}
         if key == "cg" and use_unified:
             kwargs["requested_time_limit"] = limit
+        if key == "exact" and adaptive and adaptive["exact_fallback"] == "work_bounded":
+            kwargs["legacy_fallback"] = True
         solver_incumbent = inc
         if isinstance(inc, sparse_plan.SparsePlan):
             if industrial_primal and key == "highs":

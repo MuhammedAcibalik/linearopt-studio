@@ -58,7 +58,7 @@ def hub_admitted(cp,plan):
         if segments>HUB_SEGMENT_BUDGET:return False
     return True
 
-def solve(cp, time_limit, incumbent=None):
+def solve(cp, time_limit, incumbent=None, *, legacy_fallback=False):
     engine = version()
     if engine not in (P03_ENGINE_VERSION, P04_ENGINE_VERSION):
         return _solve(cp, time_limit, incumbent, engine)
@@ -71,7 +71,19 @@ def solve(cp, time_limit, incumbent=None):
                 "search_complete": False, "plan": plan, "stop_reason": "p03_grouped_candidate", "p03": decision}
     if isinstance(incumbent, sparse_plan.SparsePlan):
         incumbent = incumbent.dense()
-    result = _solve(cp, max(0, deadline - time.monotonic()), incumbent, UNIFIED_ENGINE_VERSION)
+    remaining = max(0, deadline - time.monotonic())
+    if engine == P04_ENGINE_VERSION and legacy_fallback:
+        from . import exact_engine
+
+        raw = exact_engine.solve(cp, remaining, incumbent)
+        plan = raw.get("plan")
+        result = {"status": "unknown", "levels_proven": 0,
+                  "search_complete": False, "stop_reason": raw.get("stop_reason") or "p04_work_bounded_exact"}
+        if plan is not None and hub_admitted(cp, plan):
+            result.update(status="feasible", plan=plan)
+        result.update({key: raw[key] for key in ("nodes", "patterns_generated", "first_feasible_s") if key in raw})
+    else:
+        result = _solve(cp, remaining, incumbent, UNIFIED_ENGINE_VERSION)
     result.update(engine=engine, p03=decision)
     return result
 
