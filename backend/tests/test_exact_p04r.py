@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from optimization import certification, exact_p04, exact_p04r, exact_t_purchase, exact_u_proof, hub
+from optimization import adapter_cg, certification, exact_p04, exact_p04r, exact_t_purchase, exact_u_proof, hub
 from optimization.canonical import ProblemIn, canonicalize
 from optimization.solver_process import EXACT_P04R_RESEARCH_MODE, EXACT_RESEARCH_ENV, exact_research_mode
 
@@ -187,3 +187,36 @@ def test_cancellation_wins_even_after_prelaunch_optimum(monkeypatch):
 
     result = hub.run(cp, time_limit=3, on_event=event, is_cancelled=lambda:cancelled)
     assert result["status"] == "CANCELLED" and "plan" not in result
+
+
+def test_short_purchase_redistributes_master_share_without_moving_pricing_deadlines(monkeypatch):
+    cp = canonicalize(ProblemIn(
+        stocks=[{"code": "S0", "material": "A", "length_mm": 100, "quantity": 3, "unit_cost": 2},
+                {"code": "S1", "material": "B", "length_mm": 120, "unit_cost": 3}],
+        parts=[{"code": "P0", "material": "A", "length_mm": 50, "quantity": 4},
+               {"code": "P1", "material": "B", "length_mm": 60, "quantity": 4}],
+        objectives=["material_cost", "stock_count", "total_stock_length"],
+    ))
+    plan = [(0, (2, 0), 2), (1, (0, 2), 2)]
+    columns = [(stock, counts) for stock, counts, _ in plan]
+    pricing_deadlines, master_times = [], []
+
+    def price(cp, objective, deadline, stats, pool, **kwargs):
+        pricing_deadlines.append(deadline)
+        return [1.0, 1.0], [2, 2], 1.0, columns
+
+    def integer(cp, objective, columns, time_limit, stats):
+        master_times.append(time_limit)
+        return plan
+
+    monkeypatch.setattr(adapter_cg, "time", SimpleNamespace(monotonic=lambda: 0.0))
+    monkeypatch.setattr(adapter_cg, "_cg", price)
+    monkeypatch.setattr(adapter_cg, "_restricted_ip", integer)
+    _ = adapter_cg._solve(cp, 5, plan)
+    result = adapter_cg._solve(cp, 5, plan, quality_primal=True)
+
+    assert pricing_deadlines[:3] == pricing_deadlines[3:]
+    assert master_times[0] < master_times[1] < pricing_deadlines[1]
+    assert result["model"]["primary_master_extra_s"] == pytest.approx(master_times[1] - master_times[0])
+    _, report, _ = hub._evaluate(cp, result["plan"])
+    assert report["valid"]
