@@ -1,5 +1,6 @@
 """Freeze P04 inputs and collect per-process Hub or Worker measurements."""
 import argparse
+from decimal import Decimal
 from functools import partial
 from hashlib import sha256
 import json
@@ -50,6 +51,23 @@ def freeze(p03, p02, output):
                         "cases": [fixture(spec) for spec in SPECS]})
 
 
+def raw_problem(cp):
+    """Reconstruct exact decimal inputs for the Hub-lane wide ablations."""
+    def units(value):
+        return str(Decimal(value) / cp["scale"])
+
+    return {
+        "parts": [{"code": p["code"], "material": p["material"], "length_mm": units(p["l"]),
+                   "quantity": p["d"]} for p in cp["parts"]],
+        "stocks": [{"code": s["code"], "material": s["material"], "length_mm": units(s["L"]),
+                    "quantity": s["avail"], "unit_cost": str(Decimal(s["cost"]) / 100)} for s in cp["stocks"]],
+        "rules": dict(zip(("kerf_mm", "head_trim_mm", "tail_trim_mm", "min_remnant_mm"),
+                          [units(cp["rules"][key]) for key in ("k", "h", "t", "rmin")])),
+        "constraints": [{"type": key, "value": value} for key, value in cp["constraints"].items()],
+        "objectives": cp["objectives"], "currency": cp["currency"],
+    }
+
+
 def run(args):
     sys.path[:0] = [str(args.source), str(args.source / "scripts"), str(args.p03_scripts)]
     from benchmark_p03 import cgroup_snapshot, measured
@@ -77,6 +95,13 @@ def run(args):
         if args.name == "stocks200cost":
             cases.append({"id": args.name, "mode": "portfolio", "qualified_budgets": [30],
                           "problem": json.loads(args.stocks.read_bytes())["raw"]})
+        if args.name in ("held-cost-1800", "mill-1800x200k"):
+            cp = fixture_006c(args.name)
+            raw = raw_problem(cp)
+            from optimization.canonical import ProblemIn, canonicalize
+
+            assert canonicalize(ProblemIn.model_validate(raw)) == cp
+            cases.append({"id": args.name, "mode": "exact", "qualified_budgets": [30], "problem": raw})
         assert len(cases) == 1 and args.budget in cases[0]["qualified_budgets"]
         receipt = measured(cases[0], args.arm, args.budget, instrument=args.scope == "profile",
                            solvers=["exact", "highs"] if args.name == "stocks200cost" else None)
