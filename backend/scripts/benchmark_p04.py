@@ -1,5 +1,6 @@
 """Freeze P04 inputs and collect per-process Hub or Worker measurements."""
 import argparse
+from functools import partial
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -66,6 +67,11 @@ def run(args):
         assert args.name in ("held-cost-1800", "mill-1800x200k")
         receipt = measure(args.name, args.budget, args.order, canonical=fixture_006c(args.name))
     else:
+        subfeatures = {"P": {"proof"}, "R": {"routing"}, "S": {"anytime"}, "I": {"sparse"}}
+        if args.arm in subfeatures:
+            from optimization import hub
+
+            hub.run = partial(hub.run, research_features=frozenset(subfeatures[args.arm]))
         cases = [row for matrix in (args.p03_matrix, args.p04_matrix)
                  for row in json.loads(matrix.read_bytes())["cases"] if row["id"] == args.name]
         if args.name == "stocks200cost":

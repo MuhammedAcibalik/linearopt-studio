@@ -3,7 +3,7 @@ import time
 from collections import Counter
 from math import ceil
 
-from . import physical
+from . import physical, sparse_plan
 from .patterns import compatible_parts
 
 SUPPORTED_OBJECTIVES = {"stock_count", "material_cost", "total_stock_length"}
@@ -19,8 +19,10 @@ def version():
 def _bar_bounds(cp, incumbent=None, *, verified_values=None):
     parts, stocks = cp["parts"], cp["stocks"]
     first = cp["objectives"][0]
-    inc = verified_values if verified_values is not None else (
-        physical.objective_values(cp, incumbent) if incumbent else None)
+    inc = verified_values
+    if inc is None and incumbent:
+        inc = (sparse_plan.objectives(cp, incumbent) if isinstance(incumbent, sparse_plan.SparsePlan)
+               else physical.objective_values(cp, incumbent))
     nb = []
     for s_idx, s in enumerate(stocks):
         ub = sum(parts[i]["d"] for i in compatible_parts(cp, s_idx))
@@ -50,6 +52,8 @@ def solve(cp, time_limit, incumbent=None):
         return {"status": "incompatible", "reason": "coefficients exceed safe integer range of the CP-SAT model"}
     if sum(nb) > MAX_BARS:
         return {"status": "incompatible", "reason": f"bar-indexed model too large ({sum(nb)} > {MAX_BARS} bars)"}
+    if isinstance(incumbent, sparse_plan.SparsePlan):
+        incumbent = incumbent.dense()
     parts, stocks = cp["parts"], cp["stocks"]
     maxp = cp["constraints"].get("max_pieces_per_pattern")
     m = cp_model.CpModel()

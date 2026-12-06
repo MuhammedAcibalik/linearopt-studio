@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from optimization import certification, exact_p04, hub
-from optimization.sparse_plan import SparsePlan
+from optimization import adapter_cpsat, certification, exact_p04, hub
+from optimization.sparse_plan import SparsePlan, decode, payload
 from optimization.canonical import ProblemIn, canonicalize
 from optimization.solver_process import EXACT_P04_RESEARCH_MODE, EXACT_RESEARCH_ENV, exact_research_mode
 
@@ -97,3 +97,18 @@ def test_unit_cost_seed_preserves_every_code_and_finite_lot():
     published, physical, key = hub._evaluate(cp, plan)
     assert physical["valid"] and key[1] == 6
     assert {p["stock"] for p in published["patterns"]} == {f"L{i}" for i in range(6)}
+
+
+def test_cpsat_rejects_an_oversized_model_before_sparse_expansion(monkeypatch):
+    cp = canonicalize(ProblemIn(
+        stocks=[{"code": "S", "length_mm": 100}],
+        parts=[{"code": "A", "length_mm": 90, "quantity": 801}], objectives=["stock_count"],
+    ))
+    plan = decode(cp, payload(cp, [(0, ((0, 1),), 801)]))
+    assert adapter_cpsat._bar_bounds(cp, plan) == adapter_cpsat._bar_bounds(cp, plan.dense()) == [801]
+
+    def fail_conversion(_):
+        pytest.fail("known incompatible CP-SAT model expanded its seed")
+
+    monkeypatch.setattr(SparsePlan, "dense", fail_conversion)
+    assert adapter_cpsat.solve(cp, 1, plan)["status"] == "incompatible"

@@ -600,10 +600,13 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         if key == "exact" and adaptive and adaptive["exact_fallback"] == "work_bounded":
             kwargs["legacy_fallback"] = True
         solver_incumbent = original_seed if early_candidate is not None and inc is early_candidate["plan"] else inc
+        if "sparse" in features and key == "highs":
+            solver_incumbent = None  # Its ordinary master does not accept hints.
         if isinstance(solver_incumbent, sparse_plan.SparsePlan):
             if industrial_primal and key == "highs":
                 solver_incumbent = None  # HiGHS does not consume an incumbent.
-            elif (not industrial_primal or key != "cg") and not (use_p03 and key == "exact"):
+            elif (not industrial_primal or key != "cg") and not (use_p03 and key == "exact") and not (
+                    "sparse" in features and key == "ortools"):
                 solver_incumbent = solver_incumbent.dense()
         p = ctx.Process(target=_child, args=(key, cp, max(.01, solver_deadline - time.monotonic()),
                                              solver_incumbent,
@@ -620,6 +623,12 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                              "reason": "running", "exit_code": None, "signal": None,
                              "verified_incumbent_retained": inc is not None}
         observations[key].update(linux_metrics(p.pid))
+        if use_p04:
+            observations[key].update(
+                launch_offset_s=round(launched[key] - t0, 6),
+                spawn_s=round(time.monotonic() - launched[key], 6),
+                incumbent_transport=("sparse" if isinstance(solver_incumbent, sparse_plan.SparsePlan)
+                                     else "none" if solver_incumbent is None else "dense"))
         if key == "exact":
             record_exact(observations[key])
         on_event({"stage": "RUNNING", "solver": key, "message": f"{SOLVERS[key]['name']} started"})
@@ -653,6 +662,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         write_started = o.pop("mailbox_write_started_ns", None)
         o["mailbox_bytes"] = wire_bytes
         o["mailbox_read_s"] = (read_finished - read_started) / 1e9
+        if use_p04:
+            o["reply_offset_s"] = round(read_finished / 1e9 - t0, 6)
         if type(write_started) is int and 0 <= write_started <= read_started:
             o["mailbox_transfer_s"] = (read_finished - write_started) / 1e9
         return outcome, payload if outcome == "ok" else o
@@ -662,6 +673,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         if outcome != "ok":
             att = {"solver": key, "name": SOLVERS[key]["name"], "outcome": outcome, "error": payload["reason"]}
         else:
+            checked_at = time.monotonic()
             try:
                 att, candidate, ys = inspect_evidence(cp, key, payload)
             except MemoryError:
@@ -669,6 +681,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                        "error": "hub_evaluation_memory_error"}
                 observations[key]["evaluation_error"] = "MemoryError"
                 candidate, ys = None, {}
+            if use_p04 and key in observations:
+                observations[key]["independent_candidate_check_s"] = round(time.monotonic() - checked_at, 6)
             if ys:
                 duals[key] = ys
             if candidate:
