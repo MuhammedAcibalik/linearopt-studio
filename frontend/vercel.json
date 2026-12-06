@@ -38,7 +38,8 @@
       "codex/task-018-p02-r-industrial-pilot-remediation": false,
       "codex/task-018-p03-advanced-industrial-mathematical-intelligence": false,
       "codex/task-018-p04-adaptive-runtime-performance-intelligence": false,
-      "codex/task-018-p04-r-adaptive-quality-proof-utility-intelligence": false
+      "codex/task-018-p04-r-adaptive-quality-proof-utility-intelligence": false,
+      "codex/task-018-p04-r2-deterministic-purchase-primal-intelligence": false
     }
   },
   "rewrites": [
