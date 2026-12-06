@@ -579,19 +579,21 @@ def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None, quality_
         # limit is chosen from the original request, before those deductions.
         requested = time_limit if requested_time_limit is None else requested_time_limit
         work_rounds = min(MAX_ITER, max(3, int(.8 * requested)))
+    options = {"work_rounds": work_rounds}
+    if quality_primal:
+        options["quality_primal"] = True
     # Retained remnants make scrap pattern-dependent. The restricted master
     # prices only additive bar costs, so keep the original columns in this case.
     if cp["rules"]["rmin"] and "scrap_length" in cp["objectives"]:
         seed = incumbent.dense() if isinstance(incumbent, sparse_plan.SparsePlan) else incumbent
-        return _solve(cp, time_limit, seed, work_rounds=work_rounds, quality_primal=quality_primal)
+        return _solve(cp, time_limit, seed, **options)
     reduced, seed, groups = _equivalent_parts(cp, incumbent)
     if groups is None:
-        return _solve(cp, time_limit, seed, work_rounds=work_rounds, quality_primal=quality_primal)
+        return _solve(cp, time_limit, seed, **options)
     elapsed = time.monotonic() - started
     # Reserve a small portion of the existing budget for exact code recovery.
     recovery_budget = min(.25, max(.02, time_limit * .05))
-    result = _solve(reduced, max(0, time_limit - elapsed - recovery_budget), seed, work_rounds=work_rounds,
-                    quality_primal=quality_primal)
+    result = _solve(reduced, max(0, time_limit - elapsed - recovery_budget), seed, **options)
     if result.get("plan") is not None:
         from .solver_process import INDUSTRIAL_RESEARCH_MODES, exact_research_mode
 
