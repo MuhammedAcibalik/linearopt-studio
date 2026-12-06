@@ -7,7 +7,8 @@ from . import exact_k_runtime as runtime,exact_runtime as rt,exact_plan_guard as
 from .canonical import objective_key
 from .solver_process import (EXACT_Q_RESEARCH_MODE, EXACT_R_RESEARCH_MODE, EXACT_S_RESEARCH_MODE,
                              EXACT_T_RESEARCH_MODE, EXACT_U_RESEARCH_MODE, EXACT_UNIFIED_RESEARCH_MODE,
-                             EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE, exact_research_mode)
+                             EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE, EXACT_P04R_RESEARCH_MODE,
+                             exact_research_mode)
 ENGINE_VERSION='lo-exact-k-adapter/0.1.0-research'
 Q_ENGINE_VERSION='lo-exact-k-adapter/0.2.0-q-research'
 R_ENGINE_VERSION='lo-exact-k-adapter/0.3.0-r-research'
@@ -26,7 +27,8 @@ def version():
     return {EXACT_Q_RESEARCH_MODE: Q_ENGINE_VERSION, EXACT_R_RESEARCH_MODE: R_ENGINE_VERSION,
             EXACT_S_RESEARCH_MODE: S_ENGINE_VERSION, EXACT_T_RESEARCH_MODE: T_ENGINE_VERSION, EXACT_U_RESEARCH_MODE: U_ENGINE_VERSION,
             EXACT_UNIFIED_RESEARCH_MODE: UNIFIED_ENGINE_VERSION, EXACT_P03_RESEARCH_MODE: P03_ENGINE_VERSION,
-            EXACT_P04_RESEARCH_MODE: P04_ENGINE_VERSION}.get(
+            EXACT_P04_RESEARCH_MODE: P04_ENGINE_VERSION,
+            EXACT_P04R_RESEARCH_MODE: "lo-exact-k-adapter/0.10.0-p04r-research"}.get(
         exact_research_mode(), ENGINE_VERSION)
 
 
