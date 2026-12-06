@@ -14,7 +14,7 @@ from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
 from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE,
                              EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE, EXACT_P04R_RESEARCH_MODE,
-                             EXACT_P04R2_RESEARCH_MODE, UNIFIED_RESEARCH_MODES, INDUSTRIAL_RESEARCH_MODES,
+                             EXACT_P04R2_RESEARCH_MODE, EXACT_P04R3_RESEARCH_MODE, UNIFIED_RESEARCH_MODES, INDUSTRIAL_RESEARCH_MODES,
                              AFFINE_RESEARCH_MODES, exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
                              linux_metrics, own_metrics, private_json, signal_name)
 
@@ -263,7 +263,22 @@ def _complete(cp, res, started, status, best=None, proof=None, *, deadline=None,
     return res
 
 
-def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_support=False):
+def _preserves_residual_evidence(cp, previous, replay, key):
+    """The same verified prefix must keep its previously checked bounds."""
+    if any(replay["unconditional_bounds"].get(k, -float("inf")) < value
+           for k, value in previous["unconditional_bounds"].items()):
+        return False
+    proved = previous["levels_proven"]
+    bounds = {(b["objective"], tuple(b["prefix"])): b["lower"] for b in replay.get("conditional_bounds", [])}
+    for b in previous.get("conditional_bounds", []):
+        i = cp["objectives"].index(b["objective"])
+        prefix = tuple(b["prefix"])
+        if i <= proved and key[:i] == prefix and bounds.get((b["objective"], prefix), -float("inf")) < b["lower"]:
+            return False
+    return True
+
+
+def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_support=False, support_stats=None):
     """Spend bounded time on the first independently unproven residual or support goal."""
     proven = proof["levels_proven"]
     level = proven
@@ -280,13 +295,18 @@ def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_suppo
     if search_end - now < .12:
         return best, proof
     phase = Budget(min(search_end - .09, now + .20), 200_000)
+    indexed = support_stats is not None and cp["objectives"][level] == "distinct_patterns"
+    options = {"parity_index": True, "stats": support_stats} if indexed else {}
     try:
-        plan = refine_large(cp, best["plan"], cp["objectives"][level], phase, is_cancelled)
+        plan = refine_large(cp, best["plan"], cp["objectives"][level], phase, is_cancelled, **options)
         if plan is not None and time.monotonic() < search_end and not is_cancelled():
             pub, report, key = _evaluate(cp, plan)
             if key is not None and key[:level] == best["key"][:level] and key[level] < best["key"][level]:
                 replay = certification.replay_on_primal(cp, proof, key, search_end, is_cancelled)
-                if replay["levels_proven"] >= proven:
+                if (replay["levels_proven"] >= proven
+                        and (not indexed or _preserves_residual_evidence(cp, proof, replay, key))):
+                    if indexed:
+                        support_stats["retained"] = True
                     return {**best, "plan": plan, "published": pub, "report": report, "key": key}, replay
     except (Stop, certification.Uncertified, MemoryError, ValueError):
         pass
@@ -295,7 +315,7 @@ def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_suppo
 
 def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=None, *, deadline=None, initial=None,
              purchase_witness=None, affine_conditions=(), unified=False, residual_end=None, retained_proof=None,
-             proof_memory=None, stable_ties=False, protect_support=False):
+             proof_memory=None, stable_ties=False, protect_support=False, parity_support=False):
     """Shared production/test aggregation: only independently checked evidence has proof authority."""
     started = started or time.monotonic()
     selection_started = time.monotonic()
@@ -327,7 +347,12 @@ def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=No
     if residual_end is not None:
         refined_at = time.monotonic()
         original = best
-        best, proof = _refine_residual(cp, best, proof, residual_end, is_cancelled, protect_support=protect_support)
+        support = {} if parity_support else None
+        support_options = {"support_stats": support} if support is not None else {}
+        best, proof = _refine_residual(cp, best, proof, residual_end, is_cancelled,
+                                      protect_support=protect_support, **support_options)
+        if support:
+            res["strategy"]["support_compaction"] = support
         if best is not original:
             timings["best_incumbent_s"] = round(time.monotonic() - started, 4)
         timings["industrial_residual_s"] = round(time.monotonic() - refined_at, 6)
@@ -407,7 +432,7 @@ def _best_candidate(candidates, stable_ties=False):
 
 
 def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=None, is_cancelled=None, workspace=None,
-        *, deadline=None, research_features=None, quality_features=None, purchase_features=None):
+        *, deadline=None, research_features=None, quality_features=None, purchase_features=None, portfolio_features=None):
     on_event = on_event or (lambda e: None)
     is_cancelled = is_cancelled or (lambda: False)
     inject = inject or {}
@@ -441,12 +466,20 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     research_mode = exact_research_mode()
     use_exact_research = research_mode is not None
     use_unified = research_mode in UNIFIED_RESEARCH_MODES
-    use_p04r = research_mode in (EXACT_P04R_RESEARCH_MODE, EXACT_P04R2_RESEARCH_MODE)
+    use_p04r3 = research_mode == EXACT_P04R3_RESEARCH_MODE and not requested and not inject
+    use_p04r = research_mode in (EXACT_P04R_RESEARCH_MODE, EXACT_P04R2_RESEARCH_MODE, EXACT_P04R3_RESEARCH_MODE)
+    portfolio = frozenset()
+    if use_p04r3:
+        from .exact_master_r3 import FEATURES
+
+        portfolio = FEATURES if portfolio_features is None else FEATURES & portfolio_features
     purchase = frozenset()
-    if research_mode == EXACT_P04R2_RESEARCH_MODE and not requested and not inject and objs[0] == "material_cost":
+    if (research_mode in (EXACT_P04R2_RESEARCH_MODE, EXACT_P04R3_RESEARCH_MODE)
+            and not requested and not inject and objs[0] == "material_cost"):
         from .exact_purchase_r2 import FEATURES as PURCHASE_FEATURES
 
         purchase = PURCHASE_FEATURES if purchase_features is None else PURCHASE_FEATURES & purchase_features
+        purchase = purchase | (portfolio - {"support"})
     use_p04 = use_p04r or research_mode == EXACT_P04_RESEARCH_MODE
     use_p03 = use_p04 or research_mode == EXACT_P03_RESEARCH_MODE
     quality = frozenset()
@@ -897,7 +930,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                           purchase_witness=purchase_witness, affine_conditions=conditions, unified=use_unified,
                           residual_end=residual_end, retained_proof=retained_proof,
                           proof_memory=proof_work.memory if proof_work else None,
-                          stable_ties="tie" in quality, protect_support="primal" in quality)
+                          stable_ties="tie" in quality, protect_support="primal" in quality,
+                          parity_support="support" in portfolio)
     if proof_work is not None:
         result["strategy"]["p04r_proof"] = proof_work.output()
     if "exact" in observations:

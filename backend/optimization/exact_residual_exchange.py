@@ -16,20 +16,26 @@ MAX_SPARSE_ROWS = 2_048
 MAX_SPARSE_CELLS = 1_250_000
 
 
-def _consolidate(rows, widths, budget, is_cancelled):
-    """Replace two signatures by their integer midpoint at identical stock/load."""
+def _consolidate(rows, widths, budget, is_cancelled, *, parity_index=False, stats=None):
+    """Replace two signatures by the feasible integer midpoint at identical stock."""
     changed = False
+    moves = 0
+    stop = "move_limit"
     for _ in range(MAX_MOVES):
         improvement = 0
         best = None
         exhausted = False
         try:
             groups = {}
-            for pattern in sorted(rows):
+            order = sorted(rows, key=(lambda pattern: (rows[pattern], pattern)) if parity_index else None)
+            for pattern in order:
                 stock, counts = pattern
                 budget.tick(len(counts))
-                load = sum(widths[i] * count for i, count in counts)
-                group = groups.setdefault((stock, load), [])
+                # Matching parities make the average integral. Identical stock
+                # and convex load and piece-count ceilings make it feasible.
+                signature = (tuple(i for i, count in counts if count % 2) if parity_index else
+                             sum(widths[i] * count for i, count in counts))
+                group = groups.setdefault((stock, signature), [])
                 if is_cancelled():
                     return False
                 for other in group:
@@ -48,9 +54,12 @@ def _consolidate(rows, widths, budget, is_cancelled):
                     if reduction > improvement:
                         improvement, best = reduction, (pattern, other, middle, repetitions)
                 group.append(pattern)
-        except Stop:
+        except Stop as error:
             exhausted = True
+            stop = str(error)
         if best is None:
+            if not exhausted:
+                stop = "neighborhood_complete"
             break
         left, right, middle, repetitions = best
         rows[left] -= repetitions
@@ -61,12 +70,15 @@ def _consolidate(rows, widths, budget, is_cancelled):
         if not rows[right]:
             del rows[right]
         changed = True
+        moves += 1
         if exhausted:
             break
+    if stats is not None:
+        stats.update(work=budget.work, moves=moves, stop=stop)
     return changed
 
 
-def refine_large(cp, plan, objective, budget, is_cancelled):
+def refine_large(cp, plan, objective, budget, is_cancelled, *, parity_index=False, stats=None):
     """Improve a residual or support objective without changing stock purchases."""
     width = len(cp["parts"])
     source = plan.rows if isinstance(plan, SparsePlan) else plan
@@ -81,7 +93,7 @@ def refine_large(cp, plan, objective, budget, is_cancelled):
         )
         rows[stock, pairs] += repetitions
     if objective == "distinct_patterns":
-        changed = _consolidate(rows, widths, budget, is_cancelled)
+        changed = _consolidate(rows, widths, budget, is_cancelled, parity_index=parity_index, stats=stats)
     else:
         changed = _redistribute_remnants(cp, rows, widths, budget, is_cancelled) if cp["rules"]["rmin"] else False
     if changed and len(rows) <= MAX_SPARSE_ROWS and not is_cancelled():
