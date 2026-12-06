@@ -4,9 +4,11 @@ from functools import partial
 from hashlib import sha256
 import itertools
 import json
+from multiprocessing import active_children
 from pathlib import Path
 from random import Random
 import sys
+from time import monotonic, process_time
 
 from benchmark_p04 import P02_MATRIX, P03_MATRIX, raw_problem, write_json
 
@@ -103,6 +105,48 @@ def freeze(args):
     })
 
 
+def trace_proofs():
+    """Observe proof and child CPU overlap in a separate diagnostic run."""
+    from optimization import certification, exact_p04
+
+    observed = {"early": [], "pricing": []}
+    old_probe = exact_p04.incumbent_proof
+    old_farley = certification._farley_candidate
+    baseline = monotonic()
+
+    def cpu_usage():
+        return int(next(line.split()[1] for line in Path("/sys/fs/cgroup/cpu.stat").read_text().splitlines()
+                        if line.startswith("usage_usec ")))
+
+    def probe(cp, initial, key, duals, purchase, end, cancelled, **kwargs):
+        started = monotonic()
+        cpu, usage = process_time(), cpu_usage()
+        children = active_children()
+        outcome = old_probe(cp, initial, key, duals, purchase, end, cancelled, **kwargs)
+        observed["early"].append({
+            "offset_s": started-baseline, "wall_s": monotonic()-started,
+            "parent_cpu_s": process_time()-cpu, "cgroup_cpu_s": (cpu_usage()-usage)/1e6,
+            "running_children_before": len(children), "finished_children_during": sum(p.exitcode is not None for p in children),
+            "objective_vector": list(key), "proof_levels": outcome["levels_proven"] if outcome else None,
+            "primary_lower": outcome.get("primary_lower") if outcome else None,
+        })
+        return outcome
+
+    def farley(cp, objective, profits, separated, integer, checkpoint):
+        source = sha256(json.dumps([cp["hash"], objective, profits, separated, integer],
+                                  separators=(",", ":")).encode()).hexdigest()
+        started = monotonic()
+        try:
+            return old_farley(cp, objective, profits, separated, integer, checkpoint)
+        finally:
+            observed["pricing"].append({"witness": source, "objective": objective, "offset_s": started-baseline,
+                                         "wall_s": monotonic()-started})
+
+    exact_p04.incumbent_proof = probe
+    certification._farley_candidate = farley
+    return observed
+
+
 def measure(args):
     for path, digest in ((args.p03_matrix, P03_MATRIX), (args.p04_matrix, P04_MATRIX), (args.new_matrix, args.frozen_hash)):
         verify_digest(path, digest)
@@ -118,6 +162,7 @@ def measure(args):
         arm_subreaper()
         result = measure_execution(args.case, args.budget, args.round, canonical=fixture_006c(args.case))
     else:
+        observed = trace_proofs() if args.trace else None
         cases = [c for path in (args.p03_matrix,args.p04_matrix,args.new_matrix)
                  for c in json.loads(path.read_bytes())["cases"] if c["id"] == args.case]
         if args.case == "stocks200cost":
@@ -135,6 +180,8 @@ def measure(args):
             hub.run = partial(hub.run, quality_features=frozenset(FEATURES[args.feature]))
         result = measured(cases[0], args.arm, args.budget, False,
                           ["exact","highs"] if args.case == "stocks200cost" else None)
+        if observed is not None:
+            result["proof_trace"] = observed
     result.update(source_sha=args.revision, arm=args.arm, order=args.round, scope=args.scope,
                   case=args.case, budget_s=args.budget, feature=args.feature, cgroup_after=cgroup_snapshot())
     assert not args.output.exists()
@@ -151,6 +198,7 @@ def main():
     parser.add_argument("--frozen-hash")
     parser.add_argument("--case")
     parser.add_argument("--scope", choices=("hub","execution"), default="hub")
+    parser.add_argument("--trace", action="store_true")
     parser.add_argument("--feature", choices=tuple(FEATURES))
     parser.add_argument("--budget", type=int)
     parser.add_argument("--round", type=int)
