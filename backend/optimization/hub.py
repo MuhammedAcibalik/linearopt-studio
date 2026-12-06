@@ -557,6 +557,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             res["strategy"].update(selected=[], stop_reason="verified_full_proof_before_launch")
             on_event({"stage": "VERIFYING", "message": "Checking the independently proven incumbent"})
             return _complete(cp, res, t0, "GLOBAL_OPTIMAL", best, proof, deadline=deadline, is_cancelled=is_cancelled)
+    budget = max(0.5, limit - (time.monotonic() - t0))
+    ctx = mp.get_context("spawn")
     from worker_resources import capacity
     limits = capacity()
     adaptive = None
@@ -568,8 +570,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         chosen = [key for key in chosen if key not in adaptive["omitted"]]
         res["strategy"].update(selected=chosen, p04_routing=adaptive)
         res["timings"]["p04_routing_s"] = round(time.monotonic() - route_started, 6)
-    budget = max(0.5, limit - (time.monotonic() - t0))
-    ctx = mp.get_context("spawn")
+        budget = max(0.5, limit - (time.monotonic() - t0))
     parallel = min(MAX_PARALLEL_SOLVERS, max(1, limits.cpu_units // 1000))
     res["strategy"]["parallel_limit"] = parallel
     waiting = list(chosen)

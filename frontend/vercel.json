@@ -36,7 +36,8 @@
       "codex/task-015u-proof-driven-intelligence": false,
       "codex/task-017-engineering-program": false,
       "codex/task-018-p02-r-industrial-pilot-remediation": false,
-      "codex/task-018-p03-advanced-industrial-mathematical-intelligence": false
+      "codex/task-018-p03-advanced-industrial-mathematical-intelligence": false,
+      "codex/task-018-p04-adaptive-runtime-performance-intelligence": false
     }
   },
   "rewrites": [
