@@ -220,3 +220,42 @@ def test_short_purchase_redistributes_master_share_without_moving_pricing_deadli
     assert result["model"]["primary_master_extra_s"] == pytest.approx(master_times[1] - master_times[0])
     _, report, _ = hub._evaluate(cp, result["plan"])
     assert report["valid"]
+
+
+@pytest.mark.parametrize("legacy_fallback", [False, True])
+def test_p04r_child_keeps_p04_routing_contract(monkeypatch, legacy_fallback):
+    from optimization import exact_engine, exact_k_hub_adapter, exact_p03
+
+    cp = purchase_problem()
+    plan = exact_engine.construct(cp, deadline=monotonic() + 2)
+    assert plan
+    grouped_decision = {"reason": "unavailable"}
+    calls = []
+
+    def grouped(problem, incumbent, limit):
+        assert problem is cp and incumbent is plan and limit == 8
+        calls.append("grouped")
+        return None, grouped_decision
+
+    def work_bounded(problem, remaining, incumbent):
+        assert problem is cp and incumbent is plan and 0 < remaining <= 8
+        calls.append("work_bounded")
+        return {"plan": plan, "nodes": 7}
+
+    def unified(problem, remaining, incumbent, engine):
+        assert problem is cp and incumbent is plan and 0 < remaining <= 8
+        assert engine == exact_k_hub_adapter.UNIFIED_ENGINE_VERSION
+        calls.append("unified")
+        return {"status": "feasible", "plan": plan}
+
+    monkeypatch.setenv(EXACT_RESEARCH_ENV, EXACT_P04R_RESEARCH_MODE)
+    monkeypatch.setattr(exact_p03, "improve", grouped)
+    monkeypatch.setattr(exact_engine, "solve", work_bounded)
+    monkeypatch.setattr(exact_k_hub_adapter, "_solve", unified)
+    result = exact_k_hub_adapter.solve(cp, 8, plan, legacy_fallback=legacy_fallback)
+
+    assert calls == ["grouped", "work_bounded" if legacy_fallback else "unified"]
+    assert result["engine"] == exact_k_hub_adapter.P04R_ENGINE_VERSION
+    assert result["plan"] == plan and result["p03"] == grouped_decision
+    _, checked, _ = hub._evaluate(cp, result["plan"])
+    assert checked["valid"]

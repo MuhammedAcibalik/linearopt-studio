@@ -18,6 +18,7 @@ U_ENGINE_VERSION='lo-exact-k-adapter/0.6.0-u-research'
 UNIFIED_ENGINE_VERSION='lo-exact-k-adapter/0.7.0-unified-research'
 P03_ENGINE_VERSION='lo-exact-k-adapter/0.8.0-p03-research'
 P04_ENGINE_VERSION='lo-exact-k-adapter/0.9.0-p04-research'
+P04R_ENGINE_VERSION='lo-exact-k-adapter/0.10.0-p04r-research'
 SUPPORTED_OBJECTIVES=rt.OBJECTIVES
 HUB_SEGMENT_BUDGET=100_000
 PURCHASE_OUTCOMES = frozenset({"retained", "no_candidate", "equal", "rejected_invalid",
@@ -28,7 +29,7 @@ def version():
             EXACT_S_RESEARCH_MODE: S_ENGINE_VERSION, EXACT_T_RESEARCH_MODE: T_ENGINE_VERSION, EXACT_U_RESEARCH_MODE: U_ENGINE_VERSION,
             EXACT_UNIFIED_RESEARCH_MODE: UNIFIED_ENGINE_VERSION, EXACT_P03_RESEARCH_MODE: P03_ENGINE_VERSION,
             EXACT_P04_RESEARCH_MODE: P04_ENGINE_VERSION,
-            EXACT_P04R_RESEARCH_MODE: "lo-exact-k-adapter/0.10.0-p04r-research"}.get(
+            EXACT_P04R_RESEARCH_MODE: P04R_ENGINE_VERSION}.get(
         exact_research_mode(), ENGINE_VERSION)
 
 
@@ -62,7 +63,8 @@ def hub_admitted(cp,plan):
 
 def solve(cp, time_limit, incumbent=None, *, legacy_fallback=False):
     engine = version()
-    if engine not in (P03_ENGINE_VERSION, P04_ENGINE_VERSION):
+    inherits_p04_routing = engine in (P04_ENGINE_VERSION, P04R_ENGINE_VERSION)
+    if engine != P03_ENGINE_VERSION and not inherits_p04_routing:
         return _solve(cp, time_limit, incumbent, engine)
     from . import exact_p03, sparse_plan
 
@@ -74,7 +76,7 @@ def solve(cp, time_limit, incumbent=None, *, legacy_fallback=False):
     if isinstance(incumbent, sparse_plan.SparsePlan):
         incumbent = incumbent.dense()
     remaining = max(0, deadline - time.monotonic())
-    if engine == P04_ENGINE_VERSION and legacy_fallback:
+    if inherits_p04_routing and legacy_fallback:
         from . import exact_engine
 
         raw = exact_engine.solve(cp, remaining, incumbent)
