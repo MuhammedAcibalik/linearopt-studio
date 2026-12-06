@@ -1,6 +1,7 @@
 """HiGHS column-generation adapter (Gilmoreâ€“Gomory). Produces LP duals (certified exactly by bounds.py in the Hub)
 and an LP-rounding incumbent. It never claims optimality itself; proof comes from certified-bound equality."""
 from collections import Counter, deque
+from contextlib import nullcontext
 import time
 from math import floor, fsum
 
@@ -252,31 +253,43 @@ def _master_start(cp, cols, plan, deadline):
     return values
 
 
-def _restricted_ip(cp, kind, cols, time_limit, stats=None, *, recovery_end=None, warm_start=None):
+def _restricted_ip(cp, kind, cols, time_limit, stats=None, *, recovery_end=None, warm_start=None, transition=None):
     """Price-and-branch: integer master over generated columns (heuristic incumbent, no proof claimed)."""
     import highspy
     import numpy as np
 
     started = time.monotonic()
     deadline = started + time_limit
+    if transition is not None and recovery_end is not None:
+        deadline = min(deadline, recovery_end)
     if time_limit <= 0.01 or not cols:
         return None
     parts, stocks = cp["parts"], cp["stocks"]
     costs = bar_costs(cp, kind)
     finite_stocks = [i for i, stock in enumerate(stocks) if stock["avail"] is not None]
     finite = {stock: len(parts) + row for row, stock in enumerate(finite_stocks)}
-    h = highspy.Highs()
-    h.setOptionValue("output_flag", False)
-    h.setOptionValue("threads", 1)
-    if recovery_end is not None:
-        h.setOptionValue("mip_max_nodes", 128)
-    row_lower = np.array([p["d"] for p in parts] + [0] * len(finite), dtype=np.float64)
-    row_upper = np.array([highspy.kHighsInf] * len(parts) + [stocks[i]["avail"] for i in finite_stocks], dtype=np.float64)
-    if h.addRows(len(row_lower), row_lower, row_upper, 0, np.empty(0, dtype=np.int32),
-                 np.empty(0, dtype=np.int32), np.empty(0, dtype=np.float64)) != highspy.HighsStatus.kOk:
-        return None
+    offset = 0
+    h = None
+    if transition is not None and transition.reusable is not None:
+        saved = transition.reusable
+        size = len(saved.columns)
+        if (saved.problem is cp and saved.objective == kind and tuple(cols[:size]) == saved.columns
+                and saved.solver.getNumCol() == size and saved.solver.getNumRow() == len(parts) + len(finite)):
+            h, offset = saved.solver, size
+        transition.reusable = None
+    if h is None:
+        h = highspy.Highs()
+        h.setOptionValue("output_flag", False)
+        h.setOptionValue("threads", 1)
+        if recovery_end is not None:
+            h.setOptionValue("mip_max_nodes", 128)
+        row_lower = np.array([p["d"] for p in parts] + [0] * len(finite), dtype=np.float64)
+        row_upper = np.array([highspy.kHighsInf] * len(parts) + [stocks[i]["avail"] for i in finite_stocks], dtype=np.float64)
+        if h.addRows(len(row_lower), row_lower, row_upper, 0, np.empty(0, dtype=np.int32),
+                     np.empty(0, dtype=np.int32), np.empty(0, dtype=np.float64)) != highspy.HighsStatus.kOk:
+            return None
     starts, indices, values = [], [], []
-    for stock, counts in cols:
+    for stock, counts in cols[offset:]:
         if time.monotonic() >= deadline:
             return None
         starts.append(len(indices))
@@ -288,21 +301,47 @@ def _restricted_ip(cp, kind, cols, time_limit, stats=None, *, recovery_end=None,
             indices.append(finite[stock])
             values.append(1)
     num_cols = len(cols)
-    if h.addCols(num_cols, np.array([costs[s] for s, _ in cols], dtype=np.float64),
-                 np.zeros(num_cols), np.full(num_cols, highspy.kHighsInf), len(indices),
-                 np.array(starts, dtype=np.int32), np.array(indices, dtype=np.int32),
-                 np.array(values, dtype=np.float64)) != highspy.HighsStatus.kOk:
-        return None
-    if h.changeColsIntegrality(num_cols, np.arange(num_cols, dtype=np.int32),
-                               np.full(num_cols, highspy.HighsVarType.kInteger, dtype=np.uint8)) != highspy.HighsStatus.kOk:
-        return None
-    if warm_start is not None:
+    new_cols = num_cols - offset
+    if new_cols:
+        if h.addCols(new_cols, np.array([costs[s] for s, _ in cols[offset:]], dtype=np.float64),
+                     np.zeros(new_cols), np.full(new_cols, highspy.kHighsInf), len(indices),
+                     np.array(starts, dtype=np.int32), np.array(indices, dtype=np.int32),
+                     np.array(values, dtype=np.float64)) != highspy.HighsStatus.kOk:
+            return None
+        if h.changeColsIntegrality(new_cols, np.arange(offset, num_cols, dtype=np.int32),
+                                   np.full(new_cols, highspy.HighsVarType.kInteger, dtype=np.uint8)) != highspy.HighsStatus.kOk:
+            return None
+    if transition is not None:
+        if transition.keep_model:
+            from .exact_master_r3 import BuiltMaster
+
+            transition.reusable = BuiltMaster(cp, kind, tuple(cols), h)
+        if stats is not None:
+            stats.update(integer_reused_columns=offset, integer_appended_columns=new_cols)
+    observer = None
+    if transition is not None:
+        from .exact_master_r3 import NativeStartObservation, prepare_start
+
+        hint_started = time.monotonic()
+        if transition.warm:
+            hint, reason, source = prepare_start(cp, kind, cols, transition.previous, warm_start, deadline)
+            accepted = hint is not None and h.setSolution(num_cols, np.arange(num_cols, dtype=np.int32),
+                                                          np.array(hint, dtype=np.float64)) == highspy.HighsStatus.kOk
+            if accepted:
+                observer = NativeStartObservation(h)
+            if stats is not None:
+                stats.update(purchase_master_warm_start=accepted, warm_start_source=source,
+                             warm_start_outcome="accepted_api" if accepted else "native_rejected" if hint is not None else reason,
+                             warm_start_prepare_s=round(time.monotonic() - hint_started, 6))
+    elif warm_start is not None:
         values = _master_start(cp, cols, warm_start, deadline)
         accepted = (values is not None and h.setSolution(num_cols, np.arange(num_cols, dtype=np.int32),
                                                          np.array(values, dtype=np.float64)) == highspy.HighsStatus.kOk)
         if stats is not None:
             stats["purchase_master_warm_start"] = accepted
     remaining = deadline - time.monotonic()
+    if transition is not None:
+        remaining -= min(.035, max(0., remaining) * .12)
     if stats is not None:
         stats["integer_master_setup_s"] = round(time.monotonic() - started, 4)
         stats["integer_master_columns"] = num_cols
@@ -310,16 +349,27 @@ def _restricted_ip(cp, kind, cols, time_limit, stats=None, *, recovery_end=None,
         return None
     h.setOptionValue("time_limit", float(remaining))
     solving = time.monotonic()
-    h.run()
+    with observer if observer is not None else nullcontext():
+        h.run()
     sol = h.getSolution()
     if stats is not None:
+        if observer is not None:
+            stats["warm_start_native_confirmed"] = observer.confirmed
         stats["integer_solve_s"] = round(time.monotonic() - solving, 4)
         if recovery_end is not None:
             stats["integer_nodes"] = int(h.getInfo().mip_node_count)
     if not sol.value_valid:
         return None
-    values = (int(round(x)) for x in sol.col_value)
-    plan = [(s, counts, repeats) for (s, counts), repeats in zip(cols, values, strict=True) if repeats > 0]
+    if transition is None:
+        values = (int(round(x)) for x in sol.col_value)
+        plan = [(s, counts, repeats) for (s, counts), repeats in zip(cols, values, strict=True) if repeats > 0]
+    else:
+        from .exact_master_r3 import read_native
+
+        transition.output = read_native(cp, kind, cols, sol.col_value)
+        if transition.output is None:
+            return None
+        plan = transition.output.rows
     trimming = time.monotonic()
     result = _trim(cp, plan, recovery_end)
     if stats is not None:
@@ -374,6 +424,57 @@ def _short_purchase_master(cp, kind, cols, snapshots, master_budget, incumbent, 
                      purchase_prefix_master_completed=earlier is not None)
     current = _restricted_ip(cp, kind, cols, end - time.monotonic(), stats, recovery_end=end,
                              warm_start=earlier if earlier is not None else incumbent)
+    return earlier, current
+
+
+def _allocated_purchase_master(cp, kind, cols, snapshots, x, seconds, incumbent, stats, features):
+    """Select a single master or carry the prefix result within one deadline."""
+    from .exact_master_r3 import MasterTransition
+
+    deadline = time.monotonic() + seconds
+    prefixes = [(size, values) for size, values in snapshots if size < len(cols)]
+    prefix_size, prefix_values = prefixes[-1] if prefixes else (0, ())
+    cells = len(cp["parts"]) * len(cols)
+    setup_allowance = max(.005, min(.045, cells / 25_000_000))
+    finishing = max(.065, setup_allowance + .045)
+    share = .65
+    policy = "two_stage"
+    if not prefixes or seconds < .30:
+        policy = "single_no_prefix"
+    elif "allocate" in features:
+        cost = bar_costs(cp, kind)
+        prefix_lp = fsum(q * cost[s] for (s, _), q in zip(cols[:prefix_size], prefix_values, strict=True))
+        final_lp = fsum(q * cost[s] for (s, _), q in zip(cols, x, strict=True))
+        tail = len(cols) - prefix_size
+        gain = max(0., (prefix_lp - final_lp) / max(1., abs(prefix_lp)))
+        if cells <= 360_000 and tail <= max(12, len(cols) // 60) and gain <= .002:
+            policy = "single_small_stable_pool"
+        elif tail > len(cols) // 25:
+            share = .55
+        stats["master_lp_change_ppm"] = round(gain * 1_000_000)
+    stats.update(master_allocation=policy, master_cells=cells, master_budget_s=round(seconds, 6),
+                 master_setup_allowance_s=round(setup_allowance, 6))
+    transfer = MasterTransition(warm="warm" in features)
+    if policy != "two_stage":
+        return None, _restricted_ip(cp, kind, cols, deadline - time.monotonic(), stats,
+                                    recovery_end=deadline, warm_start=incumbent, transition=transfer)
+
+    prefix_stats = {}
+    early_budget = min(seconds * share, seconds - finishing)
+    first = MasterTransition(warm=transfer.warm, keep_model="reuse" in features)
+    earlier = _restricted_ip(cp, kind, cols[:prefix_size], early_budget, prefix_stats,
+                             recovery_end=deadline, warm_start=incumbent, transition=first)
+    stats.update(purchase_prefix_columns=prefix_size, purchase_prefix_master_completed=earlier is not None,
+                 purchase_prefix_master_s=prefix_stats.get("integer_solve_s", 0.),
+                 purchase_prefix_setup_s=prefix_stats.get("integer_master_setup_s", 0.),
+                 master_prefix_budget_s=round(early_budget, 6))
+    remaining = deadline - time.monotonic()
+    if remaining < finishing and earlier is not None:
+        stats["master_allocation"] = "prefix_only_deadline"
+        return earlier, None
+    transfer.previous, transfer.reusable = first.output, first.reusable
+    current = _restricted_ip(cp, kind, cols, remaining, stats, recovery_end=deadline,
+                             warm_start=earlier if earlier is not None else incumbent, transition=transfer)
     return earlier, current
 
 
@@ -529,7 +630,12 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False,
                     cols = [*cols, *additions]
                 master_budget -= time.monotonic() - now
             if purchase_master:
-                earlier, integer = _short_purchase_master(cp, kind, cols, snapshots, master_budget, rounded or plan, stats)
+                master_features = purchase_features & {"warm", "allocate", "reuse"}
+                if master_features:
+                    earlier, integer = _allocated_purchase_master(cp, kind, cols, snapshots, x, master_budget,
+                                                                  rounded or plan, stats, master_features)
+                else:
+                    earlier, integer = _short_purchase_master(cp, kind, cols, snapshots, master_budget, rounded or plan, stats)
             else:
                 earlier = None
                 integer = _restricted_ip(cp, kind, cols, master_budget, stats)
@@ -677,9 +783,9 @@ def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None, quality_
     if quality_primal:
         options["quality_primal"] = True
     if purchase_features:
-        from .solver_process import EXACT_P04R2_RESEARCH_MODE, exact_research_mode
+        from .solver_process import EXACT_P04R2_RESEARCH_MODE, EXACT_P04R3_RESEARCH_MODE, exact_research_mode
 
-        if exact_research_mode() == EXACT_P04R2_RESEARCH_MODE:
+        if exact_research_mode() in (EXACT_P04R2_RESEARCH_MODE, EXACT_P04R3_RESEARCH_MODE):
             options["purchase_features"] = purchase_features
     # Retained remnants make scrap pattern-dependent. The restricted master
     # prices only additive bar costs, so keep the original columns in this case.
