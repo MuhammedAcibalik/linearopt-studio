@@ -39,7 +39,8 @@
       "codex/task-018-p03-advanced-industrial-mathematical-intelligence": false,
       "codex/task-018-p04-adaptive-runtime-performance-intelligence": false,
       "codex/task-018-p04-r-adaptive-quality-proof-utility-intelligence": false,
-      "codex/task-018-p04-r2-deterministic-purchase-primal-intelligence": false
+      "codex/task-018-p04-r2-deterministic-purchase-primal-intelligence": false,
+      "codex/task-018-p04-r3-unified-adaptive-portfolio-quality-stabilization": false
     }
   },
   "rewrites": [

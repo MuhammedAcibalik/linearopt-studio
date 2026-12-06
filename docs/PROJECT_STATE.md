@@ -1,5 +1,7 @@
 # LinearOpt Studio — Proje Durumu
 
+TASK 018-P04-R3 kısa satın alma master sürekliliği ve desen azaltmayı yerel opt-in araştırma modunda ele alıyor. Yöntem, protokol ve aday bazlı kanıt kapsamı [R3 araştırma kaydında](program/TASK_018_P04_R3.md).
+
 TASK 018-P02-R sipariş bağlama sözleşmesi, doğrulanmış çözümsüzlük açıklamaları ve endüstriyel dosya girişinin kapsamı [pilot düzeltmeleri kaydında](program/TASK_018_P02_R.md). Kanıtlar aday SHA’sına göre tutulur.
 
 TASK 006A, `feat/task-006-modern-stack` dalında yürütüldü. Yerel Vite doğrulamasında mevcut 17 Clerk senaryosu, gerçek kayıt, büyük girdi matrisi ve şifreli geri yükleme sonrası dört senaryo geçti. [TASK 006A doğrulama raporu](TASK_006A_VERIFICATION.md)
