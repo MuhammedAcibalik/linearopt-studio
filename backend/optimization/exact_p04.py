@@ -25,7 +25,7 @@ def proof_rank(proof):
     return proof["levels_proven"], lower is not None, lower if lower is not None else 0
 
 
-def incumbent_proof(cp, initial, key, duals, purchase, search_end, is_cancelled):
+def incumbent_proof(cp, initial, key, duals, purchase, search_end, is_cancelled, *, memory=None, budget=None):
     """Reuse job-local witnesses and bound the same verifier used at terminal."""
     now = time.monotonic()
     # Pricing/conditional work is useful only when the portfolio supplied
@@ -35,12 +35,12 @@ def incumbent_proof(cp, initial, key, duals, purchase, search_end, is_cancelled)
         try:
             return certification.certify(
                 cp, key, duals, enumerate_small=False, is_cancelled=is_cancelled, initial=initial,
-                deadline=min(search_end, now + 1.4), purchase_witness=purchase,
-                affine_conditions=exact_u_proof.proposals(cp, purchase, key), unified=True)
+                deadline=min(search_end, now + (1.4 if budget is None else budget)), purchase_witness=purchase,
+                affine_conditions=exact_u_proof.proposals(cp, purchase, key), unified=True, proof_memory=memory)
         except (certification.Uncertified, MemoryError):
             return None
-    return exact_u_proof.probe(cp, initial, key, purchase, min(search_end, now + .08),
-                               is_cancelled, unified=True)
+    return exact_u_proof.probe(cp, initial, key, purchase, min(search_end, now + (.08 if budget is None else budget)),
+                               is_cancelled, unified=True, proof_memory=memory)
 
 
 def _pattern_count_floor(cp, deadline):

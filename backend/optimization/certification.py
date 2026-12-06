@@ -953,17 +953,35 @@ def early_stock_proof(cp, initial, key, deadline, is_cancelled):
 
 
 def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *, timings=None,
-            deadline=None, initial=None, purchase_witness=None, affine_conditions=(), unified=False):
+            deadline=None, initial=None, purchase_witness=None, affine_conditions=(), unified=False,
+            proof_memory=None):
     proof = dict(initial if initial is not None else initial_proof(cp, deadline=deadline, is_cancelled=is_cancelled))
     certificates = list(proof["certificates"])
     proof["certificates"] = certificates
     rejected = []
+    if proof_memory is not None and not proof_memory.for_problem(cp):
+        proof_memory = None
     if purchase_witness is not None and proof["guarantee"] != "independent_infeasibility":
         try:
             check_certificate(cp, purchase_witness, deadline, is_cancelled)
             certificates.append(purchase_witness)
         except Uncertified as exc:
             rejected.append(str(exc))
+    generated = {}
+    accepted = []
+    checked_starter = 0
+    if proof_memory is not None and key is not None:
+        reused = proof_memory.seed(key, certificates)
+        if reused:
+            certificates.extend(reused)
+            try:
+                evaluate_certificates(cp, certificates, key, deadline, is_cancelled, accepted=accepted)
+            except ValidationInterrupted as exc:
+                if not accepted:
+                    accepted.append((certificates[0], certificates[0].get("bounds")))
+                proof["certificates"] = [c for c, _ in accepted]
+                return _finish_proof(cp, proof, key, _assess_checked(cp, accepted, key), [*rejected, str(exc)])
+            checked_starter = len(certificates)
     pricing_started = time.monotonic()
     if proof["guarantee"] != "independent_infeasibility":
         from . import bounds
@@ -990,9 +1008,15 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
             nonlocal interrupted
             if interrupted or len(certificates) >= 15:
                 return True
+            use_separated = separated and objective == primary
+            token = (objective, use_separated, integer_pricing, tuple(profits)) if proof_memory is not None else None
+            certificate = proof_memory.priced(token) if proof_memory is not None else None
             try:
-                certificate = _farley_candidate(cp, objective, profits, separated and objective == primary,
-                                                integer_pricing, lambda: _check_work(pricing_deadline, is_cancelled))
+                if certificate is None:
+                    certificate = _farley_candidate(cp, objective, profits, use_separated, integer_pricing,
+                                                    lambda: _check_work(pricing_deadline, is_cancelled))
+                    if proof_memory is not None and certificate is not None:
+                        generated[token] = certificate
             except (ValidationInterrupted, MemoryError) as exc:
                 interrupted = True
                 rejected.append("integer_pricing_interrupted" if integer_pricing else "legacy_pricing_interrupted")
@@ -1001,7 +1025,8 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
             if certificate is None:
                 return False
             # Keep one slot for the independently enumerated certificate.
-            if stricter_than is None or certificate["value"] > stricter_than:
+            if (stricter_than is None or certificate["value"] > stricter_than) and (
+                    proof_memory is None or certificate not in certificates):
                 certificates.append(certificate)
             return True
 
@@ -1038,9 +1063,10 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
                 certificates.append(certificate)
             except (Uncertified, MemoryError) as exc:
                 rejected.append(str(exc) if isinstance(exc, Uncertified) else "certificate_memory_limit")
-    accepted = []
     try:
-        assessment = evaluate_certificates(cp, certificates, key, deadline, is_cancelled, accepted=accepted)
+        unchecked = certificates[checked_starter:]
+        assessment = (evaluate_certificates(cp, unchecked, key, deadline, is_cancelled, accepted=accepted)
+                      if unchecked else _assess_checked(cp, accepted, key))
     except ValidationInterrupted as exc:
         rejected.append(str(exc))
         if not accepted:
@@ -1048,7 +1074,10 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
             # The mandatory initial witness was independently checked at entry.
             accepted.append((certificate, certificate.get("bounds")))
         proof["certificates"] = [c for c, _ in accepted]
-        return _finish_proof(cp, proof, key, _assess_checked(cp, accepted, key), rejected)
+        assessment = _assess_checked(cp, accepted, key)
+        if proof_memory is not None:
+            proof_memory.accept(accepted, generated.items())
+        return _finish_proof(cp, proof, key, assessment, rejected)
     extend = _extend_purchase_prefix if cp["objectives"][0] in PURCHASE_PREFIXES else _extend_stock_prefix
     conditional_deadline = time.monotonic() + CONDITIONAL_SECONDS
     if deadline is not None:
@@ -1079,6 +1108,8 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
                 rejected.append(error)
         except (Uncertified, MemoryError) as exc:
             rejected.append(str(exc) or "supplementary_replay_limit")
+    if proof_memory is not None:
+        proof_memory.accept(accepted, generated.items())
     return _finish_proof(cp, proof, key, assessment, rejected)
 
 

@@ -21,12 +21,14 @@ def proposals(cp, witness, key):
     return items
 
 
-def probe(cp, initial, key, witness, deadline, is_cancelled, *, unified=False):
+def probe(cp, initial, key, witness, deadline, is_cancelled, *, unified=False, proof_memory=None):
     certificates = list(initial["certificates"])
     if witness is not None:
         certificates.append(witness)
     elif not unified:
         return None
+    if proof_memory is not None and proof_memory.for_problem(cp):
+        certificates.extend(proof_memory.seed(key, certificates))
     accepted = []
     try:
         assessment = certification.evaluate_certificates(cp, certificates, key, deadline, is_cancelled, accepted=accepted)
@@ -42,4 +44,6 @@ def probe(cp, initial, key, witness, deadline, is_cancelled, *, unified=False):
         assessment, error = enrich(cp, certificates, accepted, key, assessment, deadline, is_cancelled)
         if error:
             return None
+    if proof_memory is not None and proof_memory.for_problem(cp):
+        proof_memory.accept(accepted)
     return certification._finish_proof(cp, {**initial, "certificates": certificates}, key, assessment, [])
