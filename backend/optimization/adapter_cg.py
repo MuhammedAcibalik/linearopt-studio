@@ -236,7 +236,23 @@ def _trim(cp, plan, deadline=None):
     return [(s, a, r) for (s, a), r in plan.items()]
 
 
-def _restricted_ip(cp, kind, cols, time_limit, stats=None, *, recovery_end=None):
+def _master_start(cp, cols, plan, deadline):
+    if not plan:
+        return None
+    try:
+        checked = exact_plan_guard.check(cp, plan, deadline)
+    except exact_plan_guard.PlanStop:
+        return None
+    if checked is None:
+        return None
+    counts = {(stock, pattern): n for stock, pattern, n in checked.plan}
+    values = [counts.pop(col, 0) for col in cols]
+    if counts or time.monotonic() >= deadline or any(v > 2**53 for v in values):
+        return None
+    return values
+
+
+def _restricted_ip(cp, kind, cols, time_limit, stats=None, *, recovery_end=None, warm_start=None):
     """Price-and-branch: integer master over generated columns (heuristic incumbent, no proof claimed)."""
     import highspy
     import numpy as np
@@ -280,6 +296,12 @@ def _restricted_ip(cp, kind, cols, time_limit, stats=None, *, recovery_end=None)
     if h.changeColsIntegrality(num_cols, np.arange(num_cols, dtype=np.int32),
                                np.full(num_cols, highspy.HighsVarType.kInteger, dtype=np.uint8)) != highspy.HighsStatus.kOk:
         return None
+    if warm_start is not None:
+        values = _master_start(cp, cols, warm_start, deadline)
+        accepted = (values is not None and h.setSolution(num_cols, np.arange(num_cols, dtype=np.int32),
+                                                         np.array(values, dtype=np.float64)) == highspy.HighsStatus.kOk)
+        if stats is not None:
+            stats["purchase_master_warm_start"] = accepted
     remaining = deadline - time.monotonic()
     if stats is not None:
         stats["integer_master_setup_s"] = round(time.monotonic() - started, 4)
@@ -339,17 +361,46 @@ def _exact_fill_columns(cp, deadline):
     return sorted(output)
 
 
-def _recover(cp, kind, cols, snapshots, ledger, deadline, time_limit, stats):
+def _short_purchase_master(cp, kind, cols, snapshots, master_budget, incumbent, stats):
+    end = time.monotonic() + master_budget
+    prefixes = [size for size, _ in snapshots if size < len(cols)]
+    earlier = None
+    if prefixes and master_budget >= .30:
+        size = prefixes[-1]
+        prefix_stats = {}
+        earlier = _restricted_ip(cp, kind, cols[:size], master_budget * .65, prefix_stats,
+                                 recovery_end=end, warm_start=incumbent)
+        stats.update(purchase_prefix_columns=size, purchase_prefix_master_s=prefix_stats.get("integer_solve_s", 0),
+                     purchase_prefix_master_completed=earlier is not None)
+    current = _restricted_ip(cp, kind, cols, end - time.monotonic(), stats, recovery_end=end,
+                             warm_start=earlier if earlier is not None else incumbent)
+    return earlier, current
+
+
+def _purchase_repair(cp, plan, deadline, stats, features, near_floor):
+    from .exact_purchase_r2 import repair
+    from .primal import _cheaper_stock
+
+    if near_floor:
+        plan = _cheaper_stock(cp, plan, deadline)
+    result, work = repair(cp, plan, deadline, near_floor=near_floor or "index" not in features,
+                          indexed="index" in features)
+    stats.setdefault("purchase_recovery", []).append(work)
+    return result
+
+
+def _recover(cp, kind, cols, snapshots, ledger, deadline, time_limit, stats, *, purchase_features=()):
     """Rank complete, checked recoveries from a bounded sequence of LP bases."""
     from .primal import _cheaper_stock, near_floor_cost_recovery
 
     def offer(plan, source):
         try:
-            state, _ = ledger.offer(plan, source, deadline)
+            state, checked = ledger.offer(plan, source, deadline)
         except (exact_plan_guard.PlanStop, MemoryError):
-            return
+            return None
         if state == "retained":
             stats["retained_recoveries"] = stats.get("retained_recoveries", 0) + 1
+        return checked
 
     started = time.monotonic()
     for size, values in reversed(snapshots):
@@ -359,11 +410,16 @@ def _recover(cp, kind, cols, snapshots, ledger, deadline, time_limit, stats):
             break
         if plan is None:
             continue
-        offer(plan, "rounding")
+        checked = offer(plan, "rounding")
         repair_end = min(deadline, time.monotonic() + .2)
         try:
-            repriced = _cheaper_stock(cp, plan, repair_end)
-            repaired = near_floor_cost_recovery(cp, repriced, repair_end, work_limit=250_000, stats=stats)
+            if "index" in purchase_features or "recovery" in purchase_features:
+                if checked is None:
+                    continue
+                repaired = _purchase_repair(cp, plan, repair_end, stats, purchase_features, near_floor=True)
+            else:
+                repriced = _cheaper_stock(cp, plan, repair_end)
+                repaired = near_floor_cost_recovery(cp, repriced, repair_end, work_limit=250_000, stats=stats)
         except MemoryError:
             break
         if repaired != plan:
@@ -379,7 +435,7 @@ def _recover(cp, kind, cols, snapshots, ledger, deadline, time_limit, stats):
                  retained_recovery=ledger.source)
 
 
-def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False):
+def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False, purchase_features=()):
     from .canonical import objective_key
     from .physical import objective_values
     from .primal import _cheaper_stock, near_floor_cost_recovery
@@ -396,12 +452,19 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False)
                       and len({p["material"] for p in cp["parts"]}) > 1
                       and any(s["avail"] not in (None, 0) for s in cp["stocks"]))
     finish = t0 + time_limit * .98
-    if deterministic:
+    if not deterministic and not short_purchase:
+        # Preserve the established recovery and proof-first route for compact,
+        # longer solves. R2 acts on bounded wide recovery or short purchase.
+        purchase_features = ()
+    purchase_master = "master" in purchase_features and short_purchase
+    if deterministic or purchase_master:
+        snapshots = deque(maxlen=3)
+    if deterministic or "ledger" in purchase_features:
         from .exact_portfolio import Ledger
 
         ledger = Ledger(cp, finish)
-        snapshots = deque(maxlen=3)
-        stats["work_round_limit"] = work_rounds
+        if deterministic:
+            stats["work_round_limit"] = work_rounds
         try:
             ledger.retain(incumbent, "input")
         except (exact_plan_guard.PlanStop, MemoryError):
@@ -427,9 +490,10 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False)
             break
         duals[kind], lp[kind] = y, obj
         pool = cols
-        if n == 0 and ledger is not None:
+        if n == 0 and deterministic:
             recovery_end = min(finish, t0 + time_limit * (.70 if len(kinds) > 1 else .97))
-            _recover(cp, kind, cols, snapshots, ledger, recovery_end, time_limit, stats)
+            recovery_options = {"purchase_features": purchase_features} if purchase_features else {}
+            _recover(cp, kind, cols, snapshots, ledger, recovery_end, time_limit, stats, **recovery_options)
             if ledger.best is not None and ledger.source != "input":
                 plan = ledger.best.plan
         elif n == 0:
@@ -464,23 +528,53 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False)
                     stats["primal_diversification_columns"] = len(additions)
                     cols = [*cols, *additions]
                 master_budget -= time.monotonic() - now
-            integer = _restricted_ip(cp, kind, cols, master_budget, stats)
-            cands = [c for c in (plan, rounded, integer) if c]
-            if cands:
-                plan = min(cands, key=lambda c: objective_key(cp["objectives"], objective_values(cp, c)))
+            if purchase_master:
+                earlier, integer = _short_purchase_master(cp, kind, cols, snapshots, master_budget, rounded or plan, stats)
+            else:
+                earlier = None
+                integer = _restricted_ip(cp, kind, cols, master_budget, stats)
+            if ledger is not None:
+                for source, candidate in (("rounding", rounded), ("integer_master_prefix", earlier), ("integer_master", integer)):
+                    try:
+                        ledger.offer(candidate, source)
+                    except (exact_plan_guard.PlanStop, MemoryError):
+                        break
+                if ledger.best is not None:
+                    plan = ledger.best.plan
+            else:
+                cands = [c for c in (plan, rounded, earlier, integer) if c]
+                if cands:
+                    plan = min(cands, key=lambda c: objective_key(cp["objectives"], objective_values(cp, c)))
     if not deterministic and plan and cp["objectives"][0] == "material_cost":
         started = time.monotonic()
         deadline = min(started + .10, t0 + time_limit * .98)
-        repriced = _cheaper_stock(cp, plan, deadline)
-        repaired = near_floor_cost_recovery(cp, repriced, deadline)
-        costs = bar_costs(cp, "material_cost")
-        # The repair is cost-first. A strict primary improvement preserves
-        # the full lexicographic order, regardless of later objective values.
-        applied = sum(costs[s] * n for s, _, n in repaired) < sum(costs[s] * n for s, _, n in plan)
+        if "index" in purchase_features or "recovery" in purchase_features:
+            repaired = plan
+            try:
+                if ledger is not None or exact_plan_guard.check(cp, plan, deadline) is not None:
+                    proposal = _purchase_repair(cp, plan, deadline, stats, purchase_features, near_floor=False)
+                    if ledger is not None or exact_plan_guard.check(cp, proposal, finish) is not None:
+                        repaired = proposal
+            except (exact_plan_guard.PlanStop, MemoryError):
+                pass
+        else:
+            repriced = _cheaper_stock(cp, plan, deadline)
+            repaired = near_floor_cost_recovery(cp, repriced, deadline)
+        if ledger is not None:
+            try:
+                applied = ledger.retain(repaired, "cost_recovery") == "retained"
+            except (exact_plan_guard.PlanStop, MemoryError):
+                applied = False
+        else:
+            costs = bar_costs(cp, "material_cost")
+            # A strictly better primary cost preserves the lexicographic key.
+            applied = sum(costs[s] * n for s, _, n in repaired) < sum(costs[s] * n for s, _, n in plan)
         if applied:
-            plan = repaired
+            plan = ledger.best.plan if ledger is not None else repaired
         stats["cost_recovery_s"] = round(time.monotonic() - started, 4)
         stats["cost_recovery_applied"] = applied
+    if ledger is not None and "ledger" in purchase_features:
+        stats.update(purchase_candidate_checks=ledger.checks, purchase_retained_stage=ledger.source)
     return {"status": "feasible" if plan else "unknown", "plan": plan, "levels_proven": 0, "duals": duals,
             "lp_bound": lp, "first_feasible_s": time.monotonic() - t0 if plan else None,
             "duration_s": round(time.monotonic() - t0, 4), "model": {"rows": len(cp["parts"]), **stats}}
@@ -569,7 +663,7 @@ def deterministic_search(cp):
     return len(classes) * 3 > len(parts) * 2
 
 
-def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None, quality_primal=False):
+def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None, quality_primal=False, purchase_features=()):
     started = time.monotonic()
     if set(cp["objectives"]) - SUPPORTED_OBJECTIVES or set(cp["constraints"]) - SUPPORTED_CONSTRAINTS:
         return {"status": "incompatible", "reason": "column generation does not model this objective/constraint contract"}
@@ -582,6 +676,11 @@ def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None, quality_
     options = {"work_rounds": work_rounds}
     if quality_primal:
         options["quality_primal"] = True
+    if purchase_features:
+        from .solver_process import EXACT_P04R2_RESEARCH_MODE, exact_research_mode
+
+        if exact_research_mode() == EXACT_P04R2_RESEARCH_MODE:
+            options["purchase_features"] = purchase_features
     # Retained remnants make scrap pattern-dependent. The restricted master
     # prices only additive bar costs, so keep the original columns in this case.
     if cp["rules"]["rmin"] and "scrap_length" in cp["objectives"]:

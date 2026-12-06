@@ -14,7 +14,7 @@ from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
 from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE,
                              EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE, EXACT_P04R_RESEARCH_MODE,
-                             UNIFIED_RESEARCH_MODES, INDUSTRIAL_RESEARCH_MODES,
+                             EXACT_P04R2_RESEARCH_MODE, UNIFIED_RESEARCH_MODES, INDUSTRIAL_RESEARCH_MODES,
                              AFFINE_RESEARCH_MODES, exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
                              linux_metrics, own_metrics, private_json, signal_name)
 
@@ -47,7 +47,7 @@ def capabilities():
 
 
 def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=None, solver_deadline=None,
-           requested_time_limit=None, legacy_fallback=False, quality_primal=False):
+           requested_time_limit=None, legacy_fallback=False, quality_primal=False, purchase_features=()):
     # Release reserved headroom after traceback unwinding so a MemoryError
     # can still be reported synchronously under the unchanged RLIMIT_AS.
     emergency = bytearray(MIB)
@@ -77,6 +77,8 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
         options = {"requested_time_limit": requested_time_limit} if deterministic_cg else {}
         if key == "cg" and quality_primal:
             options["quality_primal"] = True
+        if key == "cg" and purchase_features:
+            options["purchase_features"] = purchase_features
         if key == "exact" and research and legacy_fallback:
             options["legacy_fallback"] = True
         res = mod.solve(cp, budget, incumbent, **options)
@@ -405,7 +407,7 @@ def _best_candidate(candidates, stable_ties=False):
 
 
 def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=None, is_cancelled=None, workspace=None,
-        *, deadline=None, research_features=None, quality_features=None):
+        *, deadline=None, research_features=None, quality_features=None, purchase_features=None):
     on_event = on_event or (lambda e: None)
     is_cancelled = is_cancelled or (lambda: False)
     inject = inject or {}
@@ -439,7 +441,12 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     research_mode = exact_research_mode()
     use_exact_research = research_mode is not None
     use_unified = research_mode in UNIFIED_RESEARCH_MODES
-    use_p04r = research_mode == EXACT_P04R_RESEARCH_MODE
+    use_p04r = research_mode in (EXACT_P04R_RESEARCH_MODE, EXACT_P04R2_RESEARCH_MODE)
+    purchase = frozenset()
+    if research_mode == EXACT_P04R2_RESEARCH_MODE and not requested and not inject and objs[0] == "material_cost":
+        from .exact_purchase_r2 import FEATURES as PURCHASE_FEATURES
+
+        purchase = PURCHASE_FEATURES if purchase_features is None else PURCHASE_FEATURES & purchase_features
     use_p04 = use_p04r or research_mode == EXACT_P04_RESEARCH_MODE
     use_p03 = use_p04 or research_mode == EXACT_P03_RESEARCH_MODE
     quality = frozenset()
@@ -627,6 +634,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             kwargs["requested_time_limit"] = limit
         if key == "cg" and "primal" in quality:
             kwargs["quality_primal"] = True
+        if key == "cg" and purchase:
+            kwargs["purchase_features"] = purchase
         if key == "exact" and adaptive and adaptive["exact_fallback"] == "work_bounded":
             kwargs["legacy_fallback"] = True
         solver_incumbent = original_seed if early_candidate is not None and inc is early_candidate["plan"] else inc
