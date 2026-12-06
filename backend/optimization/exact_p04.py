@@ -10,6 +10,16 @@ FEATURES = frozenset({"proof", "routing", "anytime", "sparse"})
 ADDITIVE_PURCHASE = {"stock_count", "material_cost", "total_stock_length"}
 
 
+def first_purchase_candidate(cp, deadline):
+    """Try the established unit-cost construction before scanning many offers."""
+    if (cp["objectives"][0] != "material_cost"
+            or sum(stock["avail"] not in (None, 0) for stock in cp["stocks"]) < 32):
+        return None
+    from .exact_s_primal import unit_cost_candidate
+
+    return unit_cost_candidate(cp, deadline, sparse=True)
+
+
 def proof_rank(proof):
     lower = proof.get("primary_lower")
     return proof["levels_proven"], lower is not None, lower if lower is not None else 0

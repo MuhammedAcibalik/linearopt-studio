@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from optimization import certification, exact_p04, hub
+from optimization.sparse_plan import SparsePlan
 from optimization.canonical import ProblemIn, canonicalize
 from optimization.solver_process import EXACT_P04_RESEARCH_MODE, EXACT_RESEARCH_ENV, exact_research_mode
 
@@ -82,3 +83,17 @@ def test_routing_omits_only_adapters_over_a_proven_model_limit():
     decision = exact_p04.route(cp, active, None, 30, now + 1, capacity)
     assert decision["omitted"] == {"ortools": "bar_index_limit"}
     assert decision["exact_fallback"] == "unified"
+
+
+def test_unit_cost_seed_preserves_every_code_and_finite_lot():
+    cp = canonicalize(ProblemIn(
+        stocks=[{"code": f"L{i}", "length_mm": 100 + i, "quantity": 1, "unit_cost": 1 + i}
+                for i in range(32)],
+        parts=[{"code": code, "length_mm": 40, "quantity": 6} for code in ("A", "B")],
+        objectives=["material_cost", "stock_count", "distinct_patterns"],
+    ))
+    plan = exact_p04.first_purchase_candidate(cp, time.monotonic() + 1)
+    assert isinstance(plan, SparsePlan)
+    published, physical, key = hub._evaluate(cp, plan)
+    assert physical["valid"] and key[1] == 6
+    assert {p["stock"] for p in published["patterns"]} == {f"L{i}" for i in range(6)}

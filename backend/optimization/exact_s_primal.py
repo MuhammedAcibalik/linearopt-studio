@@ -125,7 +125,7 @@ def construct(cp, deadline=None, *, clock=None, work_limit=DEFAULT_WORK, stats=N
     return finish(stop) if stop else finish("complete", rows_dense)
 
 
-def unit_cost_candidate(cp, deadline):
+def unit_cost_candidate(cp, deadline, *, sparse=False):
     """One existing, deterministic unit-cost pass to seed a short job."""
     from . import exact_adaptive, exact_resilient
     from .exact_k_budget import Budget, Stop
@@ -142,6 +142,15 @@ def unit_cost_candidate(cp, deadline):
             budget.tick(stats.get("pattern_decisions", 0) * len(parts))
             rows.update(proposal)
             if len(rows) > guard.MAX_ROWS or len(rows) * len(cp["parts"]) > guard.MAX_DENSE_CELLS:
+                return None
+        if sparse:
+            from . import sparse_plan
+
+            budget.tick(len(rows))
+            payload = sparse_plan.payload(cp, [(j, counts, repeat) for (j, counts), repeat in rows.items()])
+            try:
+                return sparse_plan.decode(cp, payload)
+            except ValueError:
                 return None
         budget.tick(len(rows) * len(cp["parts"]))
         return exact_adaptive._dense(rows, len(cp["parts"]), deadline)

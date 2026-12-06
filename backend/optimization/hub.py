@@ -431,6 +431,20 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         features = exact_p04.FEATURES if research_features is None else exact_p04.FEATURES & research_features
     use_u_proof = research_mode in AFFINE_RESEARCH_MODES
     industrial_primal = research_mode in INDUSTRIAL_RESEARCH_MODES
+    early_candidate = None
+    if "anytime" in features and not is_cancelled():
+        early_started = time.monotonic()
+        early = exact_p04.first_purchase_candidate(cp, min(t0 + limit * .2, deadline - .65, early_started + .30))
+        if early is not None:
+            pub, report, key = _evaluate(cp, early)
+            if key is not None and not is_cancelled():
+                early_candidate = {"solver": "constructive", "plan": early, "published": pub, "report": report,
+                                   "key": key, "levels": 0}
+                candidates.append(early_candidate)
+                res["timings"]["first_feasible_s"] = round(time.monotonic() - t0, 4)
+                res["timings"]["best_incumbent_s"] = res["timings"]["first_feasible_s"]
+                on_event({"stage": "INCUMBENT", "message": "Verified unit-cost incumbent", "objective": list(key)})
+            res["timings"]["p04_purchase_seed_s"] = round(time.monotonic() - early_started, 6)
     construct_budget = min(5, time_limit)
     # The older constructive pass can spend almost the full short budget on
     # high-diversity jobs. Give the opt-in solver a share of the same deadline.
@@ -464,9 +478,11 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             inc_key = key
             candidates.append({"solver": "constructive", "plan": inc, "published": pub, "report": rep, "key": key,
                                "levels": 0})
-            res["timings"]["first_feasible_s"] = round(time.monotonic() - t0, 4)
-            res["timings"]["best_incumbent_s"] = res["timings"]["first_feasible_s"]
-            on_event({"stage": "INCUMBENT", "message": "Verified constructive incumbent", "objective": list(key)})
+            now = round(time.monotonic() - t0, 4)
+            res["timings"].setdefault("first_feasible_s", now)
+            if early_candidate is None or key < early_candidate["key"]:
+                res["timings"]["best_incumbent_s"] = now
+                on_event({"stage": "INCUMBENT", "message": "Verified constructive incumbent", "objective": list(key)})
         else:
             inc = None
     improve_started = time.monotonic()
@@ -482,6 +498,11 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             candidates.append({"solver": "constructive", "plan": inc, "published": pub, "report": rep, "key": key})
             res["timings"]["best_incumbent_s"] = round(time.monotonic() - t0, 4)
             on_event({"stage": "INCUMBENT", "message": "Verified deterministic local improvement", "objective": list(key)})
+    # Preserve the existing solver warm start while retaining the full,
+    # verified anytime plan in the parent if later work fails.
+    original_seed = inc
+    if early_candidate is not None and (inc_key is None or early_candidate["key"] < inc_key):
+        inc, inc_key = early_candidate["plan"], early_candidate["key"]
     res["timings"]["heuristics_s"] = round(time.monotonic() - t0 - res["timings"]["presolve_s"], 4)
     select_started = time.monotonic()
     chosen, incompatible, rationale = select(cp, mode, requested or [])
@@ -578,12 +599,12 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             kwargs["requested_time_limit"] = limit
         if key == "exact" and adaptive and adaptive["exact_fallback"] == "work_bounded":
             kwargs["legacy_fallback"] = True
-        solver_incumbent = inc
-        if isinstance(inc, sparse_plan.SparsePlan):
+        solver_incumbent = original_seed if early_candidate is not None and inc is early_candidate["plan"] else inc
+        if isinstance(solver_incumbent, sparse_plan.SparsePlan):
             if industrial_primal and key == "highs":
                 solver_incumbent = None  # HiGHS does not consume an incumbent.
             elif (not industrial_primal or key != "cg") and not (use_p03 and key == "exact"):
-                solver_incumbent = inc.dense()
+                solver_incumbent = solver_incumbent.dense()
         p = ctx.Process(target=_child, args=(key, cp, max(.01, solver_deadline - time.monotonic()),
                                              solver_incumbent,
                                              inj, mailbox, None, os.getpid()), kwargs=kwargs, daemon=True)
