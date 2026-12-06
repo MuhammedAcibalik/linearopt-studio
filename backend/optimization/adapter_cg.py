@@ -379,7 +379,7 @@ def _recover(cp, kind, cols, snapshots, ledger, deadline, time_limit, stats):
                  retained_recovery=ledger.source)
 
 
-def _solve(cp, time_limit, incumbent, *, work_rounds=None):
+def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False):
     from .canonical import objective_key
     from .physical import objective_values
     from .primal import _cheaper_stock, near_floor_cost_recovery
@@ -392,6 +392,9 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None):
     duals, lp, plan = {}, {}, incumbent
     ledger = snapshots = None
     deterministic = work_rounds is not None
+    short_purchase = (quality_primal and time_limit <= 8 and kinds[0] == "material_cost" and len(kinds) > 1
+                      and len({p["material"] for p in cp["parts"]}) > 1
+                      and any(s["avail"] not in (None, 0) for s in cp["stocks"]))
     finish = t0 + time_limit * .98
     if deterministic:
         from .exact_portfolio import Ledger
@@ -436,6 +439,12 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None):
             now = time.monotonic()
             stats["rounding_s"] = round(now - rounding, 4)
             master_budget = t0 + time_limit * .95 / len(kinds) - now
+            if short_purchase:
+                # Use part of the next pricing slot to stabilize the short
+                # cost-first master. Secondary pricing keeps its deadline.
+                extra = time_limit * .95 * .30 / len(kinds)
+                master_budget += extra
+                stats["primary_master_extra_s"] = round(extra, 4)
             if equivalent_length:
                 # Spend the redundant pricing slot on the primary pool. Keep
                 # the original minimum master share and the same outer budget.
@@ -560,7 +569,7 @@ def deterministic_search(cp):
     return len(classes) * 3 > len(parts) * 2
 
 
-def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None):
+def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None, quality_primal=False):
     started = time.monotonic()
     if set(cp["objectives"]) - SUPPORTED_OBJECTIVES or set(cp["constraints"]) - SUPPORTED_CONSTRAINTS:
         return {"status": "incompatible", "reason": "column generation does not model this objective/constraint contract"}
@@ -574,14 +583,15 @@ def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None):
     # prices only additive bar costs, so keep the original columns in this case.
     if cp["rules"]["rmin"] and "scrap_length" in cp["objectives"]:
         seed = incumbent.dense() if isinstance(incumbent, sparse_plan.SparsePlan) else incumbent
-        return _solve(cp, time_limit, seed, work_rounds=work_rounds)
+        return _solve(cp, time_limit, seed, work_rounds=work_rounds, quality_primal=quality_primal)
     reduced, seed, groups = _equivalent_parts(cp, incumbent)
     if groups is None:
-        return _solve(cp, time_limit, seed, work_rounds=work_rounds)
+        return _solve(cp, time_limit, seed, work_rounds=work_rounds, quality_primal=quality_primal)
     elapsed = time.monotonic() - started
     # Reserve a small portion of the existing budget for exact code recovery.
     recovery_budget = min(.25, max(.02, time_limit * .05))
-    result = _solve(reduced, max(0, time_limit - elapsed - recovery_budget), seed, work_rounds=work_rounds)
+    result = _solve(reduced, max(0, time_limit - elapsed - recovery_budget), seed, work_rounds=work_rounds,
+                    quality_primal=quality_primal)
     if result.get("plan") is not None:
         from .solver_process import INDUSTRIAL_RESEARCH_MODES, exact_research_mode
 

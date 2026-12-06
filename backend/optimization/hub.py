@@ -47,7 +47,7 @@ def capabilities():
 
 
 def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=None, solver_deadline=None,
-           requested_time_limit=None, legacy_fallback=False):
+           requested_time_limit=None, legacy_fallback=False, quality_primal=False):
     # Release reserved headroom after traceback unwinding so a MemoryError
     # can still be reported synchronously under the unchanged RLIMIT_AS.
     emergency = bytearray(MIB)
@@ -75,6 +75,8 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
             budget = min(budget, max(0, solver_deadline - time.monotonic()))
         solving = time.monotonic()
         options = {"requested_time_limit": requested_time_limit} if deterministic_cg else {}
+        if key == "cg" and quality_primal:
+            options["quality_primal"] = True
         if key == "exact" and research and legacy_fallback:
             options["legacy_fallback"] = True
         res = mod.solve(cp, budget, incumbent, **options)
@@ -623,6 +625,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         kwargs = {"solver_deadline": min(solver_deadline, t0 + limit)} if clamp_budget else {}
         if key == "cg" and use_unified:
             kwargs["requested_time_limit"] = limit
+        if key == "cg" and "primal" in quality:
+            kwargs["quality_primal"] = True
         if key == "exact" and adaptive and adaptive["exact_fallback"] == "work_bounded":
             kwargs["legacy_fallback"] = True
         solver_incumbent = original_seed if early_candidate is not None and inc is early_candidate["plan"] else inc
