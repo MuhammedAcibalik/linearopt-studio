@@ -2,6 +2,7 @@
 import argparse
 from functools import partial
 from hashlib import sha256
+from importlib.util import find_spec
 import itertools
 import json
 from multiprocessing import active_children
@@ -107,10 +108,9 @@ def freeze(args):
 
 def trace_proofs():
     """Observe proof and child CPU overlap in a separate diagnostic run."""
-    from optimization import certification, exact_p04
+    from optimization import certification
 
     observed = {"early": [], "pricing": []}
-    old_probe = exact_p04.incumbent_proof
     old_farley = certification._farley_candidate
     baseline = monotonic()
 
@@ -132,17 +132,21 @@ def trace_proofs():
         })
         return outcome
 
-    def farley(cp, objective, profits, separated, integer, checkpoint):
-        source = sha256(json.dumps([cp["hash"], objective, profits, separated, integer],
+    def farley(cp, objective, profits, separated, integer_pricing, checkpoint=lambda: None):
+        source = sha256(json.dumps([cp["hash"], objective, profits, separated, integer_pricing],
                                   separators=(",", ":")).encode()).hexdigest()
         started = monotonic()
         try:
-            return old_farley(cp, objective, profits, separated, integer, checkpoint)
+            return old_farley(cp, objective, profits, separated, integer_pricing, checkpoint)
         finally:
             observed["pricing"].append({"witness": source, "objective": objective, "offset_s": started-baseline,
                                          "wall_s": monotonic()-started})
 
-    exact_p04.incumbent_proof = probe
+    if find_spec("optimization.exact_p04") is not None:
+        from optimization import exact_p04
+
+        old_probe = exact_p04.incumbent_proof
+        exact_p04.incumbent_proof = probe
     certification._farley_candidate = farley
     return observed
 
