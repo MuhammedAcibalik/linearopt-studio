@@ -1387,6 +1387,8 @@ export interface components {
             next_cursor?: string | null;
             /** Offset */
             offset: number;
+            /** Result Revision */
+            result_revision?: string | null;
             /** Total */
             total: number;
         };
@@ -1472,6 +1474,8 @@ export interface components {
             /** Queued At */
             queued_at?: string | null;
             result?: components["schemas"]["JobResultOut"] | null;
+            /** Result Revision */
+            result_revision?: string | null;
             result_status?: components["schemas"]["ResultStatus"] | null;
             sale_binding?: components["schemas"]["OrderSnapshotOut"] | null;
             /** Solvers */
@@ -3501,7 +3505,9 @@ export interface operations {
     };
     approve_production_api_inventory_production_post: {
         parameters: {
-            query?: never;
+            query?: {
+                revision?: string | null;
+            };
             header: {
                 "Idempotency-Key": string;
             };
@@ -3594,6 +3600,7 @@ export interface operations {
                 offset?: number;
                 limit?: number;
                 lot_location?: string | null;
+                revision?: string | null;
             };
             header?: never;
             path: {
@@ -5192,6 +5199,7 @@ export interface operations {
         parameters: {
             query?: {
                 include_pricing?: boolean;
+                revision?: string | null;
             };
             header?: never;
             path: {
@@ -5279,6 +5287,7 @@ export interface operations {
         parameters: {
             query?: {
                 lang?: "tr" | "en";
+                revision?: string | null;
             };
             header?: never;
             path: {
@@ -5369,6 +5378,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 cursor?: string | null;
+                revision?: string | null;
             };
             header?: never;
             path: {

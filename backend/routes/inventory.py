@@ -16,7 +16,7 @@ from production import pattern_manifest, pattern_snapshot, progress
 from openapi_models import ERROR_RESPONSES
 from order_binding import ORDER_CHANGED, canonical_demand, validate_order_binding
 from optimization.certification import Uncertified
-from presentation import stock_id
+from presentation import result_revision as published_revision, stock_id
 from recovery_integrity import verify_stored_result
 
 router = APIRouter(prefix="/api/inventory")
@@ -414,12 +414,22 @@ def verified_stock(job, assignments):
             "solution_hash": job["result"]["solution_hash"], "runs": {}}
 
 
+def require_published_revision(job, org_id, job_id, revision):
+    if revision is not None:
+        plan = (job.get("result") or {}).get("plan") or {}
+        if published_revision(job, org_id, job_id, len(plan.get("patterns") or [])) != revision:
+            raise HTTPException(409, "Cutting plan revision changed")
+
+
 @router.get("/production/jobs/{job_id}", response_model=ProductionHandoff, responses=ERROR_RESPONSES,
             dependencies=[Depends(require("job:run"))])
 async def production_handoff(job_id: reference, p: Principal = Depends(require("material:write")),
                              offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=512),
-                             lot_location: str | None = Query(None, min_length=1, max_length=120)):
-    job = await Repo("jobs", p).get(job_id, {"state": 1, "canonical": 1, "result": 1})
+                             lot_location: str | None = Query(None, min_length=1, max_length=120),
+                             revision: str | None = Query(None, pattern=r"^[0-9a-f]{24}$")):
+    job = await Repo("jobs", p).get(job_id, {"state": 1, "canonical": 1, "result": 1, "problem_hash": 1,
+                                          "execution_generation": 1, "completed_at": 1})
+    require_published_revision(job, p.org_id, job_id, revision)
     order_id = identity("production", job_id)
     store = InventoryStore(core.db, p)
     revision, order, lots, total = await store.lots_for_order(order_id)
@@ -443,13 +453,17 @@ async def production_handoff(job_id: reference, p: Principal = Depends(require("
 
 @router.post("/production", status_code=201, response_model=Movement, responses=ERROR_RESPONSES,
              dependencies=[Depends(require("job:run"))])
-async def approve_production(body: ApproveIn, key: idempotency, p: Principal = Depends(require("material:write"))):
+async def approve_production(body: ApproveIn, key: idempotency, p: Principal = Depends(require("material:write")),
+                             revision: str | None = Query(None, pattern=r"^[0-9a-f]{24}$")):
     store = InventoryStore(core.db, p)
     if body.sale_id and not p.can("project:write"):
         raise HTTPException(403, "Commercial order linking requires project:write")
 
     async def prepare():
-        job = await Repo("jobs", p).get(body.job_id, {"state": 1, "canonical": 1, "result": 1, "project_id": 1, "sale_binding": 1})
+        job = await Repo("jobs", p).get(body.job_id, {"state": 1, "canonical": 1, "result": 1, "project_id": 1,
+                                                    "sale_binding": 1, "problem_hash": 1, "execution_generation": 1,
+                                                    "completed_at": 1})
+        require_published_revision(job, p.org_id, body.job_id, revision)
         binding = job.get("sale_binding")
         if binding and body.sale_id != binding["sale_id"]:
             raise HTTPException(409, "The plan must be released to its original order.")

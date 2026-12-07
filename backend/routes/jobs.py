@@ -1,8 +1,7 @@
 import csv
 import io
 import os
-from hashlib import sha256
-from typing import Dict, List, Literal, Optional
+from typing import Annotated, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -32,6 +31,7 @@ LEGACY_RESPONSE_LIMIT = 8 * 1024 * 1024
 PAGE_TARGET = 512 * 1024
 PAGE_LIMIT = 4 * 1024 * 1024
 MAX_PAGE_PATTERNS = 32
+ResultRevision = Annotated[str | None, Query(pattern=r"^[0-9a-f]{24}$")]
 PATTERN_ARRAY = {"$cond": [{"$isArray": "$result.plan.patterns"}, "$result.plan.patterns", []]}
 PRICE_INPUT = {"pricing_status": 1, "input.stocks": 1}
 PRICE_KPIS = {"result.kpis.material_cost": 1, "result.kpis.currency": 1, "result.kpis.cost_units": 1}
@@ -182,18 +182,24 @@ async def job_status(jid: str, p: Principal = Depends(require("job:read"))):
         raise HTTPException(404, "Not found")
     job = docs[0]
     view = await _job_detail(job, p, compact=True)
-    return _bounded_json({**view, "pattern_count": 0 if job.get("inconsistent_infeasible_plan") else job["pattern_count"]},
-                         PAGE_LIMIT, "Job status exceeds the response limit")
+    revision = presentation.result_revision(job, p.org_id, jid, job["pattern_count"])
+    return _bounded_json({**view, "pattern_count": job["pattern_count"] if revision else 0,
+                          "result_revision": revision}, PAGE_LIMIT, "Job status exceeds the response limit")
 
 
 async def _job_detail(job, principal, *, compact=False):
     result = job.get("result") or {}
     explanation = None
-    if result.get("status") == "PROVEN_INFEASIBLE":
+    plan_claimed = result.get("status") in ("FEASIBLE_NOT_PROVEN", "GLOBAL_OPTIMAL") or result.get("plan") is not None
+    if not presentation.matches_job_input(job):
+        job = {**job, "result": {"status": "UNKNOWN"}}
+    elif result.get("status") == "PROVEN_INFEASIBLE":
         if job.get("canonical") and not job.get("inconsistent_infeasible_plan") and result.get("plan") is None:
             explanation = await run_in_threadpool(explain_infeasibility, job["canonical"], result)
         if explanation is None:
             job = {**job, "result": unverified_infeasibility(result)}
+    elif plan_claimed and not presentation.published_plan(job):
+        job = {**job, "result": {"status": "UNKNOWN"}}
     view = presentation.job(job, principal, compact, include_input=not compact)
     if explanation is not None:
         view["result"]["infeasibility"] = explanation
@@ -211,27 +217,37 @@ async def _pattern_slice(repo, jid, offset, limit, *, pricing=False):
     price_fields = {**PRICE_INPUT, **PRICE_KPIS} if pricing else {}
     async with await repo.c.aggregate([
         {"$match": repo._q({"id": jid})},
-        {"$project": {"_id": 0, "total": {"$cond": [{"$eq": ["$result.status", "PROVEN_INFEASIBLE"]}, 0, {"$size": PATTERN_ARRAY}]},
-                      "patterns": {"$cond": [{"$eq": ["$result.status", "PROVEN_INFEASIBLE"]}, [],
-                                             {"$slice": [PATTERN_ARRAY, offset, limit]}]},
-                      "generation": {"$ifNull": ["$execution_generation", 0]}, "completed_at": 1, **price_fields}},
+        {"$project": {"_id": 0, "total": {"$size": PATTERN_ARRAY}, "patterns": {"$slice": [PATTERN_ARRAY, offset, limit]},
+                      "state": 1, "problem_hash": 1, "result.problem_hash": 1, "result.status": 1,
+                      "result.verification.valid": 1, "execution_generation": 1, "completed_at": 1, **price_fields}},
     ]) as cursor:
         docs = await cursor.to_list(1)
     if not docs:
         raise HTTPException(404, "Not found")
-    return docs[0]
+    page = docs[0]
+    page["result_revision"] = presentation.result_revision(page, repo.org, jid, page["total"])
+    if page["result_revision"] is None:
+        page.update(total=0, patterns=[])
+    return page
+
+
+def require_result_revision(expected, actual):
+    if expected is not None and expected != actual:
+        raise HTTPException(409, "Cutting plan revision changed")
 
 
 @router.get("/jobs/{jid}/patterns", responses={200: {"model": JobPatternPageOut}, **ERROR_RESPONSES})
 async def job_patterns(jid: str, p: Principal = Depends(require("job:read")),
                        limit: int = Query(MAX_PAGE_PATTERNS, ge=1, le=MAX_PAGE_PATTERNS),
-                       cursor: Optional[str] = Query(None, pattern=r"^[0-9a-f]{24}\.[1-9][0-9]{0,8}$")):
+                       cursor: Optional[str] = Query(None, pattern=r"^[0-9a-f]{24}\.[1-9][0-9]{0,8}$"),
+                       revision: ResultRevision = None):
     version, _, index = cursor.partition(".") if cursor else ("", "", "0")
     offset = int(index)
     financial = p.can("cost:read")
     page = await _pattern_slice(Repo("jobs", p), jid, offset, limit, pricing=financial)
     priced = financial and presentation.job_price_coverage(page) == "complete"
-    snapshot = sha256(repr((p.org_id, jid, page["generation"], page.get("completed_at"), page["total"])).encode()).hexdigest()[:24]
+    snapshot = page["result_revision"]
+    require_result_revision(revision, snapshot)
     if cursor and (version != snapshot or offset >= page["total"]):
         raise HTTPException(409, "Pattern cursor no longer matches this result")
     items = []
@@ -247,7 +263,7 @@ async def job_patterns(jid: str, p: Principal = Depends(require("job:read")),
         items.append(pattern)
     end = offset + len(items)
     return _bounded_json({"items": items, "total": page["total"], "offset": offset,
-                          "next_cursor": f"{snapshot}.{end}" if end < page["total"] else None},
+                          "result_revision": snapshot, "next_cursor": f"{snapshot}.{end}" if end < page["total"] else None},
                          PAGE_LIMIT, "Pattern page exceeds the response limit")
 
 
@@ -273,10 +289,12 @@ async def cancel_job(jid: str, p: Principal = Depends(require("job:cancel")), co
     response_class=StreamingResponse,
     responses={200: {"content": {"text/csv": {"schema": {"type": "string"}}}}, **ERROR_RESPONSES},
 )
-async def export_csv(jid: str, include_pricing: bool = False, p: Principal = Depends(require("job:read"))):
+async def export_csv(jid: str, include_pricing: bool = False, p: Principal = Depends(require("job:read")),
+                     revision: ResultRevision = None):
     repo = Repo("jobs", p)
     financial = p.can("cost:read")
     first = await _pattern_slice(repo, jid, 0, MAX_PAGE_PATTERNS, pricing=financial and include_pricing)
+    require_result_revision(revision, first["result_revision"])
     if not first["total"]:
         raise HTTPException(status_code=409, detail="Job has no verified plan")
     await audit(p, "job.export_csv", "job", jid)
@@ -296,7 +314,7 @@ async def export_csv(jid: str, include_pricing: bool = False, p: Principal = Dep
         first_row = True
         for offset in range(0, first["total"], MAX_PAGE_PATTERNS):
             page = first if offset == 0 else await _pattern_slice(repo, jid, offset, MAX_PAGE_PATTERNS)
-            if any(page.get(key) != first.get(key) for key in ("generation", "completed_at", "total")):
+            if page["result_revision"] != first["result_revision"]:
                 raise RuntimeError("CSV result changed during export")
             buf.seek(0)
             buf.truncate()
@@ -328,7 +346,7 @@ def cutting_rows(patterns):
                       for format_ in ("application/pdf", XLSX)}}, **ERROR_RESPONSES,
 })
 async def export_cutting_report(jid: str, extension: Literal["pdf", "xlsx"], lang: Literal["tr", "en"] = "tr",
-                                p: Principal = Depends(require("job:read"))):
+                                p: Principal = Depends(require("job:read")), revision: ResultRevision = None):
     repo = Repo("jobs", p)
     financial = p.can("cost:read")
     job = await repo.get(jid, {"state": 1, "execution_generation": 1, "completed_at": 1,
@@ -338,10 +356,11 @@ async def export_cutting_report(jid: str, extension: Literal["pdf", "xlsx"], lan
                                "result.certification.conditional_bounds": 1, **PRICE_INPUT, **PRICE_KPIS,
                                "result.objectives": 1, "result.objective_vector": 1, "result.verification.valid": 1})
     first = await _pattern_slice(repo, jid, 0, MAX_PAGE_PATTERNS)
+    require_result_revision(revision, first["result_revision"])
     pricing_status = presentation.job_price_coverage(job)
     result = presentation.result(job.get("result") or {}, financial, compact=True, pricing_status=pricing_status)
     if (job["state"] != "COMPLETED" or not first["total"] or not result.get("verification", {}).get("valid")
-            or job.get("execution_generation", 0) != first["generation"]
+            or (job.get("execution_generation") or 0) != (first.get("execution_generation") or 0)
             or job.get("completed_at") != first.get("completed_at")):
         raise HTTPException(409, "Job has no verified cutting report")
     tr = lang == "tr"
@@ -370,7 +389,7 @@ async def export_cutting_report(jid: str, extension: Literal["pdf", "xlsx"], lan
                    if tr else ("Pattern", "Stock", "Stock length (mm)", "Repetitions", "Part", "Pieces per bar", "Part (mm)", "Remnant (mm)", "Scrap (mm)"))
         for offset in range(0, first["total"], MAX_PAGE_PATTERNS):
             page = first if offset == 0 else await _pattern_slice(repo, jid, offset, MAX_PAGE_PATTERNS)
-            if any(page.get(key) != first.get(key) for key in ("generation", "completed_at", "total")):
+            if page["result_revision"] != first["result_revision"]:
                 raise HTTPException(409, "Cutting plan changed during export")
             for row in cutting_rows(page["patterns"]):
                 report.add(row)

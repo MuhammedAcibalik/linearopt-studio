@@ -189,3 +189,43 @@ def test_clerk_relay_preserves_session_headers_without_edge_cache(api, monkeypat
     assert [x.split("SameSite=")[1] for x in reply.headers.get_list("Set-Cookie")] == ["None", "Lax"]
     assert reply.headers["Cache-Control"] == "private, no-store"
     assert not any(h in reply.headers for h in ("CDN-Cache-Control", "Vercel-CDN-Cache-Control", "Surrogate-Control"))
+
+
+@pytest.mark.parametrize("reason,changes", [
+    ("candidate", {"state": "RUNNING"}),
+    ("invalid-physical", {"result.verification.valid": False}),
+    ("wrong-input", {"result.problem_hash": "a-different-canonical-input"}),
+])
+def test_unpublished_result_cannot_return_patterns_or_create_report(api, reason, changes):
+    api.db.jobs.update_one({"id": "job-A", "org_id": "A"}, {"$set": changes})
+    path = "/api/jobs/job-A"
+    headers = api.headers()
+    status = api.client.get(path + "/status", headers=headers).json()
+    assert status["result_revision"] is None
+    assert status["pattern_count"] == 0 and status["result_status"] == "UNKNOWN", reason
+    assert api.client.get(path + "/patterns", headers=headers).json()["items"] == []
+    for suffix in ("cutting-list.csv", "cutting-report.xlsx", "cutting-report.pdf"):
+        assert api.client.get(f"{path}/{suffix}", headers=headers).status_code == 409
+
+
+def test_revision_binds_result_to_tenant_job_and_generation(api):
+    path = "/api/jobs/job-A"
+    owner, viewer = api.headers(), api.headers("viewer")
+    status = api.client.get(path + "/status", headers=viewer).json()
+    revision = status["result_revision"]
+    assert len(revision) == 24
+    no_money(status)
+    params = {"revision": revision, "include_pricing": "true"}
+    page = api.client.get(path + "/patterns", params=params, headers=viewer)
+    assert page.status_code == 200 and page.json()["result_revision"] == revision
+    no_money(page.json())
+    csv_file = api.client.get(path + "/cutting-list.csv", params=params, headers=viewer)
+    assert csv_file.status_code == 200 and str(CENTS) not in csv_file.text
+    assert api.client.get(path + "/patterns", params=params, headers=api.headers("foreign", "B")).status_code == 404
+    api.db.jobs.update_one({"id": "job-A", "org_id": "A"}, {"$inc": {"execution_generation": 1}})
+    for suffix in ("patterns", "cutting-list.csv", "cutting-report.xlsx", "cutting-report.pdf"):
+        assert api.client.get(f"{path}/{suffix}", params=params, headers=owner).status_code == 409
+    handoff = "/api/inventory/production/jobs/job-A"
+    assert api.client.get(handoff, params=params, headers=owner).status_code == 409
+    fresh = api.client.get(path + "/status", headers=owner).json()["result_revision"]
+    assert fresh and fresh != revision

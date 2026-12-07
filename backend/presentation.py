@@ -5,6 +5,7 @@ unlabelled vectors and price-dependent fingerprints require cost:read, even
 when a particular run happens to have a nonfinancial primary objective.
 """
 from copy import deepcopy
+from hashlib import sha256
 from decimal import Decimal, InvalidOperation
 from uuid import NAMESPACE_URL, uuid5
 
@@ -111,6 +112,28 @@ def cutting_pattern(pattern, financial):
     pat["segments"] = [pick(s, "kind start length part") for s in pattern.get("segments", [])]
     pat["metrics"] = pick(pattern.get("metrics"), METRIC_FIELDS + (" cost" if financial else ""))
     return pat
+
+
+def matches_job_input(job):
+    stored = job.get("problem_hash")
+    reported = (job.get("result") or {}).get("problem_hash")
+    # Historical verified results may predate one of the two fingerprints.
+    return not stored or not reported or stored == reported
+
+
+def published_plan(job):
+    result = job.get("result") or {}
+    return (job.get("state") == "COMPLETED"
+            and result.get("status") in ("FEASIBLE_NOT_PROVEN", "GLOBAL_OPTIMAL")
+            and (result.get("verification") or {}).get("valid") is True
+            and matches_job_input(job))
+
+
+def result_revision(job, org_id, job_id, total):
+    if total and published_plan(job):
+        identity = org_id, job_id, job.get("execution_generation") or 0, job.get("completed_at"), total
+        return sha256(repr(identity).encode()).hexdigest()[:24]
+    return None
 
 
 def proof_receipt(doc):
@@ -234,7 +257,8 @@ def job(doc, p, compact=False, *, include_input=True):
     if include_input and "input" in doc:
         out["input"] = problem(doc["input"], financial, legacy_prices="pricing_status" not in doc)
     if doc.get("result") is not None:
-        out["result"] = result(doc["result"], financial, compact, pricing_status=coverage)
+        stored = doc["result"] if matches_job_input(doc) else {"status": "UNKNOWN"}
+        out["result"] = result(stored, financial, compact, pricing_status=coverage)
         if out["result"].get("status"):
             out["result_status"] = out["result"]["status"]
     elif "result_status" in doc:
@@ -251,7 +275,7 @@ def job(doc, p, compact=False, *, include_input=True):
 
 
 def job_summary(doc, p):
-    r = doc.get("result") or {}
+    r = (doc.get("result") or {}) if matches_job_input(doc) else {"status": "UNKNOWN"}
     out = pick(doc, "id name state result_status mode created_at")
     out["result_status"] = result_status(r, doc.get("result_status"))
     out.update(best_solver=r.get("best_solver"), duration_s=(r.get("timings") or {}).get("total_s"))

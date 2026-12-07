@@ -49,7 +49,8 @@ def test_untrusted_payload_cannot_publish_proof(api, change):
         result["plan"] = {"patterns": [{"do_not_export": True}]}
     else:
         canonical.pop("parts")
-    patch = {"result": result, "result_status": "PROVEN_INFEASIBLE", "canonical": canonical}
+    patch = {"result": result, "result_status": "PROVEN_INFEASIBLE", "canonical": canonical,
+             "problem_hash": canonical["hash"]}
     api.db.jobs.update_one({"id": "job-A"}, {"$set": patch})
     for path in ("/api/jobs/job-A", "/api/jobs/job-A/status"):
         response = api.client.get(path, headers=api.headers())

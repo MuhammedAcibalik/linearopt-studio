@@ -474,6 +474,7 @@ class JobEventOut(BaseModel):
 
 
 class JobPatternPageOut(BaseModel):
+    result_revision: str | None = None
     items: List[CuttingPatternOut]
     total: int
     offset: int
@@ -527,6 +528,7 @@ class JobOut(BaseModel):
 
 class JobStatusOut(JobOut):
     pattern_count: int
+    result_revision: str | None = None
 
 
 class JobListOut(BaseModel):
