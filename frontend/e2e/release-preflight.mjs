@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { chromium, expect } from "@playwright/test";
+import { chromium, expect, firefox } from "@playwright/test";
 import react from "@vitejs/plugin-react";
 import { createServer } from "vite";
 
@@ -11,6 +11,12 @@ const root = path.resolve(import.meta.dirname, "..");
 const virtual = "/__preflight_entry.js";
 const itemCount = 40;
 const cases = [];
+const browserName = process.argv[2] ?? "chromium";
+assert(["chromium", "firefox"].includes(browserName));
+const result_revision = "a".repeat(24);
+let negative;
+let raceCancel = false;
+let staleReplies = 0;
 let status = "RUNNING";
 let rejectCursor = true;
 let firstPageRequests = 0;
@@ -26,7 +32,7 @@ function fixture() {
     },
     load(id) {
       if (id === "\0preflight-workspace") {
-        return 'export const useWorkspace = () => ({org: {org: {id: "fixture-org"}}, can: p => p === "job:cancel"});';
+        return 'export const useWorkspace = () => ({org: {org: {id: "fixture-org"}}, can: p => p === "job:cancel" || p === "job:read"});';
       }
       if (id === "\0preflight-entry.js") {
         return `
@@ -72,15 +78,26 @@ createRoot(document.getElementById("root")).render(h(QueryClientProvider,{client
         }
         const complete = job === "completed";
         if (action === "status") {
-          return json(200, { id: job, name: "Synthetic job", state: complete ? "COMPLETED" : status,
-            mode: "exact", pattern_count: complete ? itemCount : 0 });
+          if (negative === "status-error") return json(503, { detail: "Synthetic query unavailable" });
+          if (negative === "older-status") staleReplies++;
+          const liveState = negative === "older-status" ? "QUEUED" : status;
+          return json(200, { id: negative === "job-context" ? "wrong-job" : job,
+            org_id: "fixture-org", name: "Synthetic job", state: complete || liveState === "COMPLETED" ? "COMPLETED" : liveState,
+            mode: "exact", updated_at: negative === "older-status" ? "2026-11-18T10:29:00Z" : "2026-11-18T10:30:00Z", pattern_count: complete ? itemCount : 0,
+            ...(complete ? {
+              result_revision, problem_hash: "same-input", result_status: "FEASIBLE_NOT_PROVEN",
+              result: { status: "FEASIBLE_NOT_PROVEN", problem_hash: negative === "hash" ? "old-input" : "same-input",
+                verification: { valid: negative !== "unverified", checks: [] } },
+            } : liveState === "COMPLETED" ? { result_status: "UNKNOWN", result: {status: "UNKNOWN"} } : {}),
+          });
         }
         if (action === "cancel") {
           if (req.method !== "POST" || url.searchParams.get("compact") !== "true") return json(400, {});
           cancelRequests++;
-          status = "CANCELLED";
-          return json(200, { id: job, state: status });
+          status = raceCancel ? "COMPLETED" : "CANCELLED";
+          return json(200, { id: job, state: raceCancel ? "RUNNING" : status, cancel_requested: true });
         }
+        if (url.searchParams.get("revision") !== result_revision) return json(409, { detail: "Missing revision" });
         if (action === "patterns") {
           const nextPage = url.searchParams.has("cursor");
           if (nextPage && rejectCursor) {
@@ -93,7 +110,8 @@ createRoot(document.getElementById("root")).render(h(QueryClientProvider,{client
           return json(200, { items: Array.from({ length: count }, (_, j) => ({
             id: `P${offset + j}`, stock: "S", stock_length: 10000, repetitions: 123456789, counts: { P: 1 },
             segments: [{ kind: "part", part: "P", start: 0, length: 10000 }],
-          })), total: itemCount, offset, next_cursor: nextPage ? null : "fixture.32" });
+          })), total: itemCount, offset, result_revision: negative === "pattern-revision" ? "b".repeat(24) : result_revision,
+            next_cursor: nextPage ? null : result_revision + ".32" });
         }
         res.setHeader("Content-Type", "text/csv");
         res.end("pattern,quantity\n" + Array.from({ length: itemCount }, (_, j) => `P${j},123456789\n`).join(""));
@@ -117,7 +135,7 @@ try {
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   // GitHub's Ubuntu runner cannot start the Chromium sandbox for the loopback fixture.
   const hostedLinux = process.platform === "linux" && process.env.GITHUB_ACTIONS === "true";
-  browser = await chromium.launch({ headless: true, chromiumSandbox: !hostedLinux });
+  browser = browserName === "chromium" ? await chromium.launch({ headless: true, chromiumSandbox: !hostedLinux }) : await firefox.launch();
   const page = await browser.newPage({ acceptDownloads: true });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.name));
@@ -156,9 +174,56 @@ try {
   await page.getByRole("button", { name: /Previous patterns|Önceki desenler/ }).click();
   await expect(page.getByTestId("pattern-P0")).toBeVisible();
   cases.push("full_export_from_second_page");
+  status = "RUNNING";
+  await page.goto(origin + "/app/jobs/active");
+  await expect(page.getByTestId("job-status-badge")).toHaveAttribute("data-status", "RUNNING");
+  negative = "older-status";
+  await expect.poll(() => staleReplies).toBeGreaterThan(0);
+  await expect(page.getByTestId("job-status-badge")).toHaveAttribute("data-status", "RUNNING");
+  negative = undefined;
+  cases.push("delayed_older_status_cannot_regress_the_job");
+
+  await page.context().setOffline(true);
+  status = "VERIFYING";
+  await expect(page.getByTestId("export-csv-btn")).toHaveCount(0);
+  await page.context().setOffline(false);
+  await expect(page.getByTestId("job-status-badge")).toHaveAttribute("data-status", "VERIFYING");
+  cases.push("offline_then_reconnect_refetches_without_a_preview");
+
+  negative = "status-error";
+  await page.reload();
+  await expect(page.getByTestId("job-error")).toHaveText(/Synthetic query unavailable/);
+  negative = undefined;
+  await page.getByRole("button", { name: /Retry|Tekrar dene/ }).click();
+  await expect(page.getByTestId("job-status-badge")).toHaveAttribute("data-status", "VERIFYING");
+  cases.push("failed_status_has_explicit_retry");
+
+  for (const condition of ["hash", "unverified", "job-context", "pattern-revision"]) {
+    negative = condition;
+    await page.goto(origin + "/app/jobs/completed");
+    if (condition === "pattern-revision") {
+      await expect(page.getByRole("alert")).toHaveText(/revizyonu değişti|revision changed/);
+      await expect(page.getByTestId("pattern-P0")).toHaveCount(0);
+    } else {
+      await expect(page.getByTestId(condition === "job-context" ? "job-error" : "unpublished-result")).toBeVisible();
+      await expect(page.getByTestId("export-csv-btn")).toHaveCount(0);
+    }
+    cases.push("reject_" + condition);
+  }
+  negative = undefined;
+  status = "RUNNING";
+  raceCancel = true;
+  await page.goto(origin + "/app/jobs/active");
+  await expect(page.getByTestId("cancel-job-btn")).toBeVisible();
+  await page.getByTestId("cancel-job-btn").click();
+  await expect(page.getByTestId("job-phase-badge")).toHaveAttribute("data-status", "COMPLETED");
+  await expect(page.getByTestId("job-status-badge")).toHaveAttribute("data-status", "UNKNOWN");
+  await expect(page.getByTestId("export-csv-btn")).toHaveCount(0);
+  cases.push("terminal_result_wins_over_cancel_acknowledgement");
+
   assert.equal(rejectedHeaders, 0);
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ status: "PASS", browser: "Chromium", transport: "loopback synthetic HTTP",
+  console.log(JSON.stringify({ status: "PASS", browser: browserName, transport: "loopback synthetic HTTP",
     scenarios: cases, export_rows: itemCount }));
 } finally {
   await browser?.close();

@@ -26,6 +26,7 @@ const events = [];
 const server = await createServer({
   root, configFile: false, envDir: false, envPrefix: [],
   plugins: [uiuxFixture(events), brand && brandPreview(brand, false), react(), tailwind()],
+  optimizeDeps: { include: ["zod/mini"] },
   cacheDir: path.join(root, "node_modules", `.vite-uiux-${browserName}${brand ? "-" + brand : ""}`),
   resolve: { alias: [
     { find: "@clerk/react", replacement: "\0uiux-clerk" },
@@ -458,7 +459,7 @@ try {
 
     await page.goto(`${origin}/app/jobs/j3`);
     await expect(page.getByTestId("job-status-badge")).toHaveAttribute("data-status", "GLOBAL_OPTIMAL");
-    await expect(page.getByText("2 of 2 priority levels proven.")).toBeVisible();
+    await expect(page.getByTestId("result-summary")).toContainText("First 2/2 objectives proven");
     for (const [id, remainder] of [["EDGE1", "Reusable remnant"], ["EDGE2", "Scrap"]]) {
       const edge = page.getByTestId(`pattern-${id}`);
       await expect(edge).toBeVisible();
@@ -624,7 +625,8 @@ try {
       await expect(page.getByTestId("live-status-panel")).toContainText("HiGHS çalışmaya başladı");
       await expect(page.getByTestId("live-status-panel")).toContainText("Daha iyi plan bağımsız olarak doğrulandı");
       await expect(page.getByTestId("live-status-panel")).toContainText("HiGHS · Uygun çözüm");
-      await expect(page.getByTestId("live-status-panel").getByRole("status")).toHaveText("Çözücü denemesi · Çözücü bütçesi (sn) 30");
+      await expect(page.getByTestId("live-status-panel").getByRole("status")).toContainText("Çözücü bütçesi 30 s");
+      await expect(page.getByTestId("live-status-panel").getByRole("status")).toContainText("Son güncelleme");
       if (phase === "after") await page.screenshot({ path: path.join(evidence, "live-job-tr-320.png") });
       const accepted = events.at(-1).body.problem.parts;
       assert.equal(accepted.length, 600);
@@ -657,8 +659,8 @@ try {
       await route.fulfill({ response, json: { ...job, result: { ...job.result, bounds: {
         normalization: "minimization_key", objective: "material_cost", lower: legacyRounding ? 832052199 : 832032000,
         upper: 832052200, gap: legacyRounding ? 0 : .000024,
-      }, objective_vector: [{ key: "material_cost", value: 832052200, proven: false }],
-      proof_basis: "unproven", certification: { levels_proven: 0, guarantee: "unproven" } } } });
+      }, objectives: ["material_cost"], objective_vector: [{ key: "material_cost", value: 832052200, proven: false }],
+      proof_basis: "unproven", certification: { version: "lo-certifier/1.1", levels_proven: 0, guarantee: "unproven" } } } });
     });
     await page.reload();
     await expect(page.getByTestId("bounds")).toContainText("0.0024%");
@@ -672,7 +674,7 @@ try {
       return range.getBoundingClientRect().left - right;
     });
     assert(gapBetweenBounds >= 8, "Large monetary bounds need visible spacing");
-    await expect(page.getByTestId("objective-vector-panel")).toContainText("0 / 1 öncelik seviyesi kanıtlandı");
+    await expect(page.getByTestId("result-summary")).toContainText("Optimumluk kanıtlanmadı");
     if (phase === "after") await page.getByTestId("objective-vector-panel").screenshot({ path: path.join(evidence, "tiny-cost-gap-tr-320.png") });
     legacyRounding = true;
     await page.reload();
@@ -685,9 +687,9 @@ try {
       const response = await route.fetch();
       const job = await response.json();
       await route.fulfill({ response, json: { ...job, result: { ...job.result,
-        proof_basis: "fixed_purchase_objective_relaxation",
+        proof_basis: "fixed_purchase_objective_relaxation", objectives: ["material_cost", "stock_count"],
         objective_vector: [{ key: "material_cost", value: 2000, proven: true }, { key: "stock_count", value: 20, proven: true }],
-        certification: { guarantee: "independent_global", levels_proven: 2, conditional_bounds: [
+        certification: { version: "lo-certifier/1.1", guarantee: "independent_global", levels_proven: 2, conditional_bounds: [
           { objective: "stock_count", lower: 20, prefix: [2000] },
         ] },
       } } });
@@ -695,6 +697,7 @@ try {
     await page.goto(`${origin}/app/jobs/j6`);
     await expect(page.getByTestId("proof-basis")).toContainText("Stock purchase bound under fixed priority");
     await expect(page.getByRole("heading", { name: "With proven objectives fixed" })).toBeVisible();
+    await expect(page.getByTestId("bound-prefix")).toContainText("20.00 TRY");
     await page.getByTestId("lang-tr").click();
     await expect(page.getByTestId("proof-basis")).toContainText("Sabit öncelik altında stok alım sınırı");
     await expect(page.getByRole("heading", { name: "Kanıtlanmış hedefler sabitken" })).toBeVisible();

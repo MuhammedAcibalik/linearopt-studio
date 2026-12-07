@@ -126,15 +126,24 @@ export const SignUp = () => widget("Create account");
           const job = jobs.find((entry) => entry.id === id);
           if (!job) return json({ detail: "Unknown synthetic route" }, 404);
           const completed = completedJobs.get(id);
+          if (viewer) return json({ detail: "Not found" }, 404);
+          const result_revision = id.slice(1).padStart(24, "a");
+          const identity = { org_id: org.org_id, time_limit_s: 30, updated_at: date };
           if (action === "status") {
-            if (!completed) return json({ ...job, pattern_count: 0, time_limit_s: 30, stage: id === "j2" ? "ATTEMPT" : job.state, events: id === "j2" ? [
+            if (!completed) return json({ ...job, ...identity, pattern_count: 0, stage: id === "j2" ? "ATTEMPT" : job.state, events: id === "j2" ? [
               { stage: "PRESOLVE", message: "Lossless aggregation and infeasibility screening" },
               { stage: "RUNNING", message: "HiGHS started" },
               { stage: "INCUMBENT", message: "Improved independently verified plan" },
               { stage: "ATTEMPT", message: "HiGHS: feasible" },
             ] : [] });
-            const { patterns, ...details } = completed;
-            return json({ ...job, ...details, completed_at: date, pattern_count: patterns.length });
+            const { patterns, result, problem_hash } = completed;
+            const verification = result.verification ?? { valid: true, verifier: "lo-verifier/1.1", checks: [] };
+            return json({ ...job, ...identity, result_revision, problem_hash,
+              result: { ...result, problem_hash, verification,
+                objectives: result.objective_vector.map(({ key }) => key),
+                certification: { version: "lo-certifier/1.1", ...result.certification },
+              },
+              completed_at: date, pattern_count: patterns.length });
           }
           if (!completed) return json({ detail: "Unknown synthetic route" }, 404);
           const { patterns } = completed;
@@ -143,8 +152,8 @@ export const SignUp = () => widget("Create account");
             return res.end("pattern,quantity\n" + patterns.map((p) => `${p.id},${p.repetitions}`).join("\n"));
           }
           const offset = url.searchParams.has("cursor") ? 32 : 0;
-          const next_cursor = offset + 32 < patterns.length ? "fixture.32" : null;
-          return json({ items: patterns.slice(offset, offset + 32), offset, total: patterns.length, next_cursor });
+          const next_cursor = offset + 32 < patterns.length ? result_revision + ".32" : null;
+          return json({ items: patterns.slice(offset, offset + 32), offset, total: patterns.length, next_cursor, result_revision });
         }
         switch (url.pathname) {
           case "/api/me": return json({

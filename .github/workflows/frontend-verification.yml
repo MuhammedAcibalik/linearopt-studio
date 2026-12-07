@@ -47,7 +47,7 @@ jobs:
             [[ "$GITHUB_REF_NAME" != codex/task-018-p04-r2-deterministic-purchase-primal-intelligence ]] &&
             [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == pull_request ]] &&
             [[ "$base" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$base^{commit}" 2>/dev/null &&
-             git diff --quiet "$base" "$EXPECTED_COMMIT" -- frontend backend/openapi.json backend/optimization/hub.py backend/routes/jobs.py backend/infeasibility_view.py .github/workflows/frontend-verification.yml .github/workflows/verification.yml; then
+             git diff --quiet "$base" "$EXPECTED_COMMIT" -- frontend backend/openapi.json backend/optimization/hub.py backend/routes/jobs.py backend/presentation.py backend/infeasibility_view.py .github/workflows/frontend-verification.yml .github/workflows/verification.yml; then
             run=false
             echo '::notice::No frontend inputs changed'
           fi
@@ -101,7 +101,9 @@ jobs:
       - name: Verify job polling and full CSV across result pages
         if: steps.scope.outputs.run == 'true'
         working-directory: frontend
-        run: node e2e/release-preflight.mjs
+        run: |
+          node e2e/release-preflight.mjs chromium
+          node e2e/release-preflight.mjs firefox
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && steps.scope.outputs.run == 'true'
         with:
