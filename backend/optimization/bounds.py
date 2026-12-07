@@ -108,11 +108,11 @@ def _dynamic_knapsack(profits, weights, bounds, cap, items, *, fast_dp=False, ch
         nxt = [0] * (capacity + 1)
         choices = array("I", [0]) * (capacity + 1)
         for residue in range(min(w, capacity + 1)):
-            if checkpoint and residue % 128 == 0:
+            if checkpoint and residue % 16 == 0:
                 checkpoint()
             window = deque()
             for q, c in enumerate(range(residue, capacity + 1, w)):
-                if checkpoint and q and q % 128 == 0:
+                if checkpoint and q and q % 16 == 0:
                     checkpoint()
                 value = dp[c] - q * p
                 while window and window[-1][1] <= value:
@@ -126,7 +126,9 @@ def _dynamic_knapsack(profits, weights, bounds, cap, items, *, fast_dp=False, ch
         layers.append((i, w, choices))
         dp = nxt
     vector, c = [0] * len(profits), capacity
-    for i, w, choices in reversed(layers):
+    for idx, (i, w, choices) in enumerate(reversed(layers)):
+        if checkpoint and idx % 16 == 0:
+            checkpoint()
         vector[i] = choices[c]
         c -= vector[i] * w
     return dp[capacity], True, tuple(vector)
@@ -154,7 +156,7 @@ def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT, dynamic
     def frac_ub(k, c):
         v = Fraction(0)
         for n, i in enumerate(items[k:]):
-            if checkpoint and n % 64 == 0:
+            if checkpoint and n % 16 == 0:
                 checkpoint()
             q = min(Fraction(bounds[i]), Fraction(c, weights[i]))
             v += q * profits[i]
@@ -168,7 +170,9 @@ def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT, dynamic
         # at most one fractional group. Prefixes and integers avoid per-node
         # Fraction construction and also support a sibling's tighter cap.
         weight_prefix, profit_prefix = [0], [0]
-        for i in items:
+        for idx, i in enumerate(items):
+            if checkpoint and idx % 32 == 0:
+                checkpoint()
             weight_prefix.append(weight_prefix[-1] + weights[i] * bounds[i])
             profit_prefix.append(profit_prefix[-1] + profits[i] * bounds[i])
 
@@ -184,7 +188,7 @@ def knapsack_upper(profits, weights, bounds, cap, node_limit=NODE_LIMIT, dynamic
     best, nodes, best_vec = 0, 0, ()
     stack = [(0, cap, 0, (), None)]
     while stack:
-        if checkpoint and nodes % 64 == 0:
+        if checkpoint and nodes % 8 == 0:
             checkpoint()
         k, c, val, chosen, quantity = stack.pop()
         nodes += 1
@@ -463,7 +467,7 @@ def _shared_prices(items, capacities, slots, checkpoint):
         for n in range(layers - 1, count - 1, -1):
             current, previous = values[n], values[n - count]
             for cap in range(width, weight - 1, -1):
-                if cap % 128 == 0:
+                if cap % 16 == 0:
                     checkpoint()
                 current[cap] = max(current[cap], previous[cap - weight] + profit)
     return {cap: values[-1][cap] for cap in capacities}
@@ -564,10 +568,17 @@ def certify_integer(cp, kind, profits, separated, checkpoint=lambda: None):
     return total if separated else ceil(Fraction(demand) / max_ratio)
 
 
-def scaled(y):
+def scaled(y, checkpoint=None):
+    if checkpoint:
+        checkpoint()
     if not isinstance(y, (list, tuple)) or any(type(v) not in (int, float) or not isfinite(v) for v in y):
         raise ValueError("invalid dual vector")
-    return [floor(max(Fraction(0), Fraction(str(v))) * DUAL_SCALE) for v in y]
+    out = []
+    for idx, v in enumerate(y):
+        if checkpoint and idx and idx % 64 == 0:
+            checkpoint()
+        out.append(floor(max(Fraction(0), Fraction(str(v))) * DUAL_SCALE))
+    return out
 
 
 def _fixed_count_price(offers, bars, demand, checkpoint):

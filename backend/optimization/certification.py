@@ -1031,17 +1031,25 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
             return True
 
         for objective in sorted(needed):
+            if interrupted or (pricing_deadline is not None and time.monotonic() >= pricing_deadline):
+                break
             add_farley(objective, [p["w"] for p in cp["parts"]])
-        if separated and primary in ("stock_count", "material_cost"):
+        if not interrupted and separated and primary in ("stock_count", "material_cost"):
             for profits in _stock_count_profits(cp):
+                if interrupted or (pricing_deadline is not None and time.monotonic() >= pricing_deadline):
+                    break
                 old = max([certificates[0]["bounds"][primary]] +
                           [c["value"] for c in certificates if c.get("objective") == primary])
                 add_farley(primary, profits, stricter_than=old)
         for ys in list((duals or {}).values())[:4]:
+            if interrupted or (pricing_deadline is not None and time.monotonic() >= pricing_deadline):
+                break
             if not isinstance(ys, dict):
                 rejected.append("invalid_dual_mapping")
                 continue
             for objective, y in list(ys.items())[:3]:
+                if interrupted or (pricing_deadline is not None and time.monotonic() >= pricing_deadline):
+                    break
                 try:
                     if objective not in needed:
                         continue
@@ -1049,8 +1057,13 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
                     if objective == primary == "material_cost" and separated:
                         minimum = max([certificates[0]["bounds"][objective]] +
                                       [c["value"] for c in certificates if c.get("objective") == objective])
-                    if not add_farley(objective, bounds.scaled(y), stricter_than=minimum):
+                    scaled_profits = bounds.scaled(y, checkpoint=lambda: _check_work(pricing_deadline, is_cancelled))
+                    if not add_farley(objective, scaled_profits, stricter_than=minimum):
                         raise ValueError()
+                except ValidationInterrupted as exc:
+                    interrupted = True
+                    rejected.append(str(exc))
+                    break
                 except (ValueError, TypeError, OverflowError):
                     rejected.append("invalid_or_vacuous_dual")
         if timings is not None:
@@ -1064,6 +1077,7 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
             except (Uncertified, MemoryError) as exc:
                 rejected.append(str(exc) if isinstance(exc, Uncertified) else "certificate_memory_limit")
     try:
+        _check_work(deadline, is_cancelled)
         unchecked = certificates[checked_starter:]
         assessment = (evaluate_certificates(cp, unchecked, key, deadline, is_cancelled, accepted=accepted)
                       if unchecked else _assess_checked(cp, accepted, key))
@@ -1082,22 +1096,27 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
     conditional_deadline = time.monotonic() + CONDITIONAL_SECONDS
     if deadline is not None:
         conditional_deadline = min(conditional_deadline, deadline)
-    if affine_conditions and key is not None:
+
+    def _conditional_active():
+        return (deadline is None or time.monotonic() < conditional_deadline) and not (is_cancelled and is_cancelled())
+
+    if affine_conditions and key is not None and _conditional_active():
         assessment, error = add_affine_conditions(cp, certificates, accepted, key, assessment,
                                                   affine_conditions, conditional_deadline, is_cancelled)
         if error:
             rejected.append(error)
-    if unified and key is not None:
+    if unified and key is not None and _conditional_active():
         from .exact_program_proof import enrich
 
         assessment, error = enrich(cp, certificates, accepted, key, assessment, conditional_deadline, is_cancelled)
         if error:
             rejected.append(error)
     before_extend = len(certificates)
-    assessment, error = extend(cp, certificates, key, assessment, conditional_deadline, is_cancelled)
-    if error:
-        rejected.append(error)
-    if unified and key is not None and len(certificates) != before_extend and assessment["levels_proven"] < len(key):
+    if _conditional_active():
+        assessment, error = extend(cp, certificates, key, assessment, conditional_deadline, is_cancelled)
+        if error:
+            rejected.append(error)
+    if unified and key is not None and len(certificates) != before_extend and assessment["levels_proven"] < len(key) and _conditional_active():
         # The older extender may have appended evidence. Rebuild its checked
         # inputs under the same bounded deadline before proposing more.
         try:

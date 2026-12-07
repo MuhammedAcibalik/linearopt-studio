@@ -149,7 +149,10 @@ async def list_jobs(p: Principal = Depends(require("job:read")), project_id: Opt
     repo = Repo("jobs", p)
     async with await repo.c.aggregate([
         {"$match": repo._q(flt)}, {"$sort": {"created_at": -1}}, {"$skip": (page - 1) * size}, {"$limit": size},
-        {"$set": {"canonical": INFEASIBILITY_PROJECTION, "inconsistent_infeasible_plan": CONTRADICTORY_PLAN_PROJECTION}},
+        {"$set": {"canonical": {"$cond": [{"$eq": ["$result.status", "PROVEN_INFEASIBLE"]}, "$canonical",
+                                           {"$cond": [{"$ne": [{"$type": "$canonical.hash"}, "missing"]},
+                                                      {"hash": "$canonical.hash"}, "$$REMOVE"]}]},
+                  "inconsistent_infeasible_plan": CONTRADICTORY_PLAN_PROJECTION}},
         {"$unset": ["_id", "events", "result.plan", "result.verification", *OMIT_INPUT]},
     ]) as cursor:
         items = await cursor.to_list(size)
@@ -172,7 +175,9 @@ async def job_status(jid: str, p: Principal = Depends(require("job:read"))):
     async with await repo.c.aggregate([
         {"$match": repo._q({"id": jid})},
         {"$set": {"pattern_count": {"$size": PATTERN_ARRAY},
-                  "canonical": INFEASIBILITY_PROJECTION,
+                  "canonical": {"$cond": [{"$eq": ["$result.status", "PROVEN_INFEASIBLE"]}, "$canonical",
+                                          {"$cond": [{"$ne": [{"$type": "$canonical.hash"}, "missing"]},
+                                                     {"hash": "$canonical.hash"}, "$$REMOVE"]}]},
                   "inconsistent_infeasible_plan": CONTRADICTORY_PLAN_PROJECTION}},
         {"$unset": ["_id", *OMIT_INPUT, "result.plan", "result.attempts.model",
                     "result.certification.level_records", "result.certification.rejected_evidence"]},
@@ -218,8 +223,9 @@ async def _pattern_slice(repo, jid, offset, limit, *, pricing=False):
     async with await repo.c.aggregate([
         {"$match": repo._q({"id": jid})},
         {"$project": {"_id": 0, "total": {"$size": PATTERN_ARRAY}, "patterns": {"$slice": [PATTERN_ARRAY, offset, limit]},
-                      "state": 1, "problem_hash": 1, "result.problem_hash": 1, "result.status": 1,
-                      "result.verification.valid": 1, "execution_generation": 1, "completed_at": 1, **price_fields}},
+                      "state": 1, "problem_hash": 1, "canonical.hash": 1, "result.problem_hash": 1,
+                      "result.solution_hash": 1, "result.status": 1, "result.verification.valid": 1,
+                      "execution_generation": 1, "completed_at": 1, **price_fields}},
     ]) as cursor:
         docs = await cursor.to_list(1)
     if not docs:
@@ -349,8 +355,9 @@ async def export_cutting_report(jid: str, extension: Literal["pdf", "xlsx"], lan
                                 p: Principal = Depends(require("job:read")), revision: ResultRevision = None):
     repo = Repo("jobs", p)
     financial = p.can("cost:read")
-    job = await repo.get(jid, {"state": 1, "execution_generation": 1, "completed_at": 1,
-                               "result.status": 1, "result.certification.version": 1,
+    job = await repo.get(jid, {"state": 1, "problem_hash": 1, "canonical.hash": 1, "execution_generation": 1,
+                               "completed_at": 1, "result.status": 1, "result.problem_hash": 1,
+                               "result.solution_hash": 1, "result.certification.version": 1,
                                "result.certification.guarantee": 1, "result.certification.levels_proven": 1,
                                "result.certification.certificates": {"$slice": 1},
                                "result.certification.conditional_bounds": 1, **PRICE_INPUT, **PRICE_KPIS,
@@ -360,6 +367,8 @@ async def export_cutting_report(jid: str, extension: Literal["pdf", "xlsx"], lan
     pricing_status = presentation.job_price_coverage(job)
     result = presentation.result(job.get("result") or {}, financial, compact=True, pricing_status=pricing_status)
     if (job["state"] != "COMPLETED" or not first["total"] or not result.get("verification", {}).get("valid")
+            or not presentation.matches_job_input(job)
+            or (job.get("result") or {}).get("solution_hash") != (first.get("result") or {}).get("solution_hash")
             or (job.get("execution_generation") or 0) != (first.get("execution_generation") or 0)
             or job.get("completed_at") != first.get("completed_at")):
         raise HTTPException(409, "Job has no verified cutting report")

@@ -115,8 +115,14 @@ def cutting_pattern(pattern, financial):
 
 
 def matches_job_input(job):
-    stored = job.get("problem_hash")
-    reported = (job.get("result") or {}).get("problem_hash")
+    result = job.get("result") or {}
+    stored = job.get("problem_hash") or (job.get("canonical") or {}).get("hash")
+    if "problem_hash" in result:
+        reported = result["problem_hash"]
+        if not isinstance(reported, str) or not reported:
+            return False
+    else:
+        reported = None
     # Historical verified results may predate one of the two fingerprints.
     return not stored or not reported or stored == reported
 
@@ -131,7 +137,8 @@ def published_plan(job):
 
 def result_revision(job, org_id, job_id, total):
     if total and published_plan(job):
-        identity = org_id, job_id, job.get("execution_generation") or 0, job.get("completed_at"), total
+        solution_hash = (job.get("result") or {}).get("solution_hash")
+        identity = org_id, job_id, job.get("execution_generation") or 0, job.get("completed_at"), total, solution_hash
         return sha256(repr(identity).encode()).hexdigest()[:24]
     return None
 

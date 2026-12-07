@@ -14,9 +14,10 @@ from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
 from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE,
                              EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE, EXACT_P04R_RESEARCH_MODE,
-                             EXACT_P04R2_RESEARCH_MODE, UNIFIED_RESEARCH_MODES, INDUSTRIAL_RESEARCH_MODES,
-                             AFFINE_RESEARCH_MODES, exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
-                             linux_metrics, own_metrics, private_json, signal_name)
+                             EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE, UNIFIED_RESEARCH_MODES,
+                             INDUSTRIAL_RESEARCH_MODES, AFFINE_RESEARCH_MODES, exact_research_enabled,
+                             exact_research_mode, exception_reason, job_memory_events, linux_metrics,
+                             own_metrics, private_json, signal_name)
 
 HUB_VERSION = "lo-solver-hub/0.4.0"
 SOLVER_MEMORY_MB = {"exact": 768, "highs": 1024, "ortools": 1536, "cg": 1024}  # virtual-memory caps per solver process
@@ -441,9 +442,10 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     research_mode = exact_research_mode()
     use_exact_research = research_mode is not None
     use_unified = research_mode in UNIFIED_RESEARCH_MODES
-    use_p04r = research_mode in (EXACT_P04R_RESEARCH_MODE, EXACT_P04R2_RESEARCH_MODE)
+    use_p06 = research_mode == EXACT_P06_RESEARCH_MODE
+    use_p04r = research_mode in (EXACT_P04R_RESEARCH_MODE, EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE)
     purchase = frozenset()
-    if research_mode == EXACT_P04R2_RESEARCH_MODE and not requested and not inject and objs[0] == "material_cost":
+    if research_mode in (EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE) and not requested and not inject and objs[0] == "material_cost":
         from .exact_purchase_r2 import FEATURES as PURCHASE_FEATURES
 
         purchase = PURCHASE_FEATURES if purchase_features is None else PURCHASE_FEATURES & purchase_features
@@ -591,8 +593,14 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     ctx = mp.get_context("spawn")
     from worker_resources import capacity
     limits = capacity()
-    proof_work = (exact_p04r.ProofWork(cp, limit, limits, quality)
-                  if quality.intersection({"budget", "collection", "memory"}) else None)
+    if use_p06 and quality.intersection({"budget", "collection", "memory"}):
+        from . import exact_p06
+
+        proof_work = exact_p06.ProofWork(cp, limit, limits, quality)
+    elif quality.intersection({"budget", "collection", "memory"}):
+        proof_work = exact_p04r.ProofWork(cp, limit, limits, quality)
+    else:
+        proof_work = None
     adaptive = None
     if "routing" in features and not requested and not inject:
         route_started = time.monotonic()
@@ -613,6 +621,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     duals = {}
     lp_hints = {}
     proof_pending = False
+    proof_requeue_budget = len(chosen)
     solver_deadline = time.monotonic() + budget
     hard_deadline = solver_deadline + 8
     exact_observation = Path(workspace) / "exact-observation.json" if workspace else None
@@ -710,7 +719,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         return outcome, payload if outcome == "ok" else o
 
     def evaluate_incumbent(candidate):
-        nonlocal full_proof, proved_candidate, retained_proof
+        nonlocal full_proof, proved_candidate, retained_proof, proof_pending, proof_requeue_budget
         if is_cancelled() or candidate is None or candidate["key"] != inc_key:
             return
         probe_started = time.monotonic()
@@ -721,11 +730,23 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                 res["timings"].get("p04_incumbent_proof_s", 0) + time.monotonic() - probe_started, 6)
         else:
             alive = [p for key, p in procs.items() if key in pending and p.exitcode is None]
-            proof = proof_work.probe(initial, inc_key, duals, lp_hints, purchase_witness,
-                                     proof_end, len(alive), is_cancelled)
+            if use_p06:
+                proof = proof_work.probe(
+                    initial, inc_key, duals, lp_hints, purchase_witness,
+                    proof_end, len(alive), is_cancelled,
+                    child_ready=lambda: any(p.exitcode is not None for p in alive),
+                )
+            else:
+                proof = proof_work.probe(initial, inc_key, duals, lp_hints, purchase_witness,
+                                         proof_end, len(alive), is_cancelled)
             res["timings"]["p04_incumbent_proof_s"] = round(proof_work.wall, 6)
-            if proof_work.events and proof_work.events[-1].get("wall_s"):
+            if proof_work.events and (proof_work.events[-1].get("wall_s") or proof_work.events[-1].get("child_preempted")):
                 proof_work.events[-1]["child_replies_ready_during_probe"] = sum(p.exitcode is not None for p in alive)
+            if use_p06 and proof_work.events and proof_work.events[-1].get("child_preempted"):
+                still_running = any(p.exitcode is None for p in alive)
+                if still_running and proof_requeue_budget > 0 and proof_work.wall + exact_p06.MIN_ALLOWANCE_S <= proof_work.budget_cap:
+                    proof_requeue_budget -= 1
+                    proof_pending = True
         if proof is None or is_cancelled():
             return
         if (retained_proof is None or retained_proof[0] != inc_key
@@ -819,9 +840,12 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                     break
                 if "collection" in quality:
                     drain_ready()
-                    if proof_pending:
+                    if proof_pending and not full_proof:
                         proof_pending = False
                         evaluate_incumbent(_best_candidate(candidates, "tie" in quality))
+                    if use_p06 and proof_pending and not full_proof:
+                        # Reap any child that exited during the probe before re-probing.
+                        drain_ready()
                     if full_proof:
                         drain_ready()
                         if full_proof and pending:
@@ -900,6 +924,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                           stable_ties="tie" in quality, protect_support="primal" in quality)
     if proof_work is not None:
         result["strategy"]["p04r_proof"] = proof_work.output()
+        if use_p06:
+            result["strategy"]["p06_runtime_contract"] = True
     if "exact" in observations:
         o = observations["exact"]
         o["verified_fallback_completed"] = result.get("best_solver") not in (None, "exact") and bool(

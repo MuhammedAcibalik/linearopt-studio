@@ -25,8 +25,28 @@ def proof_rank(proof):
     return proof["levels_proven"], lower is not None, lower if lower is not None else 0
 
 
-def incumbent_proof(cp, initial, key, duals, purchase, search_end, is_cancelled, *, memory=None, budget=None):
+def incumbent_proof(cp, initial, key, duals, purchase, search_end, is_cancelled, *, memory=None, budget=None,
+                    deadline=None):
     """Reuse job-local witnesses and bound the same verifier used at terminal."""
+    if is_cancelled and is_cancelled():
+        return None
+    if deadline is not None:
+        target = min(search_end, deadline)
+        if time.monotonic() >= target:
+            return None
+        if any(isinstance(ys, dict) and set(cp["objectives"]) & ys.keys() for ys in duals.values()):
+            proposals = exact_u_proof.proposals(cp, purchase, key)
+            if time.monotonic() >= target or (is_cancelled and is_cancelled()):
+                return None
+            try:
+                return certification.certify(
+                    cp, key, duals, enumerate_small=False, is_cancelled=is_cancelled, initial=initial,
+                    deadline=target, purchase_witness=purchase,
+                    affine_conditions=proposals, unified=True, proof_memory=memory)
+            except (certification.Uncertified, MemoryError):
+                return None
+        return exact_u_proof.probe(cp, initial, key, purchase, target,
+                                   is_cancelled, unified=True, proof_memory=memory)
     now = time.monotonic()
     # Pricing/conditional work is useful only when the portfolio supplied
     # evidence for an active objective. No native solver assertion is trusted.

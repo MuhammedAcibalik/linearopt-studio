@@ -677,9 +677,9 @@ def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None, quality_
     if quality_primal:
         options["quality_primal"] = True
     if purchase_features:
-        from .solver_process import EXACT_P04R2_RESEARCH_MODE, exact_research_mode
+        from .solver_process import EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE, exact_research_mode
 
-        if exact_research_mode() == EXACT_P04R2_RESEARCH_MODE:
+        if exact_research_mode() in (EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE):
             options["purchase_features"] = purchase_features
     # Retained remnants make scrap pattern-dependent. The restricted master
     # prices only additive bar costs, so keep the original columns in this case.

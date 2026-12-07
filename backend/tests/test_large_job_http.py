@@ -229,3 +229,125 @@ def test_revision_binds_result_to_tenant_job_and_generation(api):
     assert api.client.get(handoff, params=params, headers=owner).status_code == 409
     fresh = api.client.get(path + "/status", headers=owner).json()["result_revision"]
     assert fresh and fresh != revision
+
+
+def test_same_pattern_count_different_plan_changes_revision_and_blocks_stale_exports(api):
+    path = "/api/jobs/job-A"
+    owner = api.headers()
+    first = api.client.get(path + "/status", headers=owner).json()["result_revision"]
+    assert first
+    api.db.jobs.update_one(
+        {"id": "job-A", "org_id": "A"},
+        {"$set": {"result.solution_hash": "changed-plan-same-pattern-count"}},
+    )
+    second = api.client.get(path + "/status", headers=owner).json()["result_revision"]
+    assert second and second != first
+    for suffix in ("patterns", "cutting-list.csv", "cutting-report.xlsx", "cutting-report.pdf"):
+        assert api.client.get(f"{path}/{suffix}", params={"revision": first}, headers=owner).status_code == 409
+    assert api.client.get("/api/inventory/production/jobs/job-A", params={"revision": first}, headers=owner).status_code == 409
+
+
+def test_terminal_job_record_is_immutable_across_store_mutations(api):
+    from job_store import JobStore
+
+    store = JobStore(api.db)
+    before = api.db.jobs.find_one({"id": "job-A", "org_id": "A"}, {"_id": 0})
+    rev_before = api.client.get("/api/jobs/job-A/status", headers=api.headers()).json()["result_revision"]
+    fake_claim = {
+        "org_id": "A",
+        "id": "job-A",
+        "execution_generation": before.get("execution_generation", 0),
+        "execution_id": "late-exec",
+        "worker_id": "late-worker",
+    }
+    assert store.finish(fake_claim, {"status": "UNKNOWN"}, {"duration_s": 1.0}) is False
+    assert store.fail(fake_claim, "late_error", retryable=True) is False
+    assert store.heartbeat(fake_claim) is False
+    assert store.event(fake_claim, {"stage": "RUNNING"}) is False
+    assert store.acknowledge_cancel(fake_claim) is False
+    cancelled = store.cancel("A", "job-A")
+    assert cancelled["state"] == "COMPLETED"
+    assert store.recover() == {"recovered": 0, "retry_exhausted": 0, "cancelled": 0}
+    after = api.db.jobs.find_one({"id": "job-A", "org_id": "A"}, {"_id": 0})
+    assert after == before
+    rev_after = api.client.get("/api/jobs/job-A/status", headers=api.headers()).json()["result_revision"]
+    assert rev_after == rev_before
+
+
+def test_historical_missing_vs_malformed_or_mismatched_problem_hash(api):
+    # Legacy record missing top-level problem_hash remains readable without rewriting stored docs.
+    legacy = financial_job("A", "legacy-no-top-hash", "project-A")
+    legacy.pop("idempotency_key")
+    legacy.pop("problem_hash")
+    api.db.jobs.insert_one(legacy)
+    owner = api.headers()
+    ok_status = api.client.get("/api/jobs/legacy-no-top-hash/status", headers=owner).json()
+    assert ok_status["result_revision"] is not None
+    # Legacy record without an independent certification envelope downgrades GLOBAL_OPTIMAL safely.
+    assert ok_status["result_status"] == "FEASIBLE_NOT_PROVEN"
+
+    # Tampered empty result.problem_hash or canonical mismatch must fail closed.
+    for case_id, patch_doc in (
+        ("empty-res-hash", {"result.problem_hash": ""}),
+        ("canonical-mismatch", {"problem_hash": None, "canonical.hash": "expected-canonical", "result.problem_hash": "other"}),
+    ):
+        bad = financial_job("A", case_id, "project-A")
+        bad.pop("idempotency_key")
+        api.db.jobs.insert_one(bad)
+        api.db.jobs.update_one({"id": case_id, "org_id": "A"}, {"$set": patch_doc})
+        status = api.client.get(f"/api/jobs/{case_id}/status", headers=owner).json()
+        assert status["result_revision"] is None
+        assert status["result_status"] == "UNKNOWN"
+        for suffix in ("cutting-list.csv", "cutting-report.xlsx", "cutting-report.pdf"):
+            assert api.client.get(f"/api/jobs/{case_id}/{suffix}", headers=owner).status_code == 409
+
+
+def test_csv_stream_aborts_if_revision_changes_mid_export(api, monkeypatch):
+    import routes.jobs as jobs_route
+
+    job = financial_job("A", "stream-race", "project-A")
+    job.pop("idempotency_key")
+    pat = job["result"]["plan"]["patterns"][0]
+    job["result"]["plan"]["patterns"] = [{**deepcopy(pat), "id": f"P{i:03d}"} for i in range(40)]
+    api.db.jobs.insert_one(job)
+    owner = api.headers()
+    orig_slice = jobs_route._pattern_slice
+    calls = 0
+
+    async def racing_slice(repo, jid, offset, limit, *, pricing=False):
+        nonlocal calls
+        calls += 1
+        page = await orig_slice(repo, jid, offset, limit, pricing=pricing)
+        if calls == 2:
+            api.db.jobs.update_one(
+                {"id": jid, "org_id": "A"},
+                {"$set": {"result.solution_hash": "mutated-mid-stream"}},
+            )
+            page = await orig_slice(repo, jid, offset, limit, pricing=pricing)
+        return page
+
+    monkeypatch.setattr(jobs_route, "_pattern_slice", racing_slice)
+    with pytest.raises(RuntimeError, match="CSV result changed during export"):
+        api.client.get("/api/jobs/stream-race/cutting-list.csv", headers=owner)
+
+
+def test_unauthorized_cost_fields_remain_hidden_on_all_publication_routes(api):
+    viewer = api.headers("viewer")
+    path = "/api/jobs/job-A"
+    status = api.client.get(path + "/status", headers=viewer).json()
+    no_money(status)
+    revision = status["result_revision"]
+    assert revision
+    patterns = api.client.get(path + "/patterns", params={"revision": revision}, headers=viewer).json()
+    no_money(patterns)
+    csv_reply = api.client.get(
+        path + "/cutting-list.csv",
+        params={"revision": revision, "include_pricing": "true"},
+        headers=viewer,
+    )
+    assert csv_reply.status_code == 200
+    assert str(CENTS) not in csv_reply.text and "TRY" not in csv_reply.text
+    for ext in ("xlsx", "pdf"):
+        rep = api.client.get(f"{path}/cutting-report.{ext}", params={"revision": revision, "lang": "en"}, headers=viewer)
+        assert rep.status_code == 200
+        assert str(CENTS).encode() not in rep.content
