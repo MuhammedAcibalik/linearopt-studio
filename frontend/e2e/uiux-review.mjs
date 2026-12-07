@@ -495,8 +495,12 @@ try {
     await open("optimize");
     const review = page.locator("#input-review");
     await expect(review).toContainText("First objective");
+    const trim = review.getByText("Head trim (mm)");
+    await expect(trim).toBeVisible();
     await review.locator("summary").press("Enter");
-    await expect(review.getByText("Head trim (mm)")).toBeVisible();
+    await expect(trim).toBeHidden();
+    await review.locator("summary").press("Enter");
+    await expect(trim).toBeVisible();
     for (const [rowCount, total] of [[300, 50000], [600, 100000]]) {
       await page.getByTestId("paste-parts-btn").click();
       await page.getByTestId("paste-textarea").fill(Array.from({ length: rowCount }, (_, row) =>

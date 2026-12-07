@@ -126,7 +126,8 @@ export const SignUp = () => widget("Create account");
           const job = jobs.find((entry) => entry.id === id);
           if (!job) return json({ detail: "Unknown synthetic route" }, 404);
           const completed = completedJobs.get(id);
-          if (viewer) return json({ detail: "Not found" }, 404);
+          const localSubmission = id === "j2" && events.some((entry) => entry.org === org.org_id);
+          if (viewer && !localSubmission) return json({ detail: "Not found" }, 404);
           const result_revision = id.slice(1).padStart(24, "a");
           const identity = { org_id: org.org_id, time_limit_s: 30, updated_at: date };
           if (action === "status") {

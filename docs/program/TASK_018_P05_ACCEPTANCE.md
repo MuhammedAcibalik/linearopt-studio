@@ -19,3 +19,5 @@ Gerçek Clerk Development yerel pilotu, offline API fixture'ları ve bağımsız
 Yedi eşlenmiş Chromium ölçümünde API yanıtı sonrası çizim, desen sayfası ve tek satır düzenleme medyanı tabanın en fazla %25 üstü veya 10 ms üstü sınırlarından büyük olanını geçemez. GC sonrası sonuç ve düzenleyici heap üst sınırı tabanın %110'u. Ağaç düğümü medyanı tabanın en fazla 120 düğüm üstü. Bir sayfada en fazla 32 desen ve düzenleyicide 50 parça satırı.
 
 Gzip, mevcut ölçüm kapsamıyla uygulama JS 248.000 B, giriş JS 88.600 B, ayrı TR Clerk 17.500 B ve CSS 9.200 B. Fiziksel toplam ayrıca kaydedilir. İptal veya hatalı kanıt, yetkisiz erişim, fiziksel hata ve çift stok tüketimi toplam UI kabulünü durdurur. Tarihsel veya çalıştırılmamış kontroller yeni adayın PASS kaydı sayılmaz.
+
+Yerleşim genişliği kaydı. R2 tabanında ve P05 kapısında mevcut koşucunun genişlikleri 320, 375, 768, 1.024, 1.440 ve 1.920 px. İlk JSON’un açıklayıcı genişlik listesinde 599 ve 600 yazımı hatalıydı. Koşucu, taban makbuzu ve 84 kontrol kapsamı korunarak bu fark arşivde ayrı kaydedilir.
