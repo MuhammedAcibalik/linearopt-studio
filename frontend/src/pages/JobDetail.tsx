@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ClipboardCheck, Download, Printer, ZoomIn, ZoomOut } from "lucide-react";
+import { Download, Printer, ZoomIn, ZoomOut } from "lucide-react";
 import { Empty, Field, Kpi, PageHeader, Panel, QueryState, inp } from "@/components/Common";
 import { CuttingBar, KIND_LABEL, Legend, SegmentDetails } from "@/components/CuttingPattern";
 import { statusLabel, StatusBadge } from "@/components/StatusBadge";
 import { api, download, errMsg } from "@/lib/api";
 import { uiLabel, useI18n } from "@/lib/i18n";
-import { displayBounds } from "@/lib/proof";
+import { exactValue, proofView } from "@/lib/proof";
 import { useWorkspace } from "@/lib/workspace";
 import {
   isTerminalJobState,
@@ -25,9 +25,10 @@ type Handoff = components["schemas"]["ProductionHandoff"];
 
 const btn2 = "button";
 
-function Production({ id, orgId, saleId }: { id: string; orgId: string; saleId?: string }) {
+function Production({ id, orgId, saleId, revision, financial }: {
+  id: string; orgId: string; saleId?: string; revision: string; financial: boolean;
+}) {
   const { lang, mm, num } = useI18n();
-  const { can } = useWorkspace();
   const tr = lang === "tr";
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -39,17 +40,17 @@ function Production({ id, orgId, saleId }: { id: string; orgId: string; saleId?:
   const pending = useRef<{ signature: string; key: string } | null>(null);
   const root = "/inventory/production";
   const query = useQuery({
-    queryKey: ["production-handoff", orgId, id, lotPage, location],
+    queryKey: ["production-handoff", orgId, id, revision, lotPage, location],
     enabled: open,
     queryFn: async ({ signal }) => (await api.get<Handoff>(`${root}/jobs/${id}`, {
-      headers: { "X-Org-Id": orgId }, signal, params: { offset: lotPage * 100, lot_location: location || undefined },
+      headers: { "X-Org-Id": orgId }, signal, params: { revision, offset: lotPage * 100, lot_location: location || undefined },
     })).data,
   });
   const data = query.data;
   const order = data?.order;
   const costs = useQuery({
-    queryKey: ["production-cost", orgId, order?.id, data?.revision],
-    enabled: open && !!order && can("cost:read"),
+    queryKey: ["production-cost", orgId, order?.id, data?.revision, financial],
+    enabled: open && !!order && financial,
     queryFn: async ({signal}) => (await api.get<components["schemas"]["ProductionCost"]>(
       `${root}/${order?.id}/cost`, {headers: {"X-Org-Id": orgId}, signal})).data,
   });
@@ -65,21 +66,24 @@ function Production({ id, orgId, saleId }: { id: string; orgId: string; saleId?:
     lots: data.lots.filter((lot) => lot.material_code === line.material_code
       && lot.length_units === line.length_units && (!rack || rack === lot.location)),
   })) ?? [];
-  const canReserve = choices.length > 0 && choices.every(({ line, lots }) =>
+  const canReserve = !query.isError && !query.isFetching && choices.length > 0 && choices.every(({ line, lots }) =>
     lots.reduce((sum, lot) => sum + lot.available, 0) >= line.quantity);
   const remaining = data?.remaining || [];
   const cutOffset = Math.min(cutPage, Math.max(0, Math.ceil(remaining.length / 32) - 1)) * 32;
   const cuts = remaining.slice(cutOffset, cutOffset + 32);
   const label = order ? (tr ? "Üretim kaydı" : "Production record") : (tr ? "Üretime aktar" : "Release to production");
   const save = async (route: string, body: object) => {
-    if (!data || busy) return;
+    if (!data || busy || query.isError || query.isFetching) return;
     const payload = { ...body, expected_revision: data.revision };
     const signature = JSON.stringify([route, payload]);
     if (pending.current?.signature !== signature) pending.current = { signature, key: crypto.randomUUID() };
     setBusy(true);
     setError("");
     try {
-      await api.post(route, payload, { headers: { "X-Org-Id": orgId, "Idempotency-Key": pending.current.key } });
+      await api.post(route, payload, {
+        params: route === root ? { revision } : undefined,
+        headers: { "X-Org-Id": orgId, "Idempotency-Key": pending.current.key },
+      });
       pending.current = null;
     } catch {
       setError(tr ? "İşlem doğrulanamadı. Stok miktarını ve üretim durumunu kontrol edin."
@@ -93,7 +97,7 @@ function Production({ id, orgId, saleId }: { id: string; orgId: string; saleId?:
     <details className="no-print mb-5" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className={btn2}>{label}</summary>
       {open && <div className="space-y-3 p-3">
-        {query.isError && !data && <QueryState error={errMsg(query.error)} retry={() => void query.refetch()} />}
+        {query.isError && <QueryState error={errMsg(query.error)} retry={() => void query.refetch()} />}
         {!query.isError && !data && <QueryState />}
         {error && <p role="alert">{error}</p>}
         {order && <p role="status">{{
@@ -103,7 +107,7 @@ function Production({ id, orgId, saleId }: { id: string; orgId: string; saleId?:
           completed: tr ? "Tamamlandı · Stok tüketimi kaydedildi" : "Completed · Stock consumption recorded",
           cancelled: tr ? "İptal edildi · Rezervasyon kaldırıldı" : "Cancelled · Stock released",
         }[order.state]}</p>}
-        {costs.data?.policy && <dl>
+        {financial && costs.data?.policy && <dl>
           <dt>{tr ? "Planlanan / gerçekleşen maliyet (küçük para birimi)" : "Planned / actual cost (minor units)"}</dt>
           {Object.keys({...costs.data.planned?.currencies, ...costs.data.actual?.currencies}).map((code) =>
             <dd key={code}>{code} · {costs.data.planned?.currencies[code]?.net_material_minor ?? "—"} / {
@@ -251,17 +255,22 @@ function turkishEvent(stage: string | null | undefined, message: string) {
 }
 
 const Live = ({ job }: { job: Job }) => {
-  const { lang, num } = useI18n();
+  const { lang, num, date } = useI18n();
+  const tr = lang === "tr";
+  const seconds = (Date.parse(job.updated_at) - Date.parse(job.started_at || job.created_at)) / 1000;
   return (
-    <Panel className="mb-5" title={lang === "tr" ? "Optimizasyon ilerlemesi" : "Optimization progress"} testId="live-status-panel"
-      description={<span role="status">{statusLabel(lang, job.stage || job.state)}
-        {job.time_limit_s > 0 && ` · ${lang === "tr" ? "Çözücü bütçesi (sn)" : "Solver budget (s)"} ${num(job.time_limit_s)}`}</span>}>
+    <Panel className="mb-5" title={tr ? "Optimizasyon ilerlemesi" : "Optimization progress"} testId="live-status-panel"
+      description={<span role="status">
+        {statusLabel(lang, job.stage || job.state)} · {tr ? "Geçen süre" : "Elapsed"} {num(Number.isFinite(seconds) ? Math.max(0, seconds) : null)} s
+        {job.time_limit_s > 0 && <> · {tr ? "Çözücü bütçesi" : "Solver budget"} {num(job.time_limit_s)} s</>}
+        {" · "}{tr ? "Son güncelleme" : "Last update"} {date(job.updated_at)}
+      </span>}>
       <ol className="space-y-1.5 text-sm">
         {(job.events || []).map((e, i) => (
           <li key={i} className="flex flex-wrap gap-2">
             <span className="tnum w-20 shrink-0 text-xs text-muted-foreground">{e.at?.slice(11, 19)}</span>
             <span className="text-xs font-medium text-primary">{statusLabel(lang, e.stage)}</span>
-            <span className="text-foreground">{lang === "tr" ? turkishEvent(e.stage, e.message ?? "") : e.message}</span>
+            <span className="text-foreground">{tr ? turkishEvent(e.stage, e.message ?? "") : e.message}</span>
           </li>
         ))}
       </ol>
@@ -269,113 +278,81 @@ const Live = ({ job }: { job: Job }) => {
   );
 };
 
-const Proof = ({ r, financial }: { r: JobResult; financial: boolean }) => {
-  const { t, num, mm, money, objLabel, pct, lang } = useI18n();
-  const raw = financial || r.bounds?.objective !== "material_cost" ? r.bounds : null;
-  const bounds = displayBounds(raw);
-  const gap = raw?.gap || (raw?.normalization === "minimization_key" && raw.upper
-    ? (raw.upper - raw.lower) / Math.abs(raw.upper) : raw?.gap);
-  const objectiveValue = (key: string, value: number) => {
-    if (key === "material_cost") return financial ? money(value, r.kpis?.currency ?? undefined) : "—";
-    if (key === "stock_count" || key === "distinct_patterns") return num(value, Number.isInteger(value) ? 0 : 2);
-    return mm(value);
+type ProofView = ReturnType<typeof proofView>;
+
+function Proof({ r, view }: { r: JobResult; view: ProofView }) {
+  const { t, num, objLabel, pct, lang } = useI18n();
+  const tr = lang === "tr";
+  const format = (key: string, value: number | null | undefined) => {
+    if (value == null) return "—";
+    if (!exactValue(value) || value < 0) return tr ? "Güvenli gösterim sınırı dışında" : "Outside safe display range";
+    if (key === "stock_count" || key === "distinct_patterns") return num(value);
+    const currency = r.kpis?.currency;
+    if (key === "material_cost" && !currency) return "—";
+    const fraction = value % 100;
+    const decimal = fraction || key === "material_cost" ? (tr ? "," : ".") + String(fraction).padStart(2, "0") : "";
+    return num((value - fraction) / 100) + decimal + " " + (key === "material_cost" ? currency : "mm");
   };
+  const renderBound = ({ key, plan, value, gap, prefix, ratio }: ProofView["bounds"][number], i: number) => (
+    <div key={key + (prefix ? "/" + i : "")} className="mt-3 border-t pt-3 text-xs text-muted-foreground"
+      data-testid={i === 0 ? "bounds" : undefined}>
+      <p className="mb-2 font-semibold text-foreground">{objLabel(key)}</p>
+      {prefix && <p className="mb-2" data-testid="bound-prefix">
+        {view.rows.slice(0, prefix.length).map(({ key, value }) =>
+          objLabel(key) + " = " + format(key, value)).join(" · ")}
+      </p>}
+      <dl className="grid grid-cols-2 gap-2 md:grid-cols-3">
+        {[
+          [key === "reusable_remnant" ? (tr ? "Bağımsız üst sınır" : "Independent upper bound")
+            : (tr ? "Bağımsız alt sınır" : "Independent lower bound"), format(key, value)],
+          [tr ? "Plan değeri" : "Plan value", format(key, plan)],
+          [tr ? "Mutlak fark" : "Absolute gap", format(key, gap)],
+        ].map(([label, display]) => <div key={label}><dt>{label}</dt><dd className="tnum text-sm font-semibold text-foreground">{display}</dd></div>)}
+      </dl>
+      {ratio != null && <p className="mt-2">
+        {ratio > 0 && ratio < .00005 ? (ratio < .000001 ? "<" : "") + num(Math.max(ratio * 100, .0001), 4) + "%" : pct(ratio)}
+        {" · "}{tr ? "Mutlak fark ÷ plan değeri" : "Absolute gap ÷ plan value"}
+      </p>}
+    </div>
+  );
 
   return (
     <Panel title={t("objective_vector")} testId="objective-vector-panel"
-      description={r.certification?.levels_proven != null && r.objective_vector?.length
-        ? (lang === "tr" ? `${num(r.certification.levels_proven)} / ${num(r.objective_vector.length)} öncelik seviyesi kanıtlandı. İlk farklı hedef plan sıralamasını belirler.`
-          : `${num(r.certification.levels_proven)} of ${num(r.objective_vector.length)} priority levels proven. The first differing objective determines plan ranking.`)
-        : undefined}>
+      description={tr ? "İlk farklı hedef plan sıralamasını belirler." : "The first differing objective determines plan ranking."}>
       <div className="table-wrap">
-      <table className="data-table proof-table">
-        <thead>
-          <tr className="text-left text-xs text-muted-foreground">
-            <th scope="col">#</th>
-            <th scope="col">{t("objective")}</th>
-            <th scope="col" className="text-right">{t("value")}</th>
-            <th scope="col" className="text-right">{t("status")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(r.objective_vector || []).map((o, i) => (
-            <tr key={o.key} className="border-t border-border" data-testid={`objective-row-${o.key}`}>
-              <td className="py-1.5 text-xs text-muted-foreground">{i + 1}</td>
-              <td className="py-1.5">{objLabel(o.key)}</td>
-              <td className="py-1.5 text-right font-medium">
-                {o.restricted || (!financial && o.key === "material_cost")
-                  ? lang === "tr"
-                    ? "Kısıtlı"
-                    : "Restricted"
-                  : o.value == null
-                    ? "—"
-                    : objectiveValue(o.key, o.value)}
-              </td>
-              <td
-                className={`py-1.5 text-right text-xs font-medium ${
-                  o.proven ? "text-[var(--success)]" : "text-[var(--warning)]"
-                }`}
-              >
-                {o.proven ? t("proven") : t("not_proven")}
-              </td>
+        <table className="data-table proof-table">
+          <thead><tr>
+            <th scope="col">#</th><th scope="col">{t("objective")}</th>
+            <th scope="col" className="text-right">{t("value")}</th><th scope="col" className="text-right">{t("status")}</th>
+          </tr></thead>
+          <tbody>{view.rows.map(({ key, value, restricted }, i) => (
+            <tr key={i} data-testid={"objective-row-" + key}>
+              <td>{i + 1}</td><td>{objLabel(key)}</td>
+              <td className="text-right">{restricted ? (tr ? "Kısıtlı" : "Restricted") : format(key, value)}</td>
+              <td className="text-right">{t(i < view.levels ? "proven" : "not_proven")}</td>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          ))}</tbody>
+        </table>
       </div>
-      {bounds && (
-        <div className="mt-3 border-t pt-3 text-xs text-muted-foreground" data-testid="bounds">
-          <p className="mb-2 font-semibold text-foreground">{objLabel(bounds.objective)}</p>
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
-          <div>
-            {t("lower")}
-            <div className="tnum text-sm font-semibold text-foreground">{objectiveValue(bounds.objective, bounds.lower)}</div>
-          </div>
-          <div>
-            {t("upper")}
-            <div className="tnum text-sm font-semibold text-foreground">{objectiveValue(bounds.objective, bounds.upper)}</div>
-          </div>
-          <div>
-            {t("gap")}
-            <div className="tnum text-sm font-semibold text-foreground">
-              {gap && gap < 0.00005 ? `${gap < 0.000001 ? "<" : ""}${num(Math.max(gap * 100, 0.0001), 4)}%` : pct(gap)}
-            </div>
-          </div>
-          </div>
-          <p className="mt-2 leading-relaxed">{lang === "tr"
-            ? "Göreli plan–sınır farkı."
-            : "Relative plan–bound gap."}</p>
-        </div>
-      )}
-      {financial && !!r.certification?.conditional_bounds?.length && (
-        <div className="mt-3 rounded-md bg-background p-3 text-xs text-muted-foreground">
-          <h3 className="font-semibold text-foreground">{lang === "tr" ? "Kanıtlanmış hedefler sabitken" : "With proven objectives fixed"}</h3>
-          <ul className="mt-1.5 space-y-1">
-            {r.certification.conditional_bounds.map(({ objective, lower, prefix }) => {
-              const value = objective === "reusable_remnant" ? -lower : lower;
-              const label = objective === "reusable_remnant" ? t("upper") : t("lower");
-              return <li key={objective}>{objLabel(objective)} · {label} {objectiveValue(objective, value)} · {lang === "tr"
-                ? `${num(prefix.length)} sabit seviye` : `${num(prefix.length)} fixed ${prefix.length === 1 ? "level" : "levels"}`}</li>;
-            })}
-          </ul>
-        </div>
-      )}
-      <div className="mt-3 text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">{t("proof_basis")}:</span>{" "}
-        <span data-testid="proof-basis">{r.proof_basis === "fixed_purchase_objective_relaxation" || r.proof_basis === "affine_fixed_cost_inventory"
-          ? (lang === "tr" ? "Sabit öncelik altında stok alım sınırı" : "Stock purchase bound under fixed priority")
-          : r.proof_basis === "residual_fixed_face"
-            ? (lang === "tr" ? "Fire ve artık sınırı" : "Residual bound")
-            : uiLabel(lang, r.proof_basis || "—")}</span>
-      </div>
-      {r.limitations?.map((l, i) => (
-        <div key={i} className="mt-1 text-xs text-[var(--warning)]">
-          {uiLabel(lang, l)}
-        </div>
-      ))}
+      {view.bounds.filter((bound) => !bound.prefix).map(renderBound)}
+      {view.bounds.some((bound) => bound.prefix) && <div className="mt-3">
+        <h3 className="text-sm font-semibold">{tr ? "Kanıtlanmış hedefler sabitken" : "With proven objectives fixed"}</h3>
+        {view.bounds.filter((bound) => bound.prefix).map((bound, i) => renderBound(bound, i + 1))}
+      </div>}
+      {view.bounds.some((bound) => bound.gap > 0) && <p className="mt-3 text-xs text-muted-foreground">
+        {tr ? "Fark, uygulanan plan ile matematiksel sınır arasındaki açıklıktır."
+          : "The gap measures the distance from the verified plan to the mathematical bound."}
+      </p>}
+      <details className="mt-3 text-xs">
+        <summary className="text-link">{t("proof_basis")}</summary>
+        <p data-testid="proof-basis">{r.proof_basis === "fixed_purchase_objective_relaxation" || r.proof_basis === "affine_fixed_cost_inventory"
+          ? (tr ? "Sabit öncelik altında stok alım sınırı" : "Stock purchase bound under fixed priority")
+          : uiLabel(lang, r.proof_basis || "—")}</p>
+        {r.limitations?.map((value, i) => <p key={i}>{uiLabel(lang, value)}</p>)}
+      </details>
     </Panel>
   );
-};
+}
 
 const Attempts = ({ r }: { r: JobResult }) => {
   const { t, lang } = useI18n();
@@ -434,8 +411,8 @@ const Attempts = ({ r }: { r: JobResult }) => {
   );
 };
 
-const Patterns = ({ id, orgId, financial, completedAt }: {
-  id: string; orgId: string; financial: boolean; completedAt?: string | null;
+const Patterns = ({ id, orgId, financial, revision, principal }: {
+  id: string; orgId: string; financial: boolean; revision: string; principal?: string;
 }) => {
   const { t, lang, mm, num, pct } = useI18n();
   const tr = lang === "tr";
@@ -446,12 +423,18 @@ const Patterns = ({ id, orgId, financial, completedAt }: {
   const [history, setHistory] = useState<(string | undefined)[]>([undefined]);
   const cursor = history.at(-1);
   const queryClient = useQueryClient();
-  const pageKey = ["job-patterns", orgId, id, financial, completedAt];
+  const pageKey = ["job-patterns", orgId, id, financial, revision, principal];
   const query = useQuery({
     queryKey: [...pageKey, cursor],
-    queryFn: async ({ signal }) => (await api.get<PatternPage>(`/jobs/${id}/patterns`, {
-      params: { cursor }, headers: { "X-Org-Id": orgId }, signal,
-    })).data,
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get<PatternPage>("/jobs/" + id + "/patterns", {
+        params: { revision, cursor }, headers: { "X-Org-Id": orgId }, signal,
+      });
+      if (data.result_revision !== revision) {
+        throw new Error(tr ? "Kesim planı revizyonu değişti." : "Cutting plan revision changed.");
+      }
+      return data;
+    },
   });
   const page = query.data;
   useEffect(() => {
@@ -653,193 +636,171 @@ function InfeasibilityExplanation({ value }: { value: Infeasibility }) {
 }
 
 export default function JobDetail() {
-  const { can, org } = useWorkspace();
-  const { id = "" } = useParams();
+  const { org, me, can } = useWorkspace();
+  const { id } = useParams();
+  const orgId = org?.org.id;
+  const financial = can("cost:read");
+  const principal = me?.user.user_id;
+  return orgId && id && can("job:read")
+    ? <JobResultPage key={[principal, orgId, id, financial].join("/")} {...{ id, orgId, financial, principal }} />
+    : <QueryState />;
+}
+
+function JobResultPage({ id, orgId, financial, principal }: {
+  id: string; orgId: string; financial: boolean; principal?: string;
+}) {
+  const { can } = useWorkspace();
   const { t, lang, num, mm, pct, money } = useI18n();
   const tr = lang === "tr";
   const queryClient = useQueryClient();
-  const orgId = org?.org.id;
-  const financial = can("cost:read");
   const [cancelling, setCancelling] = useState(false);
-  const statusKey = ["job-status", orgId, id, financial];
-
+  const outgoing = useRef<AbortController>(null);
+  const statusKey = ["job-status", orgId, id, financial, principal];
+  const headers = { "X-Org-Id": orgId };
   const jobQuery = useQuery({
     queryKey: statusKey,
-    queryFn: async ({ signal }) => (await api.get<JobStatus>(`/jobs/${id}/status`, {
-      headers: orgId ? { "X-Org-Id": orgId } : undefined, signal,
-    })).data,
-    enabled: Boolean(orgId && id),
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get<JobStatus>("/jobs/" + id + "/status", { headers, signal });
+      if (data.id !== id || data.org_id !== orgId) {
+        throw new Error(tr ? "İş bağlamı doğrulanamadı." : "The job context could not be verified.");
+      }
+      const prior = queryClient.getQueryData<JobStatus>(statusKey);
+      if (prior && (Date.parse(data.updated_at) < Date.parse(prior.updated_at) ||
+        isTerminalJobState(prior.state) && !isTerminalJobState(data.state))) return prior;
+      return data;
+    },
     refetchInterval: (query) =>
       query.state.data && !isTerminalJobState(query.state.data.state) ? 1000 : false,
   });
-
-  if (jobQuery.isError) {
-    return (
-      <QueryState error={errMsg(jobQuery.error)} retry={() => void jobQuery.refetch()} testId="job-error" />
-    );
-  }
   const job = jobQuery.data;
+  const revision = job?.result_revision;
+  useEffect(() => {
+    const request = new AbortController();
+    outgoing.current = request;
+    return () => request.abort();
+  }, [revision]);
+  if (jobQuery.isError) return <QueryState error={errMsg(jobQuery.error)}
+    retry={() => void jobQuery.refetch()} testId="job-error" />;
   if (!job) return <QueryState />;
-
   const r = job.result;
-  const k = r?.kpis;
   const terminal = isTerminalJobState(job.state);
-  const proof = r?.objective_vector || r?.verification;
-  const printScope = tr ? "CSV tüm desenleri içerir. Yalnız açık desen sayfası yazdırılır."
-    : "CSV includes all patterns. Printing covers the current pattern page.";
+  const isComplete = job.state === "COMPLETED";
+  const validRevision = revision && /^[0-9a-f]{24}$/.test(revision);
+  const validHash = !job.problem_hash || !r?.problem_hash || job.problem_hash === r.problem_hash;
+  const plan = isComplete && validHash && validRevision && job.pattern_count > 0 && r?.verification?.valid === true &&
+    (r.status === "FEASIBLE_NOT_PROVEN" || r.status === "GLOBAL_OPTIMAL") && r.status === job.result_status;
+  const view = plan ? proofView(r, financial) : null;
+  const infeasible = isComplete && validHash && r?.status === "PROVEN_INFEASIBLE" && r.infeasibility;
+  const math = plan ? (view?.levels && view.levels === view.rows.length && r.status === "GLOBAL_OPTIMAL"
+    ? "GLOBAL_OPTIMAL" : "FEASIBLE_NOT_PROVEN")
+    : infeasible ? "PROVEN_INFEASIBLE" : isComplete
+      ? r?.status === "INVALID_INPUT" || r?.status === "UNSUPPORTED_CONSTRAINT" ? r.status : "UNKNOWN" : null;
+  const k = plan ? r.kpis : null;
+  const printScope = tr ? "CSV tüm desenleri içerir. XLSX ve PDF tüm planı kapsar. Yalnız açık desen sayfası yazdırılır."
+    : "CSV includes all patterns. XLSX and PDF cover the full plan. Printing covers the current pattern page.";
 
   const cancel = async () => {
+    const signal = outgoing.current?.signal;
     setCancelling(true);
     try {
-      await api.post<Job>(`/jobs/${id}/cancel`, undefined, {
-        headers: orgId ? { "X-Org-Id": orgId } : undefined, params: { compact: true },
-      });
+      await api.post<Job>("/jobs/" + id + "/cancel", undefined, { headers, params: { compact: true }, signal });
     } catch (e) {
-      toast.error(errMsg(e));
+      if (!signal?.aborted) toast.error(errMsg(e));
     } finally {
       await queryClient.invalidateQueries({ queryKey: statusKey });
       setCancelling(false);
     }
   };
+  const exportPlan = (extension: "csv" | "pdf" | "xlsx") => {
+    const signal = outgoing.current?.signal;
+    const endpoint = extension === "csv" ? "/cutting-list.csv" : "/cutting-report." + extension;
+    return download("/jobs/" + id + endpoint, "linearopt-" + id.slice(0, 8) + "." + extension, {
+      headers, signal, params: { revision, ...(extension === "csv" ? { include_pricing: financial } : { lang }) },
+    }).catch((e) => {
+      if (!signal?.aborted) toast.error(errMsg(e));
+    });
+  };
 
   return (
     <div>
-      <PageHeader
-        title={job.name}
-        crumbs={
-          <>
-            <Link to="/app/jobs" className="hover:text-primary">
-              {t("nav_jobs")}
-            </Link>{" "}
-            / {id.slice(0, 8)}
-          </>
-        }
-        subtitle={
-          <span className="inline-flex flex-wrap items-center gap-2" role="status">
-            <StatusBadge status={job.result_status || job.state} testId="job-status-badge" />
-            <span className="text-xs">
-              {uiLabel(lang, job.mode)}{job.result_status && ` · ${statusLabel(lang, job.state)}`}
-              {r?.best_solver && ` · ${t("best_solver")}: ${uiLabel(lang, r.best_solver)}`}
-            </span>
-            {job.cancel_requested && !terminal && (tr ? "İptal bekleniyor" : "Cancellation requested")}
-            {job.problem_hash && <span className="tnum text-xs text-muted-foreground">
-              {tr ? "Girdi özeti" : "Hash"} {job.problem_hash.slice(0, 12)}
-            </span>}
-          </span>
-        }
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {can("job:cancel") && !terminal && (
-              <button className={btn2} onClick={cancel} disabled={cancelling || !!job.cancel_requested} data-testid="cancel-job-btn">
-                {t("cancel")}
-              </button>
-            )}
-            {job.pattern_count > 0 && (
-              <>
-                <button
-                  className="button button-primary"
-                  onClick={() =>
-                    download(`/jobs/${id}/cutting-list.csv?include_pricing=true`, `linearopt-${id.slice(0, 8)}.csv`, {
-                      headers: orgId ? { "X-Org-Id": orgId } : undefined,
-                    }).catch(
-                      (e) => toast.error(errMsg(e)),
-                    )
-                  }
-                  data-testid="export-csv-btn"
-                  aria-describedby="output-scope"
-                >
-                  <Download size={14} />
-                  {t("export_csv")}
-                </button>
-                {(["pdf", "xlsx"] as const).map((extension) => <button key={extension} className={btn2}
-                  onClick={() => download(`/jobs/${id}/cutting-report.${extension}?lang=${lang}`, `linearopt.${extension}`, {
-                    headers: orgId ? {"X-Org-Id": orgId} : undefined,
-                  }).catch((e) => toast.error(errMsg(e)))}>{extension.toUpperCase()}</button>)}
-                <button className={btn2} onClick={() => window.print()} data-testid="print-btn" aria-describedby="output-scope">
-                  <Printer size={14} />
-                  {t("print_pattern_page")}
-                </button>
-                <p id="output-scope" className="w-full text-xs text-muted-foreground">{printScope}</p>
-              </>
-            )}
-          </div>
-        }
-      />
-      {(job.result_status === "GLOBAL_OPTIMAL" || job.result_status === "FEASIBLE_NOT_PROVEN") && (
-        <p className={`result-note ${job.result_status === "GLOBAL_OPTIMAL" ? "notice-success" : "notice-warning"}`}>
-          <ClipboardCheck size={19} className="mt-0.5 shrink-0" aria-hidden="true" />
-          {job.result_status === "GLOBAL_OPTIMAL"
-            ? (tr ? "Tüm hedef seviyeleri için global optimum bağımsız olarak kanıtlandı." : "Global optimality was independently proven at every objective level.")
-            : (tr ? "Kesim planı fiziksel olarak doğrulandı. Tüm hedef seviyeleri için global optimum henüz kanıtlanmadı." : "The cutting plan is verified feasible. Global optimality remains unproven across all objective levels.")}
+      <PageHeader title={job.name} crumbs={<Link to="/app/jobs" className="hover:text-primary">{t("nav_jobs")}</Link>}
+        subtitle={<span className="inline-flex flex-wrap items-center gap-2" role="status">
+          <StatusBadge status={job.state} testId={math ? "job-phase-badge" : "job-status-badge"} />
+          {math && <StatusBadge status={math} testId="job-status-badge" />}
+          {job.cancel_requested && !terminal && (tr ? "İptal isteği alındı" : "Cancellation requested")}
+        </span>}
+        actions={<div className="flex flex-wrap items-center gap-2">
+          {can("job:cancel") && !terminal && (
+            <button className={btn2} onClick={cancel} disabled={cancelling || !!job.cancel_requested} data-testid="cancel-job-btn">
+              {t("cancel")}
+            </button>
+          )}
+          {plan && <>
+            <button className="button button-primary" onClick={() => void exportPlan("csv")}
+              data-testid="export-csv-btn" aria-describedby="output-scope">
+              <Download size={14} />{t("export_csv")}
+            </button>
+            {(["pdf", "xlsx"] as const).map((extension) => <button key={extension} className={btn2}
+              aria-describedby="output-scope" onClick={() => void exportPlan(extension)}>{extension.toUpperCase()}</button>)}
+            <button className={btn2} onClick={() => {
+              if (document.querySelector("#cutting-patterns .pattern-card")) window.print();
+            }} data-testid="print-btn" aria-describedby="output-scope">
+              <Printer size={14} />{t("print_pattern_page")}
+            </button>
+            <p id="output-scope" className="w-full text-xs text-muted-foreground">{printScope}</p>
+          </>}
+        </div>} />
+      {plan && view && (
+        <p className={"result-note " + (math === "GLOBAL_OPTIMAL" ? "notice-success" : "notice-warning")} data-testid="result-summary">
+          {tr ? "Kesim planı doğrulandı" : "Cutting plan verified"}{" · "}
+          {view.levels > 0 ? (tr ? "İlk " + view.levels + "/" + view.rows.length + " amaç kanıtlandı"
+            : "First " + view.levels + "/" + view.rows.length + " objectives proven")
+            : (tr ? "Optimumluk kanıtlanmadı" : "Optimality unproven")}
+          {view.inconsistent && <>{" · "}{tr ? "Kanıt verisi tutarsız" : "Proof data is inconsistent"}</>}
         </p>
       )}
-      {job.pattern_count > 0 && proof && (
-        <nav className="builder-nav no-print" aria-label={tr ? "Sonuç bölümleri" : "Result sections"}>
-          <a href="#cutting-patterns">{t("patterns")}</a>
-          <a href="#result-proof">{tr ? "Doğrulama ve kanıt" : "Verification and proof"}</a>
-        </nav>
-      )}
+      {!!plan && <nav className="builder-nav no-print" aria-label={tr ? "Sonuç bölümleri" : "Result sections"}>
+        <a href="#cutting-patterns">{t("patterns")}</a>
+        <a href="#result-proof">{tr ? "Doğrulama ve kanıt" : "Verification and proof"}</a>
+      </nav>}
       {!terminal && <Live job={job} />}
-      {orgId && job.state === "COMPLETED" && r?.verification?.valid && can("job:run") && can("material:write") &&
-        <Production key={`${orgId}:${id}`} id={id} orgId={orgId} saleId={job.sale_binding?.sale_id} />}
-      {job.result_status === "PROVEN_INFEASIBLE" && r?.infeasibility && <InfeasibilityExplanation value={r.infeasibility} />}
-      {job.result_status === "UNKNOWN" && <p className="notice-warning mb-5 p-3">
+      {plan && can("job:run") && can("material:write") &&
+        <Production key={revision} {...{ id, orgId, financial }} revision={revision} saleId={job.sale_binding?.sale_id} />}
+      {infeasible && <InfeasibilityExplanation value={infeasible} />}
+      {math === "UNKNOWN" && <p className="notice-warning mb-5 p-3" data-testid="unpublished-result">
         {tr ? "Doğrulanmış bir plan veya bağımsız çözümsüzlük kanıtı bulunamadı."
           : "A verified plan or an independent infeasibility proof is unavailable."}
       </p>}
-      {!r?.infeasibility && r?.diagnostics && r.diagnostics.length > 0 && (
-        <div
-          className="mb-5 rounded-md border border-[var(--warning-soft)] bg-[var(--warning-soft)] p-3 text-sm text-[var(--warning)]"
-          data-testid="diagnostics"
-        >
-          {r.diagnostics.map((d, i) => (
-            <div key={i}>{uiLabel(lang, d)}</div>
-          ))}
-        </div>
-      )}
       {k && (
         <div className="result-kpis mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-          <Kpi
-            label={t("stock_count")}
-            value={num(k.stock_count)}
-            hint={mm(k.total_stock_length)}
-            testId="kpi-stock-count"
-          />
-          <Kpi label={t("pieces")} value={num(k.pieces)} testId="kpi-pieces" />
+          <Kpi label={t("stock_count")} value={exactValue(k.stock_count) ? num(k.stock_count) : "—"}
+            hint={exactValue(k.total_stock_length) ? mm(k.total_stock_length) : undefined} testId="kpi-stock-count" />
+          <Kpi label={t("pieces")} value={exactValue(k.pieces) ? num(k.pieces) : "—"} testId="kpi-pieces" />
           <Kpi label={t("utilization")} value={pct(k.utilization)} testId="kpi-utilization" />
-          <Kpi
-            label={t("scrap")}
-            value={mm(k.scrap_length)}
-            hint={pct(k.scrap_pct)}
-            testId="kpi-scrap"
-          />
-          <Kpi label={t("remnant")} value={mm(k.reusable_remnant)} testId="kpi-remnant" />
-          {can("cost:read") && (
-            <Kpi
-              label={t("cost")}
-              value={k.material_cost != null
-                ? money(k.material_cost, k.currency ?? undefined).replaceAll("\u00a0", " ")
-                : k.pricing_status === "partial" ? (tr ? "Kısmen fiyatlandırılmış" : "Partially priced")
-                  : (tr ? "Fiyat bilgisi yok" : "No pricing data")}
-              hint={`${t("duration")}: ${r?.timings?.total_s ?? "—"} s`}
-              testId="kpi-cost"
-            />
-          )}
+          <Kpi label={t("scrap")} value={exactValue(k.scrap_length) ? mm(k.scrap_length) : "—"}
+            hint={pct(k.scrap_pct)} testId="kpi-scrap" />
+          <Kpi label={t("remnant")} value={exactValue(k.reusable_remnant) ? mm(k.reusable_remnant) : "—"} testId="kpi-remnant" />
+          {financial && <Kpi label={t("cost")} testId="kpi-cost"
+            value={exactValue(k.material_cost) && k.currency && /^[A-Z]{3}$/.test(k.currency)
+              ? money(k.material_cost, k.currency).replaceAll(" ", " ")
+              : k.pricing_status === "partial" ? (tr ? "Kısmen fiyatlandırılmış" : "Partially priced")
+              : (tr ? "Fiyat bilgisi yok" : "No pricing data")} />}
         </div>
       )}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      {plan && view && <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div id="cutting-patterns" tabIndex={-1} className="min-w-0 space-y-5">
-          {orgId && job.pattern_count > 0 && (
-            <Patterns key={`${orgId}:${id}:${financial}:${job.completed_at ?? ""}`}
-              id={id} orgId={orgId} financial={financial} completedAt={job.completed_at} />
-          )}
+          <Patterns key={revision} {...{ id, orgId, financial, revision, principal }} />
         </div>
         <div id="result-proof" tabIndex={-1} className="no-print min-w-0 space-y-5">
-          {r?.verification && <Verification v={r.verification} />}
-          {r?.objective_vector && <Proof r={r} financial={financial} />}
-          {r?.attempts && r.attempts.length > 0 && <Attempts r={r} />}
+          {r.verification && <Verification v={r.verification} />}
+          {view.rows.length > 0 && <Proof r={r} view={view} />}
         </div>
-      </div>
+      </div>}
+      {r && (r.attempts?.length || r.diagnostics?.length) ? <details className="no-print mt-5">
+        <summary className="text-link">{tr ? "Teknik ayrıntılar" : "Technical details"}</summary>
+        {!r.infeasibility && r.diagnostics?.map((d, i) => <p key={i}>{uiLabel(lang, d)}</p>)}
+        {!!r.attempts?.length && <Attempts r={r} />}
+      </details> : null}
     </div>
   );
 }

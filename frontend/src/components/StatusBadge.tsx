@@ -54,13 +54,17 @@ const LABELS: Record<Lang, Record<string, string>> = {
     QUEUED: "Queued",
     RUNNING: "Running",
     VERIFYING: "Verifying",
+    PRESOLVE: "Screening",
+    INCUMBENT: "Verified plan",
+    ATTEMPT: "Solver attempt",
+    RECOVERED: "Recovered",
     VALIDATING: "Validating",
     EXPIRED: "Expired",
     COMPLETED: "Completed",
   },
 };
 
-export const statusLabel = (lang: Lang, status: BadgeStatus) => LABELS[lang][status] || status;
+export const statusLabel = (lang: Lang, status: BadgeStatus) => LABELS[lang][status] || LABELS[lang].UNKNOWN;
 
 export interface StatusBadgeProps {
   status: BadgeStatus;

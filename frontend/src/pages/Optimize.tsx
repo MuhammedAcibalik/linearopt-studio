@@ -1142,7 +1142,7 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
             <div><dt>{t("mode")}</dt><dd className="capitalize">{uiLabel(lang, mode)}</dd></div>
             <div><dt>{t("time_limit")}</dt><dd>{timeLimit || "—"}</dd></div>
           </dl>
-          <details className="mt-3 text-xs">
+          <details open className="mt-3 text-xs">
             <summary className="text-link">{t("rules")}</summary>
             <dl className="builder-totals">
               {ruleKeys.map(([key, label]) => <div key={key}><dt>{t(label)}</dt><dd>{rules[key] || "0"}</dd></div>)}

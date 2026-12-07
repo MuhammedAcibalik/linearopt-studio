@@ -140,14 +140,15 @@ export const errMsg = (e: unknown): string => {
   return "Error";
 };
 
-export const download = async (path: string, filename: string, options?: Pick<RequestConfig, "headers">): Promise<void> => {
+export const download = async (path: string, filename: string, options?: RequestConfig): Promise<void> => {
   const headers = await resolveHeaders(options?.headers);
-  const res = await fetch(buildUrl(path), { method: "GET", headers });
+  const res = await fetch(buildUrl(path, options?.params), { method: "GET", headers, signal: options?.signal });
   if (!res.ok) {
     const payload = await parseErrorPayload(res);
     throw new ApiError(res.status, payload);
   }
   const blob = await res.blob();
+  options?.signal?.throwIfAborted();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

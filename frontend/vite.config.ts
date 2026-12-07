@@ -13,6 +13,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
 
   return {
     plugins: [react(), tailwindcss()],
+    optimizeDeps: { include: ["zod/mini"] },
     envPrefix: [],
     define: { "import.meta.env.VITE_BACKEND_URL": JSON.stringify(backendUrl) },
     resolve: {
