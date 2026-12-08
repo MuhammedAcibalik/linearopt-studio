@@ -12,24 +12,33 @@ from .sparse_plan import SparsePlan, decode, payload
 MAX_ROWS = 96
 MAX_TYPES = 128
 MAX_MOVES = 12
+ADAPTIVE_MAX_MOVES = 48
 MAX_SPARSE_ROWS = 2_048
 MAX_SPARSE_CELLS = 1_250_000
 
 
-def _consolidate(rows, widths, budget, is_cancelled):
-    """Replace two signatures by their integer midpoint at identical stock/load."""
+def _consolidate(rows, widths, budget, is_cancelled, *, parity_index=False, stats=None, adaptive_moves=False,
+                 preserve_remnant=None):
+    """Replace two signatures by their feasible integer midpoint at identical stock."""
     changed = False
-    for _ in range(MAX_MOVES):
+    moves = 0
+    stop = "move_limit"
+    move_cap = ADAPTIVE_MAX_MOVES if (parity_index and adaptive_moves) else MAX_MOVES
+    for _ in range(move_cap):
         improvement = 0
         best = None
         exhausted = False
         try:
             groups = {}
-            for pattern in sorted(rows):
+            order = sorted(rows, key=(lambda pattern: (rows[pattern], pattern)) if parity_index else None)
+            for pattern in order:
                 stock, counts = pattern
                 budget.tick(len(counts))
-                load = sum(widths[i] * count for i, count in counts)
-                group = groups.setdefault((stock, load), [])
+                # Matching parities make the average integral. Identical stock
+                # and convex load and piece-count ceilings make it feasible.
+                signature = (tuple(i for i, count in counts if count % 2) if parity_index else
+                             sum(widths[i] * count for i, count in counts))
+                group = groups.setdefault((stock, signature), [])
                 if is_cancelled():
                     return False
                 for other in group:
@@ -44,13 +53,18 @@ def _consolidate(rows, widths, budget, is_cancelled):
                     if any(q % 2 for q in totals.values()):
                         continue
                     middle = stock, tuple(sorted((i, q // 2) for i, q in totals.items()))
+                    if preserve_remnant is not None and not preserve_remnant(stock, counts, other[1], middle[1]):
+                        continue
                     reduction = removed - int(middle not in rows)
                     if reduction > improvement:
                         improvement, best = reduction, (pattern, other, middle, repetitions)
                 group.append(pattern)
-        except Stop:
+        except Stop as error:
             exhausted = True
+            stop = str(error)
         if best is None:
+            if not exhausted:
+                stop = "neighborhood_complete"
             break
         left, right, middle, repetitions = best
         rows[left] -= repetitions
@@ -61,12 +75,15 @@ def _consolidate(rows, widths, budget, is_cancelled):
         if not rows[right]:
             del rows[right]
         changed = True
+        moves += 1
         if exhausted:
             break
+    if stats is not None:
+        stats.update(work=budget.work, moves=moves, stop=stop, move_cap=move_cap)
     return changed
 
 
-def refine_large(cp, plan, objective, budget, is_cancelled):
+def refine_large(cp, plan, objective, budget, is_cancelled, *, parity_index=False, stats=None, adaptive_moves=False):
     """Improve a residual or support objective without changing stock purchases."""
     width = len(cp["parts"])
     source = plan.rows if isinstance(plan, SparsePlan) else plan
@@ -81,7 +98,22 @@ def refine_large(cp, plan, objective, budget, is_cancelled):
         )
         rows[stock, pairs] += repetitions
     if objective == "distinct_patterns":
-        changed = _consolidate(rows, widths, budget, is_cancelled)
+        preserve_remnant = None
+        if cp["rules"]["rmin"] > 0:
+            objs = cp["objectives"]
+            idx = objs.index("distinct_patterns") if "distinct_patterns" in objs else len(objs)
+            if "scrap_length" in objs[:idx] or "reusable_remnant" in objs[:idx]:
+                from .physical import sparse_metrics
+
+                def preserve_remnant(s_idx, left_pairs, right_pairs, mid_pairs):
+                    mid_m = sparse_metrics(cp, s_idx, mid_pairs)
+                    left_m = sparse_metrics(cp, s_idx, left_pairs)
+                    right_m = sparse_metrics(cp, s_idx, right_pairs)
+                    return (mid_m["remnant"] * 2 == left_m["remnant"] + right_m["remnant"]
+                            and mid_m["scrap"] * 2 == left_m["scrap"] + right_m["scrap"])
+
+        changed = _consolidate(rows, widths, budget, is_cancelled, parity_index=parity_index, stats=stats,
+                               adaptive_moves=adaptive_moves, preserve_remnant=preserve_remnant)
     else:
         changed = _redistribute_remnants(cp, rows, widths, budget, is_cancelled) if cp["rules"]["rmin"] else False
     if changed and len(rows) <= MAX_SPARSE_ROWS and not is_cancelled():

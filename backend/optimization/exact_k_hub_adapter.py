@@ -8,7 +8,8 @@ from .canonical import objective_key
 from .solver_process import (EXACT_Q_RESEARCH_MODE, EXACT_R_RESEARCH_MODE, EXACT_S_RESEARCH_MODE,
                              EXACT_T_RESEARCH_MODE, EXACT_U_RESEARCH_MODE, EXACT_UNIFIED_RESEARCH_MODE,
                              EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE, EXACT_P04R_RESEARCH_MODE,
-                             EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE, exact_research_mode)
+                             EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE, EXACT_P06R_RESEARCH_MODE,
+                             exact_research_mode)
 ENGINE_VERSION='lo-exact-k-adapter/0.1.0-research'
 Q_ENGINE_VERSION='lo-exact-k-adapter/0.2.0-q-research'
 R_ENGINE_VERSION='lo-exact-k-adapter/0.3.0-r-research'
@@ -21,6 +22,7 @@ P04_ENGINE_VERSION='lo-exact-k-adapter/0.9.0-p04-research'
 P04R_ENGINE_VERSION='lo-exact-k-adapter/0.10.0-p04r-research'
 P04R2_ENGINE_VERSION='lo-exact-k-adapter/0.11.0-p04r2-research'
 P06_ENGINE_VERSION='lo-exact-k-adapter/0.12.0-p06-research'
+P06R_ENGINE_VERSION='lo-exact-k-adapter/0.13.0-p06r-research'
 SUPPORTED_OBJECTIVES=rt.OBJECTIVES
 HUB_SEGMENT_BUDGET=100_000
 PURCHASE_OUTCOMES = frozenset({"retained", "no_candidate", "equal", "rejected_invalid",
@@ -32,7 +34,7 @@ def version():
             EXACT_UNIFIED_RESEARCH_MODE: UNIFIED_ENGINE_VERSION, EXACT_P03_RESEARCH_MODE: P03_ENGINE_VERSION,
             EXACT_P04_RESEARCH_MODE: P04_ENGINE_VERSION,
             EXACT_P04R_RESEARCH_MODE: P04R_ENGINE_VERSION, EXACT_P04R2_RESEARCH_MODE: P04R2_ENGINE_VERSION,
-            EXACT_P06_RESEARCH_MODE: P06_ENGINE_VERSION}.get(
+            EXACT_P06_RESEARCH_MODE: P06_ENGINE_VERSION, EXACT_P06R_RESEARCH_MODE: P06R_ENGINE_VERSION}.get(
         exact_research_mode(), ENGINE_VERSION)
 
 
@@ -66,7 +68,7 @@ def hub_admitted(cp,plan):
 
 def solve(cp, time_limit, incumbent=None, *, legacy_fallback=False):
     engine = version()
-    inherits_p04_routing = engine in (P04_ENGINE_VERSION, P04R_ENGINE_VERSION, P04R2_ENGINE_VERSION, P06_ENGINE_VERSION)
+    inherits_p04_routing = engine in (P04_ENGINE_VERSION, P04R_ENGINE_VERSION, P04R2_ENGINE_VERSION, P06_ENGINE_VERSION, P06R_ENGINE_VERSION)
     if engine != P03_ENGINE_VERSION and not inherits_p04_routing:
         return _solve(cp, time_limit, incumbent, engine)
     from . import exact_p03, sparse_plan

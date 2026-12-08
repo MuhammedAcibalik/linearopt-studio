@@ -596,8 +596,10 @@ def cmd_measure(args):
         cpu0 = time.process_time()
         ch0 = resource.getrusage(resource.RUSAGE_CHILDREN)
         solvers = ["exact", "highs"] if args.case == "stocks200cost" else None
+        hub_kwargs = {"p06r_features": frozenset(x for x in args.p06r_features.split(",") if x and x != "none")} if getattr(args, "p06r_features", None) else {}
         res = hub.run(cp, mode=row["mode"], requested=solvers, time_limit=args.budget,
-                      on_event=lambda e: events.append({**e, "hub_s": round(time.monotonic() - started, 6)}))
+                      on_event=lambda e: events.append({**e, "hub_s": round(time.monotonic() - started, 6)}),
+                      **hub_kwargs)
         wall = time.monotonic() - started
         own_cpu = time.process_time() - cpu0
         ch1 = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -920,6 +922,7 @@ def main():
     m.add_argument("--revision", required=True)
     m.add_argument("--matrices-dir", type=Path, required=True)
     m.add_argument("--matrix", type=Path)
+    m.add_argument("--p06r-features")
     m.add_argument("--output", type=Path, required=True)
 
     a = sub.add_parser("audit")
