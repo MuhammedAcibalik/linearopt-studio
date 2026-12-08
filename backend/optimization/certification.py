@@ -1030,25 +1030,38 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
                 certificates.append(certificate)
             return True
 
+        def _pricing_stopped():
+            nonlocal interrupted
+            if interrupted:
+                return True
+            try:
+                _check_work(pricing_deadline, is_cancelled)
+            except ValidationInterrupted as exc:
+                interrupted = True
+                rejected.append("integer_pricing_interrupted" if integer_pricing else "legacy_pricing_interrupted")
+                rejected.append(str(exc))
+                return True
+            return False
+
         for objective in sorted(needed):
-            if interrupted or (pricing_deadline is not None and time.monotonic() >= pricing_deadline):
+            if _pricing_stopped():
                 break
             add_farley(objective, [p["w"] for p in cp["parts"]])
         if not interrupted and separated and primary in ("stock_count", "material_cost"):
             for profits in _stock_count_profits(cp):
-                if interrupted or (pricing_deadline is not None and time.monotonic() >= pricing_deadline):
+                if _pricing_stopped():
                     break
                 old = max([certificates[0]["bounds"][primary]] +
                           [c["value"] for c in certificates if c.get("objective") == primary])
                 add_farley(primary, profits, stricter_than=old)
         for ys in list((duals or {}).values())[:4]:
-            if interrupted or (pricing_deadline is not None and time.monotonic() >= pricing_deadline):
+            if _pricing_stopped():
                 break
             if not isinstance(ys, dict):
                 rejected.append("invalid_dual_mapping")
                 continue
             for objective, y in list(ys.items())[:3]:
-                if interrupted or (pricing_deadline is not None and time.monotonic() >= pricing_deadline):
+                if _pricing_stopped():
                     break
                 try:
                     if objective not in needed:
@@ -1062,6 +1075,7 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
                         raise ValueError()
                 except ValidationInterrupted as exc:
                     interrupted = True
+                    rejected.append("integer_pricing_interrupted" if integer_pricing else "legacy_pricing_interrupted")
                     rejected.append(str(exc))
                     break
                 except (ValueError, TypeError, OverflowError):

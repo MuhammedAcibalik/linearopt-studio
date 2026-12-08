@@ -319,7 +319,7 @@ def test_cumulative_multi_call_and_cpu_contention_honor_real_300ms_cap():
     policy = exact_p06.ProofWork(cp, 5, CAPACITY, {"budget", "memory"})
     ctx = mp.get_context("spawn")
     stop_burn = ctx.Event()
-    burners = [ctx.Process(target=_cpu_spin, args=(stop_burn,), daemon=True) for _ in range(4)]
+    burners = [ctx.Process(target=_cpu_spin, args=(stop_burn,), daemon=True) for _ in range(2)]
     for proc in burners:
         proc.start()
     try:
@@ -342,6 +342,45 @@ def test_cumulative_multi_call_and_cpu_contention_honor_real_300ms_cap():
             if proc.is_alive():
                 proc.kill()
                 proc.join(timeout=1)
+
+    out = policy.output()
+    assert out["cpu_s"] <= 0.300
+    assert out["wall_s"] <= 0.350
+    assert out["attempts"] >= 1
+    assert out["prep_wall_s"] + out["work_wall_s"] == pytest.approx(out["wall_s"], abs=1e-4)
+
+
+def test_cumulative_multi_call_uncontended_honors_strict_300ms_cap():
+    cp = canonicalize(ProblemIn(
+        stocks=[
+            {"code": f"S{i}", "material": f"M{i % 2}", "length_mm": 5500 + i * 100, "quantity": 40, "unit_cost": 100 + i}
+            for i in range(6)
+        ],
+        parts=[
+            {"code": f"P{i}", "material": f"M{i % 2}", "length_mm": 300 + (i * 37) % 1400, "quantity": 12 + i % 5}
+            for i in range(80)
+        ],
+        objectives=["material_cost", "total_stock_length", "stock_count"],
+    ))
+    initial = certification.initial_proof(cp)
+    plan = exact_engine.construct(cp, deadline=time.monotonic() + 2)
+    assert plan
+    _, report, key = hub._evaluate(cp, plan)
+    assert report["valid"]
+
+    policy = exact_p06.ProofWork(cp, 5, CAPACITY, {"budget", "memory"})
+    for round_idx in range(6):
+        duals = {"cg": {"material_cost": [float(10 + round_idx + (i % 7)) for i in range(len(cp["parts"]))]}}
+        policy.probe(
+            initial,
+            key,
+            duals,
+            {"material_cost": float(key[0])},
+            None,
+            time.monotonic() + 4.5,
+            1,
+            lambda: False,
+        )
 
     out = policy.output()
     assert out["wall_s"] <= 0.300

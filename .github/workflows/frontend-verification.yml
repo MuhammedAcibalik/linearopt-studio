@@ -45,6 +45,8 @@ jobs:
             [[ "$GITHUB_REF_NAME" != codex/task-018-p04-adaptive-runtime-performance-intelligence ]] &&
             [[ "$GITHUB_REF_NAME" != codex/task-018-p04-r-adaptive-quality-proof-utility-intelligence ]] &&
             [[ "$GITHUB_REF_NAME" != codex/task-018-p04-r2-deterministic-purchase-primal-intelligence ]] &&
+            [[ "$GITHUB_REF_NAME" != codex/task-018-p05-intelligence-ui ]] &&
+            [[ "$GITHUB_REF_NAME" != codex/task-018-p06-final-qualification ]] &&
             [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == pull_request ]] &&
             [[ "$base" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$base^{commit}" 2>/dev/null &&
              git diff --quiet "$base" "$EXPECTED_COMMIT" -- frontend backend/openapi.json backend/optimization/hub.py backend/routes/jobs.py backend/presentation.py backend/infeasibility_view.py .github/workflows/frontend-verification.yml .github/workflows/verification.yml; then

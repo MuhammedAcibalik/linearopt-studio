@@ -8,8 +8,8 @@ from .exact_p04r import WitnessMemory
 
 CUMULATIVE_CAP_S = 1.6
 CUMULATIVE_FRACTION = 0.06
-CLOSING_MARGIN_S = 0.015
-MIN_ALLOWANCE_S = 0.024
+CLOSING_MARGIN_S = 0.028
+MIN_ALLOWANCE_S = 0.040
 MIN_WORK_S = 0.008
 VALID_GUARANTEES = frozenset({"independent_global", "independent_prefix", "independent_infeasibility", "unproven"})
 
@@ -165,7 +165,11 @@ class ProofWork:
 
         hard_deadline = min(end, started + allowance)
         span = max(0.0, hard_deadline - started)
-        margin = min(CLOSING_MARGIN_S, max(0.0, span * 0.35))
+        margin = (
+            min(CLOSING_MARGIN_S, max(0.0, span - MIN_WORK_S))
+            if self.budgeted
+            else min(CLOSING_MARGIN_S, max(0.0, span * 0.35))
+        )
         work_deadline = hard_deadline - margin
 
         def prep_checkpoint():
