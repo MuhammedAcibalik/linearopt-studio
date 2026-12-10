@@ -1,5 +1,5 @@
 import { AlertCircle, CircleDashed, Inbox, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { uiLabel, useI18n } from "@/lib/i18n";
 
 export interface PageHeaderProps {
@@ -54,14 +54,14 @@ export interface KpiProps {
   label: string;
   value: ReactNode;
   hint?: string;
-  className?: string;
+  style?: CSSProperties;
   testId?: string;
   icon?: LucideIcon;
   live?: boolean;
 }
 
-export const Kpi = ({ label, value, hint, testId, icon: Icon, live, className }: KpiProps) => (
-  <div className={className ? "kpi " + className : "kpi"} data-testid={testId}>
+export const Kpi = ({ label, value, hint, testId, icon: Icon, live, style }: KpiProps) => (
+  <div className="kpi" data-testid={testId} style={style}>
     {Icon && <span className={`kpi-icon mb-3 ${live ? "kpi-icon-live" : ""}`}><Icon size={17} aria-hidden="true" /></span>}
     <div className="kpi-label">{label}</div>
     <div className="kpi-value tnum">{value}</div>

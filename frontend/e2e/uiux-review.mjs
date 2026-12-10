@@ -668,8 +668,10 @@ try {
     for (const [language, locale, width] of [["en", "en-US", 1280], ["tr", "tr-TR", 320]]) {
       await page.setViewportSize({ width, height: 950 });
       await page.getByTestId("lang-" + language).click();
-      const value = page.getByTestId("kpi-cost").locator(".kpi-value");
-      await expect(value).toHaveText(new Intl.NumberFormat(locale, { style: "currency", currency: "TRY" }).format(cost / 100));
+      const card = page.getByTestId("kpi-cost");
+      const value = card.locator(".kpi-value");
+      await expect(value).toHaveText(new Intl.NumberFormat(locale, { minimumFractionDigits: 2 }).format(cost / 100));
+      await expect(card.getByText("TRY", { exact: true })).toBeVisible();
       const fits = await value.evaluate((element) => {
         const amount = document.createRange();
         amount.selectNodeContents(element.querySelector("span"));

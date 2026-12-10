@@ -696,6 +696,8 @@ function JobResultPage({ id, orgId, financial, principal }: {
     : infeasible ? "PROVEN_INFEASIBLE" : isComplete
       ? r?.status === "INVALID_INPUT" || r?.status === "UNSUPPORTED_CONSTRAINT" ? r.status : "UNKNOWN" : null;
   const k = plan ? r.kpis : null;
+  const amount = financial && k && exactValue(k.material_cost) && k.currency && /^[A-Z]{3}$/.test(k.currency)
+    ? money(k.material_cost, k.currency, "amount") : undefined;
   const printScope = tr ? "CSV tüm desenleri içerir. XLSX ve PDF tüm planı kapsar. Yalnız açık desen sayfası yazdırılır."
     : "CSV includes all patterns. XLSX and PDF cover the full plan. Printing covers the current pattern page.";
 
@@ -780,9 +782,10 @@ function JobResultPage({ id, orgId, financial, principal }: {
           <Kpi label={t("scrap")} value={exactValue(k.scrap_length) ? mm(k.scrap_length) : "—"}
             hint={pct(k.scrap_pct)} testId="kpi-scrap" />
           <Kpi label={t("remnant")} value={exactValue(k.reusable_remnant) ? mm(k.reusable_remnant) : "—"} testId="kpi-remnant" />
-          {financial && <Kpi label={t("cost")} testId="kpi-cost" className="col-span-2"
-            value={exactValue(k.material_cost) && k.currency && /^[A-Z]{3}$/.test(k.currency)
-              ? <span className="whitespace-nowrap">{money(k.material_cost, k.currency)}</span>
+          {financial && <Kpi label={t("cost")} testId="kpi-cost" style={{ gridColumn: "span 2" }}
+            hint={amount ? k.currency ?? undefined : undefined}
+            value={amount
+              ? <span className="whitespace-nowrap">{amount}</span>
               : k.pricing_status === "partial" ? (tr ? "Kısmen fiyatlandırılmış" : "Partially priced")
               : (tr ? "Fiyat bilgisi yok" : "No pricing data")} />}
         </div>

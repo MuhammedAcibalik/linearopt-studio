@@ -349,7 +349,7 @@ export interface I18nContextValue {
   num: (v: number | string | null | undefined, d?: number) => string;
   mm: (u: number | null | undefined) => string;
   pct: (v: number | null | undefined) => string;
-  money: (cents: number | null | undefined, cur?: string) => string;
+  money: (cents: number | null | undefined, cur?: string, display?: "currency" | "amount") => string;
   date: (iso: string | null | undefined) => string;
   objLabel: (o: ObjectiveKey | string) => string;
 }
@@ -379,8 +379,14 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     u == null ? "—" : `${(u / 100).toLocaleString(locale, { maximumFractionDigits: 2 })} mm`;
   const pct = (v: number | null | undefined): string =>
     v == null ? "—" : `${(v * 100).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
-  const money = (cents: number | null | undefined, cur = "TRY"): string =>
-    cents == null ? "—" : (cents / 100).toLocaleString(locale, { style: "currency", currency: cur });
+  const money = (cents: number | null | undefined, cur = "TRY", display: "currency" | "amount" = "currency"): string => {
+    if (cents == null) return "—";
+    const formatter = new Intl.NumberFormat(locale, { style: "currency", currency: cur });
+    if (display === "currency") return formatter.format(cents / 100);
+    return formatter.formatToParts(cents / 100)
+      .filter(({ type }) => type !== "currency" && type !== "literal")
+      .map(({ value }) => value).join("");
+  };
   const date = (iso: string | null | undefined): string =>
     iso ? new Date(iso).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" }) : "—";
   const objLabel = (o: ObjectiveKey | string): string =>
