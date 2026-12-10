@@ -135,7 +135,7 @@ export default function Settings() {
               className={inp}
               value={name}
               readOnly={!can("org:manage")}
-                  onChange={(e) => setDraft({orgId, value: e.target.value})}
+              onChange={(e) => setDraft({orgId, value: e.target.value})}
               data-testid="org-name-input"
             />
             </Field>

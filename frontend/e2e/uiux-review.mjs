@@ -746,10 +746,12 @@ try {
     await workspaceName.fill("Unsaved name from another workspace");
     await page.getByTestId("workspace-switcher").click();
     await page.getByTestId("workspace-option-fixture-secondary").click();
-    await expect(workspaceName).not.toHaveValue("Unsaved name from another workspace");
+    await open("settings");
+    await expect(workspaceName).toHaveValue("Workshop North");
     await expect(page.getByTestId("billing-status")).toContainText("Plan purchases are currently unavailable");
     await page.getByTestId("workspace-switcher").click();
     await page.getByRole("option", { name: savedName, exact: false }).click();
+    await open("settings");
     await expect(page.getByTestId("plan-panel")).toContainText("Plan");
     await page.unroute("**/api/orgs/current");
     cases.push("entitlement_capacity_and_workspace_draft_scope");

@@ -1,4 +1,4 @@
-"""Build and exercise the two Linux OCI roles with disposable, synthetic data."""
+"""Build and exercise the Linux OCI roles with disposable, synthetic data."""
 import argparse
 import json
 from pathlib import Path
@@ -42,10 +42,25 @@ def verify(prefix):
     database = databases[0]
     service, replica = f"{prefix}-api", f"{prefix}-replica"
     checked = []
+    images = {}
     try:
         for role, image in (("api", api), ("worker", worker), ("managed-attempt", attempt)):
             docker("build", "--platform", "linux/amd64", "--target", role, "-t", image, str(BACKEND),
                    capture=False, timeout=300)
+            meta = json.loads(docker("image", "inspect", image).stdout)[0]
+            packages = json.loads(docker("run", "--rm", "--network", "none", *SANDBOX, "--entrypoint", "python",
+                                         image, "-c", """
+import json
+from importlib.metadata import distributions
+print(json.dumps(sorted([
+    {"name": d.metadata["Name"], "version": d.version,
+     "license_expression": d.metadata.get("License-Expression")}
+    for d in distributions() if d.metadata.get("Name")
+], key=lambda p: p["name"].lower())))
+""").stdout)
+            images[role] = {"config_digest": meta["Id"], "os": meta["Os"], "architecture": meta["Architecture"],
+                            "layer_diff_ids": meta["RootFS"]["Layers"], "registry_digests": meta.get("RepoDigests") or [],
+                            "python_components": packages}
         image_bytes = int(docker("image", "inspect", "--format", "{{.Size}}", api).stdout)
         for image in (api, worker, attempt):
             docker("run", "--rm", "--network", "none", *SANDBOX, "--entrypoint", "python", image, "-c", """
@@ -178,7 +193,10 @@ with MongoClient(os.environ['MONGO_URL'], serverSelectionTimeoutMS=3000) as clie
         docker("exec", replica, "python", "-c", request)
         failover_s = round(time.monotonic() - failover_start, 3)
         checked.append("live_api_survived_mongodb_primary_loss_with_majority_writes")
-        return {"status": "PASS", "checks": checked, "api_start_and_probe_s": startup_s,
+        source = subprocess.check_output(["git", "rev-parse", "HEAD", "HEAD^{tree}"],
+                                         cwd=BACKEND, text=True).splitlines()
+        return {"status": "PASS", "checks": checked, "source_sha": source[0], "source_tree": source[1],
+                "images": images, "api_start_and_probe_s": startup_s,
                 "api_exit_code": exit_code, "api_image_bytes": image_bytes, "http_envelope": envelope,
                 "mongodb_primary_replacement_s": failover_s,
                 "containment": "managed_worker_refused_without_delegation"}
