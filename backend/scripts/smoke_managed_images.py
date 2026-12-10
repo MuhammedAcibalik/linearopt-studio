@@ -64,11 +64,14 @@ print(json.dumps(sorted([
         image_bytes = int(docker("image", "inspect", "--format", "{{.Size}}", api).stdout)
         for image in (api, worker, attempt):
             docker("run", "--rm", "--network", "none", *SANDBOX, "--entrypoint", "python", image, "-c", """
-import os, platform, ssl, stat, sys
+import os, platform, ssl, stat, subprocess, sys
 from pathlib import Path
 assert sys.version_info[:3] == (3, 11, 17) and platform.machine() == "x86_64"
 assert os.geteuid() == 10001 and os.environ["PYTHON_DOTENV_DISABLED"] == "1"
 assert tuple(map(int, ssl.OPENSSL_VERSION.split()[1].split("."))) >= (3, 5, 10)
+assert subprocess.check_output(
+    ["dpkg-query", "--show", "-f=${Version}\\n", "libc6", "libc-bin"], text=True,
+).splitlines() == ["2.41-12+deb13u6", "2.41-12+deb13u6"]
 assert not any(Path(p).exists() for p in (".env", "tests", "scripts", "credentials.json"))
 for path in Path("/usr").rglob("*"):
     mode = path.lstat().st_mode
@@ -79,6 +82,7 @@ for name in ("infocmp", "mount", "umount", "nsenter"):
 """)
         checked.append("immutable_python_and_nonroot_image")
         checked.append("openssl_security_update_active")
+        checked.append("debian_glibc_security_update_active")
         checked.append("no_setid_executables_and_unused_helpers_restricted")
 
         env = {"MONGO_URL": "mongodb://127.0.0.1:1", "DB_NAME": "linearopt_007_smoke",

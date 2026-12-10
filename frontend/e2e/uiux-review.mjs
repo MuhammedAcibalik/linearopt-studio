@@ -742,6 +742,9 @@ try {
     const workspaceName = page.getByTestId("org-name-input");
     const savedName = await workspaceName.inputValue();
     await expect(page.getByTestId("billing-status")).toContainText("Local subscription simulation · Grace period");
+    await page.getByTestId("lang-tr").click();
+    await expect(page.getByTestId("billing-status")).toContainText("Yerel abonelik simülasyonu · Ek süre");
+    await page.getByTestId("lang-en").click();
     await expect(page.getByText("A plan limit has been reached.", { exact: false })).toBeVisible();
     await workspaceName.fill("Unsaved name from another workspace");
     await page.getByTestId("workspace-switcher").click();
