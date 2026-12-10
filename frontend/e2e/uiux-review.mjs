@@ -656,6 +656,33 @@ try {
     cases.push("turkish_prepare_track_and_export");
 
     const proofRoute = "**/api/jobs/j1/status";
+    const costViewport = page.viewportSize();
+    const cost = 123_456_789_012_345;
+    await page.route(proofRoute, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, result: { ...body.result,
+        kpis: { ...body.result.kpis, material_cost: cost, currency: "TRY" } } } });
+    });
+    await open("result");
+    for (const [language, locale, width] of [["en", "en-US", 1280], ["tr", "tr-TR", 320]]) {
+      await page.setViewportSize({ width, height: 950 });
+      await page.getByTestId("lang-" + language).click();
+      const value = page.getByTestId("kpi-cost").locator(".kpi-value");
+      await expect(value).toHaveText(new Intl.NumberFormat(locale, { style: "currency", currency: "TRY" }).format(cost / 100));
+      const fits = await value.evaluate((element) => {
+        const amount = document.createRange();
+        amount.selectNodeContents(element.querySelector("span"));
+        const lines = Array.from(amount.getClientRects());
+        const card = element.getBoundingClientRect();
+        return lines.length === 1 && lines[0].left >= card.left - 1 && lines[0].right <= card.right + 1;
+      });
+      assert(fits, `full ${locale} amount fits in one line at ${width}px`);
+      if (phase === "after") await page.getByTestId("kpi-cost").screenshot({ path: path.join(evidence, `result-cost-${language}-${width}.png`) });
+    }
+    await page.unroute(proofRoute);
+    await page.setViewportSize(costViewport);
+    cases.push("localized_full_cost_fits_without_splitting_digits");
     let legacyRounding = false;
     await page.route(proofRoute, async (route) => {
       const response = await route.fetch();

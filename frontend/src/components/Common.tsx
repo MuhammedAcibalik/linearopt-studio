@@ -52,15 +52,16 @@ export const Panel = ({ title, description, children, actions, className = "", t
 
 export interface KpiProps {
   label: string;
-  value: string;
+  value: ReactNode;
   hint?: string;
+  className?: string;
   testId?: string;
   icon?: LucideIcon;
   live?: boolean;
 }
 
-export const Kpi = ({ label, value, hint, testId, icon: Icon, live }: KpiProps) => (
-  <div className="kpi" data-testid={testId}>
+export const Kpi = ({ label, value, hint, testId, icon: Icon, live, className }: KpiProps) => (
+  <div className={className ? "kpi " + className : "kpi"} data-testid={testId}>
     {Icon && <span className={`kpi-icon mb-3 ${live ? "kpi-icon-live" : ""}`}><Icon size={17} aria-hidden="true" /></span>}
     <div className="kpi-label">{label}</div>
     <div className="kpi-value tnum">{value}</div>
