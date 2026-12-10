@@ -11,10 +11,12 @@ EVENTS = frozenset({"auth_missing", "auth_invalid", "identity_provider_unavailab
     "audit_failure", "retention_failure", "project_recovery_failure", "material_recovery_failure", "database_failure", "organization_recovery_failure"})
 HTTP_BUCKETS = (.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 30, float("inf"))
 JOB_BUCKETS = (1, 2, 5, 10, 30, 60, 120, 300, 900, 3600, 7200, float("inf"))
+FIRST_PLAN_BUCKETS = (.025, .05, .1, .25, .5, 1, 2, 5, 10, 30, 60, 300, 3600, float("inf"))
+WORKER_HISTOGRAMS = {"job": JOB_BUCKETS, "queue": JOB_BUCKETS, "first_plan": FIRST_PLAN_BUCKETS}
 STATUSES = frozenset({"GLOBAL_OPTIMAL", "FEASIBLE_NOT_PROVEN", "PROVEN_INFEASIBLE", "UNKNOWN", "FAILED", "CANCELLED"})
 _lock = threading.Lock()
 _events, _http, _requests, _jobs = Counter(), Counter(), Counter(), Counter()
-_job_latencies, _queue = Counter(), Counter()
+_job_latencies, _queue, _first_plan = Counter(), Counter(), Counter()
 _sums, _exports = Counter(), Counter()
 _routes = frozenset()
 LOG_EVENTS = frozenset({'http_failure','database_unavailable','internal_failure','execution_supervision_error',
@@ -86,7 +88,7 @@ def request(route, method, status, seconds):
                 _http[route, bucket] += 1
 
 
-def completion(status, seconds=None, queue_seconds=None):
+def completion(status, seconds=None, queue_seconds=None, first_plan_seconds=None):
     status = status if status in STATUSES else "UNKNOWN"
     with _lock:
         _jobs[status] += 1
@@ -102,6 +104,12 @@ def completion(status, seconds=None, queue_seconds=None):
             for bucket in JOB_BUCKETS:
                 if queue_seconds <= bucket:
                     _queue[bucket] += 1
+        if (type(first_plan_seconds) in (float, int) and math.isfinite(first_plan_seconds)
+                and first_plan_seconds >= 0):
+            _sums["first_plan", "all"] += first_plan_seconds
+            for bucket in FIRST_PLAN_BUCKETS:
+                if first_plan_seconds <= bucket:
+                    _first_plan[bucket] += 1
 
 
 def snapshot():
@@ -112,7 +120,8 @@ def snapshot():
             "requests": [{"route": r, "method": m, "status": s, "count": n} for (r, m, s), n in _requests.items()],
             "request_histogram": [{"route": r, "le_seconds": str(b), "count": n} for (r, b), n in _http.items()],
             "job_histogram": [{"le_seconds": str(b), "count": n} for b, n in _job_latencies.items()],
-            "queue_histogram": [{"le_seconds": str(b), "count": n} for b, n in _queue.items()]}
+            "queue_histogram": [{"le_seconds": str(b), "count": n} for b, n in _queue.items()],
+            "first_plan_histogram": [{"le_seconds": str(b), "count": n} for b, n in _first_plan.items()]}
 
 
 def prometheus(data=None, prefix="linearopt_"):
@@ -131,14 +140,14 @@ def prometheus(data=None, prefix="linearopt_"):
         rows.append("linearopt_request_duration_seconds_bucket" + labels(route=r["route"], le="+Inf" if r["le_seconds"] == "inf" else r["le_seconds"]) + " " + str(r["count"]))
     for status, value in data["completions"].items():
         rows.append("linearopt_completions_total" + labels(status=status) + " " + str(value))
-    for kind in ("job", "queue"):
-        for r in data[kind + "_histogram"]:
+    for kind in WORKER_HISTOGRAMS:
+        for r in data.get(kind + "_histogram", []):
             rows.append("linearopt_" + kind + "_duration_seconds_bucket" + labels(le="+Inf" if r["le_seconds"] == "inf" else r["le_seconds"]) + " " + str(r["count"]))
             if r['le_seconds']=='inf': rows.append('linearopt_'+kind+'_duration_seconds_count '+str(r['count']))
     for r in data.get('sums',[]):
         if r['kind']=='http':
             rows.append('linearopt_request_duration_seconds_sum'+labels(route=r['route'])+' '+str(r['value']))
-        elif r['kind'] in ('job','queue'):
+        elif r['kind'] in WORKER_HISTOGRAMS:
             rows.append('linearopt_'+r['kind']+'_duration_seconds_sum '+str(r['value']))
     for r in data['request_histogram']:
         if r['le_seconds']=='inf':rows.append('linearopt_request_duration_seconds_count'+labels(route=r['route'])+' '+str(r['count']))
@@ -164,16 +173,16 @@ def safe_event(event, **fields):
 
 def worker_signals():
     data=snapshot()
-    return {k:data[k] for k in ('events','completions','job_histogram','queue_histogram','sums')}
+    return {k:data[k] for k in ('events','completions','job_histogram','queue_histogram','first_plan_histogram','sums')}
 
 
 def worker_prometheus(records):
     """Merge only bounded numeric signals; no worker/tenant/job labels survive."""
     totals={'events':Counter(),'completions':Counter(),'requests':[],'request_histogram':[],
             'job_histogram':[],'queue_histogram':[],'sums':[]}
-    hist={'job':Counter(),'queue':Counter()}
+    hist={kind: Counter() for kind in WORKER_HISTOGRAMS}
     sums=Counter()
-    allowed_buckets={str(b) for b in JOB_BUCKETS}
+    allowed_buckets={kind: {str(b) for b in buckets} for kind, buckets in WORKER_HISTOGRAMS.items()}
     for record in records:
         for kind,allow in (('events',EVENTS),('completions',STATUSES)):
             for key,value in record.get(kind,{}).items():
@@ -181,7 +190,7 @@ def worker_prometheus(records):
         for kind in hist:
             for row in record.get(kind+'_histogram',[]):
                 bucket=row.get('le_seconds');value=row.get('count')
-                if bucket in allowed_buckets and isinstance(value,int) and not isinstance(value,bool) and value>=0:hist[kind][bucket]+=value
+                if bucket in allowed_buckets[kind] and isinstance(value,int) and not isinstance(value,bool) and value>=0:hist[kind][bucket]+=value
         for row in record.get('sums',[]):
             value=row.get('value');kind=row.get('kind')
             if kind in hist and isinstance(value,(float,int)) and not isinstance(value,bool) and math.isfinite(value) and value>=0:sums[kind]+=value

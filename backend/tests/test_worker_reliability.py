@@ -78,6 +78,24 @@ def test_memory_exposure_records_actual_covered_time_without_extrapolation():
     assert meter.receipt() == {"cgroup_memory_byte_ms_observed": 120_000, "cgroup_memory_sampled_ms": 300}
 
 
+def test_worker_first_plan_histogram_ignores_unobserved_and_unbounded_values():
+    import telemetry
+
+    before = {row["le_seconds"]: row["count"] for row in telemetry.snapshot()["first_plan_histogram"]}
+    for seconds in (None, float("nan"), -1, True, "not measured"):
+        telemetry.completion("UNKNOWN", first_plan_seconds=seconds)
+    telemetry.completion("FEASIBLE_NOT_PROVEN", first_plan_seconds=.08)
+    current = telemetry.worker_signals()
+    after = {row["le_seconds"]: row["count"] for row in current["first_plan_histogram"]}
+    assert after.get("0.05", 0) == before.get("0.05", 0)
+    assert after["0.1"] == before.get("0.1", 0) + 1
+    assert after["inf"] == before.get("inf", 0) + 1
+    current["first_plan_histogram"].append({"le_seconds": "tenant-private", "count": 500})
+    promoted = telemetry.worker_prometheus([current])
+    assert 'linearopt_worker_first_plan_duration_seconds_bucket{le="0.1"}' in promoted
+    assert "tenant-private" not in promoted
+
+
 @pytest.mark.parametrize("recovered", [False, True])
 def test_usage_receipts_keep_each_fenced_generation_without_double_settlement(store, api, recovered):
     first = store.claim(seed(store, api), "first-worker")

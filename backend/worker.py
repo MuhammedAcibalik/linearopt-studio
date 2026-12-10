@@ -56,6 +56,7 @@ class Worker:
         supervision_started = time.monotonic()
         execution = None
         outcome = None
+        published_result = False
         failure = None
         metrics = {}
         shutting_down = False
@@ -231,10 +232,10 @@ class Worker:
                     elif outcome and outcome.get("result", {}).get("status") in {
                             "GLOBAL_OPTIMAL", "FEASIBLE_NOT_PROVEN", "PROVEN_INFEASIBLE", "UNKNOWN", "FAILED", "CANCELLED"}:
                         persist_started = time.monotonic()
-                        published = await self.io(self.store.finish, claim, outcome["result"], metrics)
-                        if published:
+                        published_result = await self.io(self.store.finish, claim, outcome["result"], metrics)
+                        if published_result:
                             telemetry.safe_event("job_result_persisted", duration_ms=round((time.monotonic() - persist_started) * 1000))
-                        if not published:
+                        if not published_result:
                             # A cancellation can win after our first acknowledgement check.
                             if await self.io(self.store.acknowledge_cancel, claim, metrics):
                                 cancelled = True
@@ -247,9 +248,12 @@ class Worker:
                     {"org_id":claim["org_id"],"id":claim["id"],"execution_id":claim["execution_id"],
                      "state":{"$in":["COMPLETED","FAILED","CANCELLED"]}}, {"result_status":1})
                 if observed:
+                    result = (outcome or {}).get("result", {})
+                    first_plan = ((result.get("timings") or {}).get("first_feasible_s")
+                                  if published_result and (result.get("verification") or {}).get("valid") is True else None)
                     telemetry.completion(observed.get('result_status','UNKNOWN'),
                         time.monotonic()-supervision_started+claim.get('age_ms_at_claim',0)/1000,
-                        claim.get('queue_wait_ms',0)/1000)
+                        claim.get('queue_wait_ms',0)/1000, first_plan)
                 if failure=='ownership_lost' and not cancelled:
                     telemetry.increment('lease_lost')
                     self.metrics["lease_renewal_failure"] += 1
