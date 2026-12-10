@@ -208,5 +208,13 @@ def require_user(request: Request) -> dict:
     if not token:
         telemetry.increment("auth_missing")
         raise HTTPException(status_code=401, detail="Not signed in")
+    if not auth and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        # A browser supplies cookies implicitly. Mutations require an explicit
+        # Origin from a configured application or an explicit bearer credential.
+        configured = os.environ.get("CORS_ORIGINS", "") + "," + os.environ.get("PUBLIC_APP_ORIGIN", "")
+        allowed = {value.strip().rstrip("/") for value in configured.split(",")} - {"", "*", "null"}
+        if request.headers.get("origin") not in allowed:
+            telemetry.increment("auth_invalid")
+            raise HTTPException(status_code=403, detail="Cookie session origin is not authorized")
     claims = verify_session_token(token)
     return {"user_id": claims["sub"], "session_id": claims.get("sid"), "claims": claims}

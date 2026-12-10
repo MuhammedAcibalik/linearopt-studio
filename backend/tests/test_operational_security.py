@@ -12,6 +12,22 @@ import telemetry
 REAL_CONFIGURATION = clerk_auth.configuration_status
 
 
+def test_cookie_mutation_requires_an_explicit_configured_origin(api, monkeypatch):
+    monkeypatch.setenv("CORS_ORIGINS", "https://workspace.example,*")
+    monkeypatch.setenv("PUBLIC_APP_ORIGIN", "https://portal.example/")
+    bearer = api.headers()
+    cookie = {"Cookie": "__session=" + bearer["Authorization"].split()[1], "X-Org-Id": "A"}
+    route = "/api/orgs/current"
+    assert api.client.get(route, headers=cookie).status_code == 200
+    for origin in ({}, {"Origin": "null"}, {"Origin": "https://other.example"}):
+        response = api.client.patch(route, json={"name": "Denied rename"}, headers={**cookie, **origin})
+        assert response.status_code == 403
+    assert api.db.organizations.find_one({"id": "A"})["name"] != "Denied rename"
+    assert api.client.patch(route, json={"name": "Workspace updated"},
+                            headers={**cookie, "Origin": "https://portal.example"}).status_code == 200
+    assert api.client.patch(route, json={"name": "Explicit caller"}, headers=bearer).status_code == 200
+
+
 @pytest.mark.parametrize('configuration',['missing','truncated','mixed_environment','invalid_host','invalid_live_origin'])
 def test_invalid_clerk_configuration_never_authenticates(api,monkeypatch,configuration):
     pk='pk_test_'+base64.b64encode(b'development.identity.example$').decode()
