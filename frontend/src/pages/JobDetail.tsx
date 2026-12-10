@@ -698,6 +698,7 @@ function JobResultPage({ id, orgId, financial, principal }: {
   const k = plan ? r.kpis : null;
   const amount = financial && k && exactValue(k.material_cost) && k.currency && /^[A-Z]{3}$/.test(k.currency)
     ? money(k.material_cost, k.currency, "amount") : undefined;
+  const wideAmount = (amount?.length ?? 0) > 12;
   const printScope = tr ? "CSV tüm desenleri içerir. XLSX ve PDF tüm planı kapsar. Yalnız açık desen sayfası yazdırılır."
     : "CSV includes all patterns. XLSX and PDF cover the full plan. Printing covers the current pattern page.";
 
@@ -774,7 +775,7 @@ function JobResultPage({ id, orgId, financial, principal }: {
           : "A verified plan or an independent infeasibility proof is unavailable."}
       </p>}
       {k && (
-        <div className={"result-kpis mb-5 grid grid-cols-2 gap-3 " + (financial ? "md:grid-cols-4 xl:grid-cols-7" : "md:grid-cols-3 xl:grid-cols-6")}>
+        <div className="result-kpis mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           <Kpi label={t("stock_count")} value={exactValue(k.stock_count) ? num(k.stock_count) : "—"}
             hint={exactValue(k.total_stock_length) ? mm(k.total_stock_length) : undefined} testId="kpi-stock-count" />
           <Kpi label={t("pieces")} value={exactValue(k.pieces) ? num(k.pieces) : "—"} testId="kpi-pieces" />
@@ -782,10 +783,10 @@ function JobResultPage({ id, orgId, financial, principal }: {
           <Kpi label={t("scrap")} value={exactValue(k.scrap_length) ? mm(k.scrap_length) : "—"}
             hint={pct(k.scrap_pct)} testId="kpi-scrap" />
           <Kpi label={t("remnant")} value={exactValue(k.reusable_remnant) ? mm(k.reusable_remnant) : "—"} testId="kpi-remnant" />
-          {financial && <Kpi label={t("cost")} testId="kpi-cost" style={{ gridColumn: "span 2" }}
+          {financial && <Kpi label={t("cost")} testId="kpi-cost" style={wideAmount ? { gridColumn: "span 2" } : undefined}
             hint={amount ? k.currency ?? undefined : undefined}
             value={amount
-              ? <span className="whitespace-nowrap">{amount}</span>
+              ? <span className="whitespace-nowrap text-base">{amount}</span>
               : k.pricing_status === "partial" ? (tr ? "Kısmen fiyatlandırılmış" : "Partially priced")
               : (tr ? "Fiyat bilgisi yok" : "No pricing data")} />}
         </div>
