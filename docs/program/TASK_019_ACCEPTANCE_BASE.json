@@ -1,0 +1,374 @@
+{
+  "schema": "linearopt-task019-frozen-gates/1",
+  "target_branch": "codex/task-019-commercial-enterprise-readiness",
+  "baseline": "bea8a84703bdde1b2eeb95dc9dcac6b36e334290",
+  "baseline_tree": "c9953c411ab62a358166360894244c747fcd19fc",
+  "mathematical_candidate": "7142471d5cbe0d201e6404fcccdb589efdb610f5",
+  "mathematical_tree": "4cee669b0f153fbdd8e82451301d95a7fc67221a",
+  "mode": "k-p06-r-v1",
+  "protected_refs": {
+    "refs/heads/codex/task-017-engineering-program": "9bc342e2979abe34330aa57d2891c58326f304d5",
+    "refs/heads/codex/task-018-p02-r-industrial-pilot-remediation": "a4bdeab862a307ad5e9beca3fa4c410a1fcfc602",
+    "refs/heads/codex/task-018-p03-advanced-industrial-mathematical-intelligence": "9e94304062efda9cff85574527474c850739ec87",
+    "refs/heads/codex/task-018-p04-adaptive-runtime-performance-intelligence": "fe413c0ac61497f5def431d3690699768c59a81b",
+    "refs/heads/codex/task-018-p04-r-adaptive-quality-proof-utility-intelligence": "da93e34e1b28ae56621304bec650eeb3ac4e66e2",
+    "refs/heads/codex/task-018-p04-r2-deterministic-purchase-primal-intelligence": "b213915ba0f2a39121b59496e8a845103046396a",
+    "refs/heads/codex/task-018-p04-r3-unified-adaptive-portfolio-quality-stabilization": "ba8ccfc0ecfb614455ced08f1baae5c3c59cdb7e",
+    "refs/heads/codex/task-018-p05-intelligence-ui": "9310a650adb3495c52cdf814a2505776009051c6",
+    "refs/heads/codex/task-018-p06-final-qualification": "f0bfd2e5f40f4a9377a93c9b2d0003bc649b2fd3",
+    "refs/heads/codex/task-018-p06-r-final-mathematical-closure": "bea8a84703bdde1b2eeb95dc9dcac6b36e334290",
+    "refs/heads/main": "46460de9d438674f3b7d16b2c969b85a0a12a093"
+  },
+  "history": {
+    "archive": "LinearOpt_TASK017_Protected_Execution_Evidence.zip",
+    "archive_sha256": "5681f50ef652d2cd77c6a68eeb2601b317b2ac8126b69582ca3a80eaee625b38",
+    "member": "ledger/ACCEPTANCE_LEDGER.json",
+    "member_sha256": "368c705a50933c0c166ddd49f781ee5682973e6c3fa8542d4e3442d5fac9e885",
+    "source": "9bc342e2979abe34330aa57d2891c58326f304d5",
+    "counts": {
+      "PASS": 23,
+      "BLOCKED": 15
+    }
+  },
+  "p06_reference_archives": {
+    "LinearOpt_TASK018_P06_R_Evidence.zip": {
+      "sha256": "f30d64946bba7a8fadf6382738bc1515b148c9c6339ac0f87c5d7161a6ef6317",
+      "manifest_count": 1331,
+      "manifest_sha256": "a761ff7d92dcac0a0507c5447adf6d45f48cb3a8ad0087507f537324d099a02c",
+      "ledger": {
+        "member": "LinearOpt_TASK018_P06_R_Acceptance_Ledger.json",
+        "sha256": "8d61f815ef5f5f5f9f99acf7c2222d28fc8860279b200c93664efb8afb72e035"
+      },
+      "counts": {
+        "PASS": 17,
+        "DEFAULT_ELIGIBILITY_GO": 1,
+        "DEFERRED_USER_APPROVAL": 1,
+        "RESEARCH_NO_GO": 1,
+        "NO-GO": 1,
+        "DEFERRED_USER": 1,
+        "BLOCKED": 1,
+        "OPEN": 1
+      }
+    },
+    "LinearOpt_TASK018_P06_R_Audit_Correction_Evidence.zip": {
+      "sha256": "d8ada978de0e5c783e58d4ec8dbdc106b2dfe7da96f5e408569e4ceff578c099",
+      "manifest_count": 22,
+      "manifest_sha256": "67dade1ae4e860b4ac2adc85243ac17e184aa845f9872274f1bff336ba9ea60e",
+      "ledger": {
+        "member": "reports/LinearOpt_TASK018_P06_R_Acceptance_Ledger.json",
+        "sha256": "eac1094bd5b3c9b21cf19a5c332080c739c59afcdbd561c73be04a41df48c957"
+      },
+      "counts": {
+        "PASS": 18,
+        "DEFAULT_ELIGIBILITY_GO": 1,
+        "DEFERRED_USER_APPROVAL": 1,
+        "RESEARCH_NO_GO": 1,
+        "NO-GO": 1,
+        "DEFERRED_USER": 1,
+        "BLOCKED": 1,
+        "OPEN": 1
+      }
+    },
+    "LinearOpt_TASK018_P06_R_Frozen_Qualification_Matrix.json": {
+      "sha256": "9b909ea0a827f7797a66d0c23eb38f808160159817eba917604e92e24def7968"
+    }
+  },
+  "original_gates": [
+    {
+      "id": "v-kernel",
+      "scope": "isolated_kernel",
+      "stage": "015V0",
+      "historical": "PASS",
+      "evidence_scope": "Exhaustive all-feasible-face residual/support oracle; exact reachable-load differential; malformed evidence and fallback. New exact-SHA receipts."
+    },
+    {
+      "id": "v-reader",
+      "scope": "pinned_local",
+      "stage": "015V0",
+      "historical": "PASS",
+      "evidence_scope": "Actual certifier chain, physical verifier, persistence replay; wrong hash/prefix rejection; historical 23/23."
+    },
+    {
+      "id": "v-mode",
+      "scope": "pinned_local",
+      "stage": "015V0",
+      "historical": "PASS",
+      "evidence_scope": "Local operator opt-in, reject managed/live identities, old/default modes preserved; automatic early proof and explicit solver/cancel cases."
+    },
+    {
+      "id": "v-ci",
+      "scope": "hosted_exact_sha",
+      "stage": "015V0",
+      "historical": "PASS",
+      "evidence_scope": "Backend, Exact research and frontend workflows for candidate SHA; report actual skips and failures."
+    },
+    {
+      "id": "v-portfolio",
+      "scope": "local_4cpu_9g",
+      "stage": "015V1",
+      "historical": "PASS",
+      "evidence_scope": "Full four-solver and Worker, same-source/frozen U comparison, unchanged 26/26 resources and 23/23 replay."
+    },
+    {
+      "id": "v-matrix",
+      "scope": "local_4cpu_9g",
+      "stage": "015V1",
+      "historical": "PASS",
+      "evidence_scope": "Preregistered historical and held-out AB/BA+A/A; 12/12 short, 6/6 wide, U 3/5 prefix, early-stop retained; accepted methods nonregressive."
+    },
+    {
+      "id": "v-architecture",
+      "scope": "independent_review",
+      "stage": "015V1",
+      "historical": "BLOCKED",
+      "evidence_scope": "Shared policy, first-open-objective decisions, bounded residual/support moves; negative experiments retained."
+    },
+    {
+      "id": "a-pricing",
+      "scope": "pinned_local",
+      "stage": "016A",
+      "historical": "PASS",
+      "evidence_scope": "All legal one-bar patterns represented or explicitly relaxed; exact reduced cost and safe fallback, finite stock/zero price/kerf/cardinality tests."
+    },
+    {
+      "id": "a-resource",
+      "scope": "local_4cpu_9g",
+      "stage": "016A",
+      "historical": "PASS",
+      "evidence_scope": "Measured normalized states/work/storage, admission before allocation, interruption and independent oracle comparison."
+    },
+    {
+      "id": "b-language",
+      "scope": "pinned_local",
+      "stage": "016B",
+      "historical": "PASS",
+      "evidence_scope": "Graph path-language equivalence or sound relaxation, original code and finite inventory lift, exhaustive small proof."
+    },
+    {
+      "id": "b-primal",
+      "scope": "local_4cpu_9g",
+      "stage": "016B",
+      "historical": "PASS",
+      "evidence_scope": "Independent physical replay, frozen held-out graph/primal quality, resource and fallback results; no unjustified activation."
+    },
+    {
+      "id": "c-branch",
+      "scope": "pinned_local",
+      "stage": "016C",
+      "historical": "PASS",
+      "evidence_scope": "Complete branch partition, enforce every restriction in pricing, exact dual bounds, open-node accounting and adversarial oracle."
+    },
+    {
+      "id": "c-performance",
+      "scope": "local_4cpu_9g",
+      "stage": "016C",
+      "historical": "PASS",
+      "evidence_scope": "Matched primal/gap/proof/work and memory against current portfolio, unsuccessful alternatives documented."
+    },
+    {
+      "id": "d-checker",
+      "scope": "pinned_local",
+      "stage": "016D",
+      "historical": "PASS",
+      "evidence_scope": "Independent graph/node/pricing checker, malformed/omitted/cyclic states, conditional prefix, bounded replay, 23/23 historical."
+    },
+    {
+      "id": "d-lifecycle",
+      "scope": "independent_review",
+      "stage": "016D",
+      "historical": "BLOCKED",
+      "evidence_scope": "Reader/writer version, rollback retaining reader, canonical/publication/authorization and offline replay compatibility."
+    },
+    {
+      "id": "e-matrix",
+      "scope": "local_4cpu_9g",
+      "stage": "016E",
+      "historical": "PASS",
+      "evidence_scope": "Predeclared full historical and held-out matrix; short/wide/014/held-200 and lex/proof/resource guard, all failures preserved."
+    },
+    {
+      "id": "e-ci",
+      "scope": "hosted_exact_sha",
+      "stage": "016E",
+      "historical": "PASS",
+      "evidence_scope": "Exact candidate backend, research, frontend CI with actual counts and skips."
+    },
+    {
+      "id": "e-portfolio",
+      "scope": "local_4cpu_9g",
+      "stage": "016E",
+      "historical": "PASS",
+      "evidence_scope": "Actual four solver Worker portfolio and independent physical/certification replay, controlled 26/26."
+    },
+    {
+      "id": "f-admission",
+      "scope": "isolated_mongo_topology",
+      "stage": "017A",
+      "historical": "PASS",
+      "evidence_scope": "Atomic tenant/global/provider reservation with fencing/idempotency, ≥100 contention races, ambiguous dispatch/commit and no oversubscription."
+    },
+    {
+      "id": "f-capacity",
+      "scope": "local_4cpu_9g",
+      "stage": "017A",
+      "historical": "PASS",
+      "evidence_scope": "Measured CPU/memory reservation capacity and fairness, plan caps 1/2/4/16 at sufficient resources, actual backpressure and retry cleanup."
+    },
+    {
+      "id": "f-migration",
+      "scope": "independent_review",
+      "stage": "017A",
+      "historical": "BLOCKED",
+      "evidence_scope": "Standalone CAS compatibility or approved replica-set migration/rollback, provider identity and terminal reconciliation design."
+    },
+    {
+      "id": "g-containment",
+      "scope": "protected_staging",
+      "stage": "017B",
+      "historical": "BLOCKED",
+      "evidence_scope": "Real non-root delegated per-job cgroup v2, OOM/fencing/cancel/timeout/crash/cleanup."
+    },
+    {
+      "id": "g-identity",
+      "scope": "protected_staging",
+      "stage": "017B",
+      "historical": "BLOCKED",
+      "evidence_scope": "Authorized real Clerk Development 17+4 journeys; tenant, financial and privileged negative tests; cleanup."
+    },
+    {
+      "id": "g-soak",
+      "scope": "protected_staging",
+      "stage": "017B",
+      "historical": "BLOCKED",
+      "evidence_scope": "Full 3600 s hard-runtime soak ≥3 tenants, real Mongo, queue/load/fault receipts."
+    },
+    {
+      "id": "g-alert",
+      "scope": "protected_staging",
+      "stage": "017B",
+      "historical": "BLOCKED",
+      "evidence_scope": "Real protected collector, executable rules and external alert receiver."
+    },
+    {
+      "id": "g-restore",
+      "scope": "protected_staging",
+      "stage": "017B",
+      "historical": "BLOCKED",
+      "evidence_scope": "Provisioned authorized offsite/KMS backup and restore at representative volume, RPO ≤1h/RTO ≤30m, rollback."
+    },
+    {
+      "id": "g-security",
+      "scope": "independent_review",
+      "stage": "017B",
+      "historical": "BLOCKED",
+      "evidence_scope": "Threat model, SBOM, dependency/license/vulnerability review, secrets and authorization audit."
+    },
+    {
+      "id": "h-inventory",
+      "scope": "isolated_mongo_topology",
+      "stage": "017C",
+      "historical": "PASS",
+      "evidence_scope": "Immutable movements/reservations, revision and idempotency, stock/remnant lineage, no negative stock or duplicate consumption; race and role tests."
+    },
+    {
+      "id": "h-workflow",
+      "scope": "pinned_local",
+      "stage": "017C",
+      "historical": "PASS",
+      "evidence_scope": "Actual order/project/import preview, safe XLSX/CSV, authenticated export/financial redaction, verified plan handoff and migrations."
+    },
+    {
+      "id": "h-ui",
+      "scope": "hosted_exact_sha",
+      "stage": "017C",
+      "historical": "PASS",
+      "evidence_scope": "TR/EN real UI workflows, typecheck/lint/build, existing and new routes, Chromium/Firefox responsive and axe, keyboard/error/empty states."
+    },
+    {
+      "id": "i-economics",
+      "scope": "independent_review",
+      "stage": "017D",
+      "historical": "BLOCKED",
+      "evidence_scope": "Measured all-attempt CPU/GiB-seconds per delivered job, actual rate and fixed-cost sensitivity, margin and quota model; owner-approved price decision."
+    },
+    {
+      "id": "i-metering",
+      "scope": "isolated_mongo_topology",
+      "stage": "017D",
+      "historical": "PASS",
+      "evidence_scope": "Idempotent meter/entitlement state, duplicate/out-of-order events and failed/retried usage; no request-controlled plan."
+    },
+    {
+      "id": "i-billing",
+      "scope": "authorized_sandbox",
+      "stage": "017D",
+      "historical": "BLOCKED",
+      "evidence_scope": "Provider sandbox only after authorization: signed webhooks, replay, renewal/refund/grace/reconciliation, no live payments."
+    },
+    {
+      "id": "j-pilot",
+      "scope": "authorized_pilot",
+      "stage": "017E",
+      "historical": "BLOCKED",
+      "evidence_scope": "Approved user/data scope, real or explicitly synthetic operator journeys, measured matched value and support feedback; no fabricated customers."
+    },
+    {
+      "id": "j-business",
+      "scope": "independent_review",
+      "stage": "017E",
+      "historical": "BLOCKED",
+      "evidence_scope": "Supported scope, approved commercial terms and price, privacy/legal/tax review, measured SLO/operating cost, incident/support plan."
+    },
+    {
+      "id": "k-artifacts",
+      "scope": "hosted_exact_sha",
+      "stage": "017F",
+      "historical": "PASS",
+      "evidence_scope": "Immutable candidate source/OCI/SBOM/OpenAPI/UI and full hosted checks; exact manifest and known failures."
+    },
+    {
+      "id": "k-rollback",
+      "scope": "protected_staging",
+      "stage": "017F",
+      "historical": "BLOCKED",
+      "evidence_scope": "Actual restore and rollback rehearsal; old/new reader compatibility; measured operations and incident runbook."
+    },
+    {
+      "id": "k-review",
+      "scope": "independent_review",
+      "stage": "017F",
+      "historical": "BLOCKED",
+      "evidence_scope": "All prior evidence reviewed; separate engine acceptance, commercial readiness and owner authorization. No automatic deployment."
+    }
+  ],
+  "local_thresholds": {
+    "historical_product_cases": 46,
+    "browser_checks": 85,
+    "independent_replay": 54,
+    "p02_canonical_matches": 36,
+    "admission_contenders": 100,
+    "responsive": 84,
+    "axe": 35,
+    "js_gzip": 248000,
+    "entry_gzip": 88600,
+    "clerk_tr_gzip": 17500,
+    "css_gzip": 9200,
+    "critical_Hub_s": {
+      "F12-1": 0.05,
+      "F12-2": 0.1,
+      "F12-3": 0.05
+    },
+    "critical_Worker_s": {
+      "mill-1800x200k": 8
+    },
+    "critical_scale_2000_s": {
+      "30": 12.5,
+      "120": 15
+    },
+    "stock200cost_first_verified_s": 1,
+    "held_cost_1800_limit": "original fresh P04 receipt, frozen by P06-R"
+  },
+  "production": "NO-GO",
+  "default_activation": "DEFERRED_USER",
+  "soak_3600": "DEFERRED_USER"
+}
