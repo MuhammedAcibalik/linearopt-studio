@@ -7,7 +7,7 @@ Pilot, sentetik endüstriyel verilerle Clerk Development, gerçek API, Worker ve
 | Rol | Yetkili işlem | Olumsuz kontrol |
 |---|---|---|
 | Sahip | Organizasyon ve rol yönetimi | Yabancı tenant reddi |
-| Planlama yöneticisi | Proje, optimizasyon, maliyet görünümü | Stok değiştirme yetkisi yok |
+| Planlama yöneticisi | Proje, optimizasyon, stok ve maliyet görünümü | Takım rolü atama yetkisi yok |
 | Planlamacı | Proje ve optimizasyon | Maliyet ve stok değişikliği kapalı |
 | Envanter yöneticisi | Lot ve stok, üretim için mevcut malzeme yetkileri | Finans ve yeni iş gönderimi kapalı |
 | Operatör | Yetkili iş ve planı okuyabilir | Mevcut rol için stok mutasyonu kapalı |

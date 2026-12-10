@@ -748,6 +748,8 @@ try {
     await page.getByTestId("workspace-option-fixture-secondary").click();
     await open("settings");
     await expect(workspaceName).toHaveValue("Workshop North");
+    await expect(workspaceName).toHaveAttribute("readonly", "");
+    await expect(page.getByTestId("org-rename-btn")).toHaveCount(0);
     await expect(page.getByTestId("billing-status")).toContainText("Plan purchases are currently unavailable");
     await page.getByTestId("workspace-switcher").click();
     await page.getByRole("option", { name: savedName, exact: false }).click();
