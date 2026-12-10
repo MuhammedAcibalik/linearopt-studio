@@ -726,6 +726,34 @@ try {
     await page.unroute("**/api/jobs/missing-localization/status");
     cases.push("turkish_workspace_labels");
 
+    await page.route("**/api/orgs/current", async (route) => {
+      const response = await route.fetch();
+      const workspace = await response.json();
+      if (workspace.role !== "owner") {
+        await route.fulfill({ response });
+        return;
+      }
+      await route.fulfill({ response, json: { ...workspace,
+        usage: { ...workspace.usage, reserved_jobs: workspace.entitlements.concurrent_jobs },
+        billing: { status: "local_simulation", simulated_subscription: { state: "grace", revision: 3 } },
+      } });
+    });
+    await open("settings");
+    const workspaceName = page.getByTestId("org-name-input");
+    const savedName = await workspaceName.inputValue();
+    await expect(page.getByTestId("billing-status")).toContainText("Local subscription simulation · Grace period");
+    await expect(page.getByText("A plan limit has been reached.", { exact: false })).toBeVisible();
+    await workspaceName.fill("Unsaved name from another workspace");
+    await page.getByTestId("workspace-switcher").click();
+    await page.getByTestId("workspace-option-fixture-secondary").click();
+    await expect(workspaceName).not.toHaveValue("Unsaved name from another workspace");
+    await expect(page.getByTestId("billing-status")).toContainText("Plan purchases are currently unavailable");
+    await page.getByTestId("workspace-switcher").click();
+    await page.getByRole("option", { name: savedName, exact: false }).click();
+    await expect(page.getByTestId("plan-panel")).toContainText("Plan");
+    await page.unroute("**/api/orgs/current");
+    cases.push("entitlement_capacity_and_workspace_draft_scope");
+
     const name = "WAREHOUSE-NORTH-WORKSPACE-CUTTING-OPERATIONS".repeat(2);
     await page.route("**/api/orgs/current", async (route) => {
       const response = await route.fetch();

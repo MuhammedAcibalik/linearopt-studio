@@ -18,8 +18,8 @@ function MeasuredUsage({orgId}: {orgId: string}) {
     queryFn: async () => (await api.get<components["schemas"]["UsageOverview"]>("/orgs/current/usage",
       {headers: {"X-Org-Id": orgId}, params: {month}})).data,
   });
-  const labels = tr ? ["Çalışma (ms)", "CPU (µs)", "Bellek (bayt·ms)", "Bellek ölçüm süresi (ms)", "Sonuç (bayt)"]
-    : ["Runtime (ms)", "CPU (µs)", "Memory (byte·ms)", "Memory coverage (ms)", "Result (bytes)"];
+  const labels = tr ? ["Çalışma (ms)", "CPU (µs)", "Ölçülen bellek (bayt·ms)", "Bellek ölçüm süresi (ms)", "Sonuç (bayt)", "Ayrılan bellek (bayt·ms)"]
+    : ["Runtime (ms)", "CPU (µs)", "Observed memory (byte·ms)", "Memory coverage (ms)", "Result (bytes)", "Reserved memory (byte·ms)"];
   const format = (value?: string | null) => value == null ? "—" : BigInt(value).toLocaleString(lang);
   return <details className="mb-4" onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary className="button">{tr ? "Ölçülen kullanım" : "Measured usage"}</summary>
@@ -31,7 +31,7 @@ function MeasuredUsage({orgId}: {orgId: string}) {
       {query.data && <>
         <p>{tr ? "Sonuçlanan denemeler" : "Settled attempts"} · {query.data.attempts}</p>
         <dl>{["duration_ms", "cgroup_cpu_observed_us", "cgroup_memory_byte_ms_observed", "cgroup_memory_sampled_ms",
-          "result_artifact_bytes"].map((field, i) => <div key={field}>
+          "result_artifact_bytes", "reserved_memory_byte_ms"].map((field, i) => <div key={field}>
           <dt className="font-medium">{labels[i]}</dt>
           <dd>{format(query.data?.metrics[field]?.total)} · {query.data?.metrics[field]?.missing} {tr ? "eksik gözlem" : "missing observations"}</dd>
         </div>)}</dl>
@@ -58,18 +58,21 @@ const ENTITLEMENT_ROWS: readonly (readonly [
 export default function Settings() {
   const { t, num, lang } = useI18n();
   const { org, refresh, can } = useWorkspace();
-  const [name, setName] = useState(org?.org.name || "");
+  const [draft, setDraft] = useState<{orgId: string; value: string}>();
   const [newOrg, setNewOrg] = useState("");
   const [busy, setBusy] = useState(false);
   const pendingOrg = useRef<{ name: string; key: string } | null>(null);
 
   if (!org) return null;
+  const { id: orgId } = org.org;
+  const name = draft?.orgId === orgId ? draft.value : org.org.name;
 
   const rename = async () => {
     if (busy || !can("org:manage")) return;
     setBusy(true);
     try {
-      await api.patch("/orgs/current", { name });
+      await api.patch("/orgs/current", { name }, {headers: {"X-Org-Id": orgId}});
+      setDraft((current) => current?.orgId === orgId && current.value === name ? undefined : current);
       toast.success(lang === "tr" ? "Çalışma alanı adı kaydedildi." : "Workspace name saved.");
       await refresh();
     } catch (e) {
@@ -103,9 +106,18 @@ export default function Settings() {
     }
   };
   const tr = lang === "tr";
+  const used = (key: keyof OrganizationUsage) =>
+    key === "active_jobs" ? org.usage.reserved_jobs ?? org.usage.active_jobs : org.usage[key];
+  const atLimit = ENTITLEMENT_ROWS.some(([key, metric]) => metric && (used(metric) ?? 0) >= org.entitlements[key]);
+  const sandbox = org.billing.simulated_subscription;
+  const sandboxLabels: Record<string, string> = tr
+    ? {pending: "Bekliyor", trial: "Deneme", active: "Etkin", past_due: "Gecikmiş", grace: "Ek süre",
+      suspended: "Askıda", cancelled: "İptal edildi", expired: "Süresi doldu"}
+    : {pending: "Pending", trial: "Trial", active: "Active", past_due: "Past due", grace: "Grace period",
+      suspended: "Suspended", cancelled: "Cancelled", expired: "Expired"};
   const limits: Record<keyof OrganizationEntitlements, string> = {
     max_members: t("members"), max_projects: t("nav_projects"),
-    concurrent_jobs: tr ? "Eşzamanlı işler" : "Concurrent jobs", max_time_limit_s: t("time_limit"),
+    concurrent_jobs: tr ? "Ayrılan iş hakkı" : "Reserved job slots", max_time_limit_s: t("time_limit"),
   };
 
   return (
@@ -123,7 +135,7 @@ export default function Settings() {
               className={inp}
               value={name}
               readOnly={!can("org:manage")}
-              onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => setDraft({orgId, value: e.target.value})}
               data-testid="org-name-input"
             />
             </Field>
@@ -171,19 +183,25 @@ export default function Settings() {
                 <tr key={k} className="border-t border-border">
                   <td>{limits[k]}</td>
                   <td className="tnum py-1.5 text-right">{num(org.entitlements[k])}</td>
-                  <td className="tnum py-1.5 text-right">{u ? num(org.usage[u]) : "—"}</td>
+                  <td className="tnum py-1.5 text-right">{u ? num(used(u) ?? 0) : "—"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {atLimit && <p role="status" className="mt-4 text-xs">
+            {tr ? "Bir plan sınırına ulaşıldı. Mevcut kayıtlar korunur, yeni işlemler kota uygun olduğunda açılır."
+              : "A plan limit has been reached. Existing records stay available, and new work needs available capacity."}
+          </p>}
           <div
             className="mt-4 rounded-md border border-[var(--warning-soft)] bg-[var(--warning-soft)] p-3 text-xs text-[var(--warning)]"
             data-testid="billing-status"
           >
-            {t("billing")} · Iyzico:{" "}
-            {lang === "tr"
-              ? "yapılandırılmadı — üye işyeri bilgileri gerekli; plan satın alma henüz aktif değil."
-              : org.billing.message}
+            {sandbox
+              ? `${tr ? "Yerel abonelik simülasyonu" : "Local subscription simulation"} · ${sandboxLabels[sandbox.state] ?? "—"}`
+              : (tr ? "Plan satın alma şu anda kapalı." : "Plan purchases are currently unavailable.")}
+            {sandbox?.valid_until_epoch_s && <p>
+              {tr ? "Geçerlilik sonu" : "Valid until"} · {new Date(sandbox.valid_until_epoch_s * 1000).toLocaleString(lang)}
+            </p>}
           </div>
         </Panel>
       </div>

@@ -159,8 +159,8 @@ export default function Landing() {
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {tr
-            ? "Fiyatlandırma ve ödeme (Iyzico) henüz aktif değil; haklar sunucu tarafında uygulanır."
-            : "Pricing and payments (Iyzico) are not active yet; entitlements are enforced server-side."}
+            ? "Plan satın alma şu anda kapalı. Çalışma alanı planı erişim sınırlarını belirler."
+            : "Plan purchases are currently unavailable. The workspace plan governs available capacity."}
         </p>
         <div className="mt-6 grid gap-4 md:grid-cols-4">
           {TIERS.map(([n, m, c, tl]) => (
