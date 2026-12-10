@@ -215,6 +215,8 @@ class Worker:
                 if metrics.get("orphans_remaining", 0) == 0:
                     if await self.io(self.pool.release, key):
                         self.pending_resources.discard(key)
+                        metrics["reservation_memory_bytes"] = budget["memory_bytes"]
+                        metrics["reservation_observed_ms"] = round((time.monotonic() - supervision_started) * 1000)
                 else:
                     failure = "orphan_cleanup_incomplete"
                 if claim.get("managed_attempt") and key in self.pending_resources:

@@ -561,6 +561,16 @@
             "title": "Provider",
             "type": "string"
           },
+          "simulated_subscription": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SandboxSubscriptionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -3717,6 +3727,17 @@
           "projects": {
             "title": "Projects",
             "type": "integer"
+          },
+          "reserved_jobs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserved Jobs"
           }
         },
         "required": [
@@ -5293,6 +5314,40 @@
           "event"
         ],
         "title": "SandboxReceipt",
+        "type": "object"
+      },
+      "SandboxSubscriptionOut": {
+        "properties": {
+          "ledger_state": {
+            "title": "Ledger State",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "valid_until_epoch_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until Epoch S"
+          }
+        },
+        "required": [
+          "state",
+          "ledger_state",
+          "revision"
+        ],
+        "title": "SandboxSubscriptionOut",
         "type": "object"
       },
       "SegmentKind": {

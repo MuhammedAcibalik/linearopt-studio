@@ -553,3 +553,66 @@ def test_signed_sandbox_reorders_events_and_cannot_change_entitlements(api, monk
     assert valid_ledger(doc)
     assert not valid_ledger({**doc, "refunded_minor": 126})
     assert api.db.organizations.find_one({"id": "A"}) == original
+
+
+def test_timed_sandbox_lifecycle_keeps_plan_authority_and_hides_local_events_in_managed(api, monkeypatch):
+    from hashlib import sha256
+    from hmac import new
+    import json
+    from time import time
+    from billing_sandbox import valid_ledger
+
+    sandbox_key = "local-test-event-key-" * 3
+    api.db.organizations.update_one({"id": "A"}, {"$set": {"billing_sandbox_account": "sandbox-019"}})
+    assert api.client.get("/api/orgs/current", headers=api.headers()).status_code == 200
+    before = api.db.organizations.find_one({"id": "A"})
+    monkeypatch.setenv("LINEAROPT_BILLING_SANDBOX", "true")
+    monkeypatch.setenv("LINEAROPT_BILLING_SANDBOX_KEY", sandbox_key)
+    now = int(time())
+
+    def send(sequence, kind, amount=0, until=None, account="sandbox-019"):
+        payload = {"account": account, "event_id": f"local-{sequence}", "sequence": sequence,
+                   "amount_minor": amount, "currency": "TRY", "kind": kind}
+        if until is not None:
+            payload["valid_until_epoch_s"] = until
+        body = json.dumps(payload).encode()
+        signature = new(sandbox_key.encode(), str(now).encode() + b"." + body, sha256).hexdigest()
+        return api.client.post("/api/billing/sandbox/events", content=body,
+                               headers={"X-Sandbox-Signature": f"t={now},v1={signature}"})
+
+    def subscription():
+        return api.client.get("/api/orgs/current", headers=api.headers()).json()["billing"]
+
+    assert send(1, "trial_started", until=now - 1, account="unassigned").status_code == 404
+    assert send(1, "trial_started", until=now - 1).json()["state"] == "trial"
+    assert subscription()["simulated_subscription"]["state"] == "expired"
+    assert send(2, "activate", 700, now + 60).json()["state"] == "active"
+    assert send(4, "enter_grace", until=now + 60).json()["event"] == "buffered"
+    assert send(3, "payment_failed").json()["state"] == "grace"
+    assert send(5, "renew", 200).json()["event"] == "rejected"
+    assert send(6, "renew", 200, now + 120).json()["state"] == "active"
+    assert send(7, "refund", 300).json()["event"] == "applied"
+    assert send(8, "chargeback", 401).json()["state"] == "suspended"
+    assert send(8, "chargeback", 401).json()["revision"] == 8
+    assert send(9, "refund", 200).json()["event"] == "rejected"
+    assert send(10, "cancel").json()["state"] == "cancelled"
+    ledger = api.db.billing_sandbox.find_one({"_id": "A"})
+    assert valid_ledger(ledger)
+    assert not valid_ledger({**ledger, "chargeback_minor": 402})
+    assert subscription()["status"] == "local_simulation"
+    assert subscription()["simulated_subscription"]["revision"] == 10
+    assert "900" not in json.dumps(subscription()) and "sandbox-019" not in json.dumps(subscription())
+    assert api.db.organizations.find_one({"id": "A"}) == before
+    monkeypatch.setenv("LINEAROPT_MANAGED_ROLE", "api")
+    assert send(11, "resume", 200, now + 120).status_code == 404
+    assert subscription()["status"] == "not_configured"
+
+
+def test_usage_reconciliation_keeps_historical_measurement_fields():
+    from usage_accounting import matches_measurements
+
+    old = {"month": "2026-01", "metrics": {"duration_ms": {"total": "48", "observed": 1, "missing": 0}}}
+    extended = {**old, "metrics": {**old["metrics"], "reserved_memory_byte_ms": {"total": None, "observed": 0, "missing": 1}}}
+    assert matches_measurements(old, extended)
+    assert not matches_measurements(extended, old)
+    assert not matches_measurements(old, {**old, "metrics": {}})

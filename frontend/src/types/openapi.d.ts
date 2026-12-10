@@ -968,6 +968,7 @@ export interface components {
             message: string;
             /** Provider */
             provider: string;
+            simulated_subscription?: components["schemas"]["SandboxSubscriptionOut"] | null;
             /** Status */
             status: string;
         };
@@ -1833,6 +1834,8 @@ export interface components {
             members: number;
             /** Projects */
             projects: number;
+            /** Reserved Jobs */
+            reserved_jobs?: number | null;
         };
         /** PartImportPreview */
         PartImportPreview: {
@@ -2295,6 +2298,17 @@ export interface components {
             revision: number;
             /** State */
             state: string;
+        };
+        /** SandboxSubscriptionOut */
+        SandboxSubscriptionOut: {
+            /** Ledger State */
+            ledger_state: string;
+            /** Revision */
+            revision: number;
+            /** State */
+            state: string;
+            /** Valid Until Epoch S */
+            valid_until_epoch_s?: number | null;
         };
         /**
          * SegmentKind

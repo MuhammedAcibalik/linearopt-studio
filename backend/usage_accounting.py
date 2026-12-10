@@ -12,7 +12,7 @@ from production import identity
 
 
 METRICS = ("duration_ms", "cgroup_cpu_observed_us", "cgroup_memory_byte_ms_observed",
-           "cgroup_memory_sampled_ms", "result_artifact_bytes")
+           "cgroup_memory_sampled_ms", "result_artifact_bytes", "reserved_memory_byte_ms")
 PERIOD_COLLECTION = "usage_periods"
 
 
@@ -82,7 +82,8 @@ async def retained_results(database, org, start, end):
 
 def matches_measurements(closed, current):
     # A historic close is reconciled at its original measurement schema.
-    return all(key in current and current[key] == value for key, value in closed.items())
+    return all(key in current and (all(current[key].get(field) == measurement for field, measurement in value.items())
+               if key == "metrics" else current[key] == value) for key, value in closed.items())
 
 
 def worker_subtotal(measured, rates):

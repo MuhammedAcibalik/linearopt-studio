@@ -48,6 +48,11 @@ def usage_settlement(generation, outcome, metrics=None):
     duration = metrics.get("duration_s")
     if type(duration) in (int, float) and 0 <= duration <= 604800 and isfinite(duration):
         observed["duration_ms"] = round(duration * 1000)
+    memory, window = metrics.get("reservation_memory_bytes"), metrics.get("reservation_observed_ms")
+    if (type(memory) is int and 0 < memory < 2**63 and type(window) is int
+            and 0 <= window <= 604800000 and memory * window < 2**63):
+        observed.update(reservation_memory_bytes=memory, reservation_observed_ms=window,
+                        reserved_memory_byte_ms=memory * window, reservation_measurement="worker-supervision/v1")
     return {path: {"$mergeObjects": [
         "$" + path, literal(observed),
         {"outcome": literal(outcome), "settled_at": "$$NOW"},

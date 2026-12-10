@@ -177,12 +177,21 @@ class OrganizationUsageOut(BaseModel):
     projects: int
     active_jobs: int
     jobs_total: int
+    reserved_jobs: int | None = None
+
+
+class SandboxSubscriptionOut(BaseModel):
+    state: str
+    ledger_state: str
+    revision: int
+    valid_until_epoch_s: int | None = None
 
 
 class BillingInfoOut(BaseModel):
     provider: str
     status: str
     message: str
+    simulated_subscription: SandboxSubscriptionOut | None = None
 
 
 class OrganizationDetailOut(BaseModel):

@@ -1,4 +1,5 @@
 import os
+from time import time
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from typing import Annotated, Optional
@@ -110,11 +111,19 @@ async def reconcile_usage_period(month: Month, p: Principal = Depends(require("c
         raise HTTPException(503, "Usage reconciliation unavailable") from None
 
 
-@router.post("/billing/sandbox/events", response_model=SandboxReceipt, responses=ERROR_RESPONSES)
-async def sandbox_event(request: Request, signature: str = Header(default="", alias="X-Sandbox-Signature", max_length=100)):
+def sandbox_key():
     key = os.environ.get("LINEAROPT_BILLING_SANDBOX_KEY", "")
     if (core.ENV == "live" or os.environ.get("CLERK_SECRET_KEY", "").startswith("sk_live_")
+            or os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_")
+            or os.environ.get("LINEAROPT_MANAGED_ROLE")
             or os.environ.get("LINEAROPT_BILLING_SANDBOX") != "true" or len(key.encode()) < 32):
+        return None
+    return key
+
+
+@router.post("/billing/sandbox/events", response_model=SandboxReceipt, responses=ERROR_RESPONSES)
+async def sandbox_event(request: Request, signature: str = Header(default="", alias="X-Sandbox-Signature", max_length=100)):
+    if not (key := sandbox_key()):
         raise HTTPException(404, "Sandbox not available")
     body = await request.body()
     if len(body) > 4096:
@@ -155,10 +164,17 @@ async def current_org(p: Principal = Depends(get_principal)):
                          await db.projects.count_documents({"org_id": p.org_id, "status": {"$ne": "archived"}}),
              "active_jobs": await db.jobs.count_documents({"org_id": p.org_id, "state": {"$in": ["QUEUED", "RUNNING", "VERIFYING"]}}),
              "jobs_total": await db.jobs.count_documents({"org_id": p.org_id})}
+    if isinstance(org.get("job_admissions"), dict):
+        usage["reserved_jobs"] = len(org["job_admissions"])
+    billing = {"provider": "unassigned", "status": "not_configured",
+               "message": "Purchases are unavailable. The workspace plan governs available capacity."}
+    if sandbox_key() and (account := org.get("billing_sandbox_account")):
+        if ledger := await db.billing_sandbox.find_one({"_id": p.org_id, "account": account}):
+            if not billing_sandbox.valid_ledger(ledger):
+                raise HTTPException(503, "Sandbox subscription requires reconciliation")
+            billing.update(status="local_simulation", simulated_subscription=billing_sandbox.public_state(ledger, time()))
     return {"org": presentation.organization(org), "role": p.org_role, "permissions": sorted(__import__("core").PERMS[p.org_role]),
-            "entitlements": PLANS[p.plan], "usage": usage, "roles": ROLES,
-            "billing": {"provider": "iyzico", "status": "not_configured",
-                        "message": "Iyzico merchant credentials are not configured; plans cannot be purchased yet."}}
+            "entitlements": PLANS[p.plan], "usage": usage, "roles": ROLES, "billing": billing}
 
 
 @router.patch("/orgs/current", responses={200: {"model": OkOut}, **ERROR_RESPONSES})

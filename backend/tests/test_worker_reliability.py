@@ -111,6 +111,7 @@ def test_usage_receipts_keep_each_fenced_generation_without_double_settlement(st
     assert not store.finish(first, {"status": "UNKNOWN"}, {"duration_s": 9})
     assert store.finish(second, {"status": "UNKNOWN"}, {
         "duration_s": 2.5, "cgroup_cpu_observed_us": 456, "hard_memory_peak_bytes": False, "confidential": 123,
+        "reservation_memory_bytes": 2048, "reservation_observed_ms": 2600,
     })
     assert not store.finish(second, {"status": "UNKNOWN"}, {"duration_s": 8})
     record = store.jobs.find_one({"id": first["id"]})["usage_receipts_v1"]
@@ -120,7 +121,11 @@ def test_usage_receipts_keep_each_fenced_generation_without_double_settlement(st
     assert record["g1"].get("duration_ms") == (None if recovered else 1250)
     assert record["g2"]["outcome"] == "completed" and record["g2"]["duration_ms"] == 2500
     assert record["g2"]["cgroup_cpu_observed_us"] == 456
-    assert set(record["g2"]) == {"claimed_at", "settled_at", "outcome", "duration_ms", "cgroup_cpu_observed_us"}
+    assert record["g2"]["reserved_memory_byte_ms"] == 2048 * 2600
+    assert record["g2"]["reservation_measurement"] == "worker-supervision/v1"
+    assert set(record["g2"]) == {"claimed_at", "settled_at", "outcome", "duration_ms", "cgroup_cpu_observed_us",
+                               "reservation_memory_bytes", "reservation_observed_ms", "reserved_memory_byte_ms",
+                               "reservation_measurement"}
 
 
 @pytest.mark.parametrize("iteration", range(6))
@@ -658,6 +663,27 @@ def test_resource_pool_one_hundred_shared_domain_races(store, api):
             assert len(entries) == document["revision"] == 2
             assert sum(entry["memory_bytes"] for entry in entries.values()) <= cap.budget_bytes
             assert sum(entry["cpu_units"] for entry in entries.values()) <= cap.cpu_units
+
+
+def test_one_hundred_contenders_for_the_last_physical_slot(store, api):
+    from worker_resources import Capacity, MIB, ResourcePool
+
+    pool = ResourcePool(api.db, identifier="last-shared-slot")
+    cap = Capacity(8192 * MIB, 0, 8192 * MIB, 3000, True)
+    budget = {"memory_bytes": 3200 * MIB, "cpu_units": 1800}
+    keys = [str(uuid.uuid4()) for _ in range(100)]
+    barrier = threading.Barrier(len(keys))
+
+    def reserve(key):
+        barrier.wait(15)
+        return pool.reserve(key, budget, cap)
+
+    with ThreadPoolExecutor(len(keys)) as executor:
+        winners = [key for key, accepted in zip(keys, executor.map(reserve, keys)) if accepted]
+    document = api.db.worker_resources.find_one({"id": pool.identifier})
+    assert len(winners) == 1 and list(document["entries"]) == winners
+    assert pool.release(winners[0])
+    assert pool.summary() == {"reserved_memory_bytes": 0, "reserved_cpu_units": 0}
 
 
 @pytest.mark.parametrize("committed", [True, False])

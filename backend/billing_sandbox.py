@@ -15,6 +15,21 @@ from pymongo.read_concern import ReadConcern
 from job_store import DURABLE
 
 MAX_EVENTS = 1024
+PAID_TRANSITIONS = {"activate": {"pending", "trial", "expired"},
+                    "renew": {"active", "past_due", "grace"},
+                    "resume": {"suspended"}}
+STATE_TRANSITIONS = {
+    ("active", "payment_failed"): "past_due",
+    ("past_due", "enter_grace"): "grace",
+    ("trial", "grace_expired"): "expired",
+    ("past_due", "grace_expired"): "expired",
+    ("grace", "grace_expired"): "expired",
+    ("trial", "suspend"): "suspended",
+    ("active", "suspend"): "suspended",
+    ("past_due", "suspend"): "suspended",
+    ("grace", "suspend"): "suspended",
+}
+STATES = frozenset({"pending", "trial", "active", "past_due", "grace", "suspended", "cancelled", "expired"})
 
 
 class Event(BaseModel):
@@ -22,9 +37,11 @@ class Event(BaseModel):
     account: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
     event_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
     sequence: int = Field(strict=True, ge=1, le=MAX_EVENTS)
-    kind: Literal["activate", "renew", "payment_failed", "grace_expired", "refund", "cancel"]
+    kind: Literal["activate", "renew", "payment_failed", "grace_expired", "refund", "cancel",
+                  "trial_started", "enter_grace", "suspend", "chargeback", "resume"]
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     amount_minor: int = Field(strict=True, ge=0, le=10**12)
+    valid_until_epoch_s: int | None = Field(default=None, strict=True, ge=1, le=4102444800)
 
 
 def verify_signature(key, signature, body):
@@ -35,28 +52,51 @@ def verify_signature(key, signature, body):
 
 def apply_event(doc, event):
     state, kind, amount = doc["state"], event["kind"], event["amount_minor"]
+    expires = event.get("valid_until_epoch_s")
     if doc["currency"] not in (None, event["currency"]):
         return False
-    if kind in ("activate", "renew"):
-        allowed = ("pending", "expired") if kind == "activate" else ("active", "past_due")
-        if state not in allowed or amount == 0:
+    timed = {"trial_started", "enter_grace"}
+    if (kind in timed and expires is None) or (expires is not None and kind not in timed | PAID_TRANSITIONS.keys()):
+        return False
+    if kind in PAID_TRANSITIONS:
+        if (state not in PAID_TRANSITIONS[kind] or amount == 0
+                or (doc.get("valid_until_epoch_s") is not None and expires is None)):
             return False
         doc.update(state="active", currency=event["currency"], paid_minor=doc["paid_minor"] + amount)
-    elif kind == "refund":
-        if not 0 < amount <= doc["paid_minor"] - doc["refunded_minor"]:
+        doc.pop("valid_until_epoch_s", None)
+    elif kind in ("refund", "chargeback"):
+        disputed = doc.get("chargeback_minor", 0)
+        if not 0 < amount <= doc["paid_minor"] - doc["refunded_minor"] - disputed:
             return False
-        doc["refunded_minor"] += amount
-    elif amount or doc["currency"] is None:
+        if kind == "refund":
+            doc["refunded_minor"] += amount
+        else:
+            doc["chargeback_minor"] = disputed + amount
+            if state not in ("cancelled", "expired"):
+                doc["state"] = "suspended"
+    elif amount:
         return False
-    elif kind == "payment_failed" and state == "active":
-        doc["state"] = "past_due"
-    elif kind == "grace_expired" and state == "past_due":
-        doc["state"] = "expired"
-    elif kind == "cancel" and state in ("active", "past_due", "expired"):
+    elif kind == "trial_started" and state == "pending":
+        doc.update(state="trial", currency=event["currency"])
+    elif next_state := STATE_TRANSITIONS.get((state, kind)):
+        doc["state"] = next_state
+    elif kind == "cancel" and state in STATES - {"pending", "cancelled"}:
         doc["state"] = "cancelled"
     else:
         return False
+    if expires is not None:
+        doc["valid_until_epoch_s"] = expires
     return True
+
+
+def public_state(doc, now):
+    """Source-scoped status with no provider account, money or entitlement authority."""
+    raw = doc["state"]
+    expires = doc.get("valid_until_epoch_s")
+    if raw not in STATES or (expires is not None and (not isinstance(expires, int) or isinstance(expires, bool))):
+        raise HTTPException(503, "Sandbox subscription requires reconciliation")
+    effective = "expired" if raw in {"trial", "active", "grace"} and expires is not None and now >= expires else raw
+    return {"state": effective, "ledger_state": raw, "revision": doc["revision"], "valid_until_epoch_s": expires}
 
 
 def digest_event(payload):
@@ -76,7 +116,7 @@ def valid_ledger(doc):
             event = Event.model_validate(row["payload"])
             slot = str(event.sequence)
             if (event.event_id != event_id or event.account != doc["account"] or slot in ordered
-                    or row["digest"] != digest_event(event.model_dump())):
+                    or row["digest"] != digest_event(event.model_dump(exclude_none=True))):
                 return False
             ordered[slot] = event_id
         if ordered != doc["sequence_ids"]:
@@ -88,6 +128,8 @@ def valid_ledger(doc):
                 return False
             cursor += 1
         return (doc["cursor"] == cursor and all(doc[key] == value for key, value in state.items())
+                and doc.get("valid_until_epoch_s") == state.get("valid_until_epoch_s")
+                and doc.get("chargeback_minor", 0) == state.get("chargeback_minor", 0)
                 and all(events[key]["status"] == "buffered" for slot, key in ordered.items() if int(slot) > cursor))
     except (KeyError, TypeError, ValueError):
         return False
@@ -97,7 +139,7 @@ async def accept(database, org, event):
     collection = database.billing_sandbox.with_options(
         write_concern=DURABLE, read_concern=ReadConcern("majority"), read_preference=ReadPreference.PRIMARY,
     )
-    payload = event.model_dump()
+    payload = event.model_dump(exclude_none=True)
     digest = digest_event(payload)
     for _ in range(12):
         doc = await collection.find_one({"_id": org})
