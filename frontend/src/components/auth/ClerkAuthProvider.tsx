@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { ClerkProvider } from "@clerk/react";
 import { toast } from "sonner";
@@ -14,12 +14,18 @@ const appearance = {
   variables: {
     colorPrimary: "var(--color-primary)",
     colorForeground: "var(--color-foreground)",
-    colorBackground: "#FFFFFF",
+    colorBackground: "var(--color-card)",
     colorBorder: "var(--color-border)",
     fontFamily: "var(--font-sans)",
     borderRadius: "var(--radius-md)",
   },
-};
+  elements: {
+    rootBox: { width: "100%" },
+    cardBox: { width: "100%", border: "1px solid var(--color-border)", boxShadow: "none" },
+    card: { boxShadow: "none" },
+    headerTitle: { fontSize: "1.25rem", fontWeight: 650, letterSpacing: "-.02em" },
+  },
+} satisfies NonNullable<ComponentProps<typeof ClerkProvider>["appearance"]>;
 
 export default function ClerkAuthProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();

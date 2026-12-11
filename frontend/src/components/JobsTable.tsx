@@ -36,7 +36,7 @@ export const JobsTable = ({ items, mobileTime }: { items: JobRow[] | null | unde
                     className="job-link"
                     data-testid={`job-link-${j.id}`}
                   >
-                    <span>{j.name}{mobileTime &&
+                    <span className="job-name">{j.name}{mobileTime &&
                       <time className="job-time text-xs font-normal text-muted-foreground" dateTime={j.created_at}>{created}</time>}
                     </span>
                     <ChevronRight className="job-arrow" size={14} aria-hidden="true" />

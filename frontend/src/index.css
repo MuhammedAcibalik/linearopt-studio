@@ -204,7 +204,7 @@
 .auth-info { max-width: 430px; min-width: 0; margin-block: 32px; }
 .auth-info h1 { font-size: 43px; line-height: 1.16; letter-spacing: -1.9px; font-weight: 600; margin-top: 12px; }
 .auth-widget { min-width: 0; margin-top: 20px; }
-.auth-widget > *, .auth-widget :is(.cl-rootBox, .cl-cardBox, .cl-card) { max-width: 100%; min-width: 0; }
+.auth-widget > * { max-width: 100%; min-width: 0; }
 .auth-side { display: flex; flex-direction: column; justify-content: center; min-width: 0; border-radius: 18px; padding: 50px 9%; }
 .auth-side h2 { font-size: clamp(37px, 3.6vw, 54px); line-height: 1.13; max-width: 15ch; letter-spacing: -2px; font-weight: 570; margin-block: 20px; }
 .auth-side .material-drawing { margin-top: 42px; }
@@ -216,7 +216,14 @@
 .landing-demo-card h2 { font-weight: 600; font-size: 24px; margin-block: 14px; }
 .landing-features { padding: 25px 7%; }
 .usage-meter { display: block; width: 100%; height: 7px; accent-color: var(--color-primary); }
-.job-link { display: flex; align-items: center; gap: 8px; min-height: 32px; color: var(--color-primary); font-weight: 650; overflow-wrap: anywhere; }
+.project-detail { container-type: inline-size; }
+.project-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
+@container (width >= 63rem) {
+  .project-detail-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); }
+}
+.jobs-table th:first-child { min-inline-size: 8.5rem; }
+.job-link { display: flex; align-items: center; gap: 8px; min-height: 32px; color: var(--color-primary); font-weight: 650; }
+.job-name { min-inline-size: 0; overflow-wrap: anywhere; }
 .job-link:hover { text-decoration: underline; }
 .job-arrow { flex: none; }
 .editor-steps, .editor-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 17px; border: 1px solid var(--color-border); border-radius: 11px; background: var(--surface); }
@@ -376,6 +383,8 @@
   .result-kpis .kpi:nth-child(even) { padding-left: 8px; }
   .result-states > div + div { border-left: 0; border-top: 1px solid var(--color-border); padding-left: 0; }
   .section-tabs { gap: 0 12px; }
+  .report-actions { column-gap: 5px; }
+  .report-actions .button { gap: 5px; padding-inline: 9px; }
   .auth-screen { display: block; padding: 0; }
   .auth-form { padding: 26px; }
   .auth-info h1 { font-size: 36px; }

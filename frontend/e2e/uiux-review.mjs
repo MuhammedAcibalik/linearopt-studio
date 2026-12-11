@@ -162,11 +162,13 @@ try {
   assert.equal(csv.trim().split("\n").length, 37);
   await page.getByRole("button", { name: "Next patterns" }).click();
   await expect(page.getByTestId("pattern-P33")).toBeVisible();
-  const patternSearch = page.getByRole("searchbox", { name: "Search this pattern page" });
+  const patternSearch = page.getByRole("searchbox", { name: "Search all patterns" });
   await patternSearch.fill("P34");
   await expect(page.getByTestId("pattern-P34")).toBeVisible();
   await expect(page.getByTestId("pattern-P33")).toHaveCount(0);
   await patternSearch.fill("");
+  await expect(page.getByTestId("pattern-P01")).toBeVisible();
+  await page.getByRole("button", { name: "Next patterns" }).click();
   await expect(page.getByTestId("pattern-P33")).toBeVisible();
   cases.push("pattern_pagination_and_complete_csv");
 
@@ -890,10 +892,52 @@ try {
     await expect(page.locator("#production-handoff")).toBeFocused();
     await page.getByRole("link", { name: "Input and revision" }).click();
     await expect(page.getByRole("table", { name: "" })).toContainText("A120");
-    await page.route("**/api/jobs/j1", (route) => route.fulfill({ json: { id: "j1", org_id: "wrong-org", problem_hash: "stale" } }));
-    await page.reload();
-    await expect(page.getByRole("alert")).toContainText("The input context could not be verified.");
-    await page.unroute("**/api/jobs/j1");
+    const inputs = page.locator("#job-input");
+    await expect(inputs.locator("tbody tr")).toHaveCount(50);
+    await inputs.getByRole("navigation", { name: "Parts", exact: true }).getByRole("button", { name: "Next" }).click();
+    await expect(inputs.locator("tbody")).toContainText("CUT-1050");
+    await expect(inputs.locator("tbody")).not.toContainText("A120");
+    const inputRoute = (url) => url.pathname === "/api/jobs/j1/input";
+    for (const invalid of [{ org_id: "wrong-org" }, { principal_id: "wrong-principal" },
+      { problem_hash: "stale" }, { result_revision: "stale" }, { id: "wrong-job" }]) {
+      await page.route(inputRoute, async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...await response.json(), ...invalid } });
+      }, { times: 1 });
+      await page.reload();
+      await expect(page.getByRole("alert")).toContainText("The input context could not be verified.");
+      await expect(inputs.locator("tbody")).toHaveCount(0);
+    }
+    await open("result");
+    const search = page.getByRole("searchbox", { name: "Search all patterns" });
+    await search.fill("P36");
+    await expect(page.getByTestId("pattern-P36")).toBeVisible();
+    await expect(page.getByText("1–1 / 1 matches", { exact: true })).toBeVisible();
+    await search.fill("absent from all patterns");
+    await expect(page.getByText("No matching patterns.", { exact: true })).toBeVisible();
+    await expect(page.getByText("0–0 / 0 matches", { exact: true })).toBeVisible();
+    await search.fill("A120");
+    await expect(page.getByText("1–4 / 36 matches", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Next patterns", exact: true }).click();
+    await expect(page.getByTestId("pattern-P05")).toBeVisible();
+    await expect(search).toHaveValue("A120");
+    await expect(page.getByText("5–8 / 36 matches", { exact: true })).toBeVisible();
+    await page.route((url) => url.pathname.endsWith("/patterns") && url.searchParams.has("cursor"),
+      (route) => route.fulfill({ status: 409, json: { detail: "Pattern cursor no longer matches this result" } }),
+      { times: 1 });
+    await page.getByRole("button", { name: "Next patterns", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("Pattern cursor no longer matches");
+    await page.getByRole("button", { name: /first pattern/i }).click();
+    await expect(page.getByTestId("pattern-P01")).toBeVisible();
+    await expect(search).toHaveValue("A120");
+    await search.fill("AL-6063-6000");
+    await expect(page.getByText("1–4 / 36 matches", { exact: true })).toBeVisible();
+    await page.getByTestId("workspace-switcher").click();
+    await page.getByTestId("workspace-option-fixture-secondary").click();
+    await expect(page.getByTestId("pattern-P01")).toHaveCount(0);
+    await page.getByTestId("workspace-switcher").click();
+    await page.getByTestId("workspace-option-fixture-studio").click();
+    cases.push("full_plan_search_paging_filter_conflict_and_workspace_isolation");
     await open("production");
     for (const [name, label] of [["Stock lots", "Open stock intake"], ["Customers and sales", "Add customer"], ["Stock movements", "There are no records on this page."]]) {
       await page.getByRole("link", { name, exact: true }).click();

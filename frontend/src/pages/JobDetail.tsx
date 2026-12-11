@@ -1,13 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Check, Clock3, Download, Printer, Search, ShieldCheck, ZoomIn, ZoomOut } from "lucide-react";
 import { Empty, Field, Kpi, PageHeader, Panel, QueryState, inp } from "@/components/Common";
 import { CuttingBar, CuttingPatternHatch, KIND_LABEL, Legend, SegmentDetails } from "@/components/CuttingPattern";
 import { DirectoryPagination } from "@/components/DirectoryPagination";
 import { statusLabel, StatusBadge } from "@/components/StatusBadge";
-import { api, download, errMsg } from "@/lib/api";
+import { ApiError, api, download, errMsg } from "@/lib/api";
 import { uiLabel, useI18n } from "@/lib/i18n";
 import { exactValue, proofView } from "@/lib/proof";
 import { useWorkspace } from "@/lib/workspace";
@@ -22,6 +22,7 @@ import type { components } from "@/types/openapi";
 type JobStatus = components["schemas"]["JobStatusOut"];
 type Infeasibility = components["schemas"]["InfeasibilityOut"];
 type PatternPage = components["schemas"]["JobPatternPageOut"];
+type InputPage = components["schemas"]["JobInputPageOut"];
 type Handoff = components["schemas"]["ProductionHandoff"];
 
 const btn2 = "button";
@@ -431,6 +432,7 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
   const remnantPatternId = useId();
   const [zoom, setZoom] = useState(1);
   const [filter, setFilter] = useState("");
+  const [search, setSearch] = useState("");
   const [activePattern, setActivePattern] = useState<string | null>(null);
   const heading = useRef<HTMLDivElement>(null);
   const paging = useRef(false);
@@ -438,19 +440,31 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
   const cursor = history.at(-1);
   const queryClient = useQueryClient();
   const pageKey = ["job-patterns", orgId, id, financial, revision, principal];
+  const filtering = filter.trim() !== search;
+  useEffect(() => {
+    if (!filtering) return;
+    const timer = window.setTimeout(() => {
+      paging.current = false;
+      setActivePattern(null);
+      setHistory([undefined]);
+      setSearch(filter.trim());
+    }, 230);
+    return () => window.clearTimeout(timer);
+  }, [filter, filtering]);
   const query = useQuery({
-    queryKey: [...pageKey, size, cursor],
+    queryKey: [...pageKey, size, search, cursor],
     queryFn: async ({ signal }) => {
       const { data } = await api.get<PatternPage>("/jobs/" + id + "/patterns", {
-        params: { revision, cursor, limit: size }, headers: { "X-Org-Id": orgId }, signal,
+        params: { revision, cursor, limit: size, q: search || undefined }, headers: { "X-Org-Id": orgId }, signal,
       });
       if (data.result_revision !== revision) {
         throw new Error(tr ? "Kesim planı revizyonu değişti." : "Cutting plan revision changed.");
       }
       return data;
     },
+    retry: false,
   });
-  const page = query.data;
+  const page = filtering ? undefined : query.data;
   useEffect(() => {
     if (page && paging.current) {
       paging.current = false;
@@ -460,34 +474,26 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
   const changePage = (cursors: (string | undefined)[]) => {
     paging.current = true;
     setActivePattern(null);
-    setFilter("");
     setHistory(cursors);
   };
-  if (query.isError) return (
-    <div>
-      <QueryState error={errMsg(query.error)} retry={!cursor ? () => void query.refetch() : undefined} />
-      {cursor && (
-        <button type="button" className={btn2} onClick={() => {
-          void queryClient.invalidateQueries({ queryKey: pageKey });
-          changePage([undefined]);
-        }}>
-          {t("first_patterns")}
-        </button>
-      )}
-    </div>
-  );
-  if (!page) return <p role="status" className="query-state">{t("loading_patterns")}</p>;
-  const next = page.next_cursor;
-  const search = filter.trim().toLocaleLowerCase(lang);
-  const visiblePatterns = search ? page.items.filter(pattern =>
-    [pattern.id, pattern.stock, ...Object.keys(pattern.counts ?? {})].some(value => value.toLocaleLowerCase(lang).includes(search)))
-    : page.items;
+  const retryPage = () => {
+    if (query.error instanceof ApiError && query.error.status === 409) {
+      void queryClient.invalidateQueries({ queryKey: ["job-status", orgId, id, financial, principal] });
+    }
+    if (cursor) {
+      void queryClient.invalidateQueries({ queryKey: pageKey, refetchType: "none" });
+      changePage([undefined]);
+    } else {
+      void query.refetch();
+    }
+  };
+  const next = page?.next_cursor;
 
   return (
     <div ref={heading} tabIndex={-1} role="region" aria-label={t("patterns")}>
     <Panel
       title={t("patterns")}
-      description={tr ? `${num(page.total)} desen · gerçek stok ölçeği` : `${num(page.total)} patterns · actual stock scale`}
+      description={tr ? "Gerçek stok ölçeği" : "Actual stock scale"}
       testId="patterns-panel"
       actions={
         <div className="no-print flex flex-wrap items-center gap-1">
@@ -520,13 +526,17 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
       </div>
       <label className="builder-search no-print">
         <Search size={16} aria-hidden="true" />
-        <input className={inp} type="search" value={filter} onChange={event => setFilter(event.target.value)}
-          aria-label={tr ? "Bu desen sayfasında ara" : "Search this pattern page"}
+        <input className={inp} type="search" maxLength={64} value={filter} onChange={event => setFilter(event.target.value)}
+          aria-label={tr ? "Tüm desenlerde ara" : "Search all patterns"}
           placeholder={tr ? "Desen, stok veya parça kodu" : "Pattern, stock or part code"} />
       </label>
-      {!visiblePatterns.length && <Empty>{search ? (tr ? "Bu sayfada eşleşen desen yok." : "No matching patterns on this page.") : t("empty")}</Empty>}
+      {!filtering && query.isError ? <>
+        <QueryState error={errMsg(query.error)} retry={cursor ? undefined : retryPage} />
+        {cursor && <button type="button" className={btn2} onClick={retryPage}>{t("first_patterns")}</button>}
+      </> : !page ? <p role="status" className="query-state">{t("loading_patterns")}</p> : <>
+      {!page.items.length && <Empty>{search ? (tr ? "Eşleşen desen yok." : "No matching patterns.") : t("empty")}</Empty>}
       <div className="space-y-3">
-        {visiblePatterns.map((p) => (
+        {page.items.map((p) => (
           <article key={p.id} className="pattern-card print-break" data-testid={`pattern-${p.id}`}>
             <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2 text-sm">
               <div>
@@ -566,8 +576,7 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
       </div>
       <div className="pattern-footer">
         <span className="text-muted-foreground text-xs" role="status">
-          {num(page.items.length ? page.offset + 1 : 0)}–{num(page.offset + page.items.length)} / {num(page.total)} {tr ? "desen" : "patterns"}
-          {search && ` · ${num(visiblePatterns.length)} ${tr ? "eşleşme" : "matching"}`}
+          {num(page.items.length ? page.offset + 1 : 0)}–{num(page.offset + page.items.length)} / {num(page.total)} {search ? (tr ? "eşleşme" : "matches") : (tr ? "desen" : "patterns")}
         </span>
       {(history.length > 1 || next) && (
         <div className="pattern-footer no-print">
@@ -578,6 +587,7 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
         </div>
       )}
       </div>
+      </>}
     </Panel>
     <CuttingPatternHatch id={remnantPatternId} />
     </div>
@@ -681,52 +691,70 @@ export default function JobDetail() {
     : <QueryState />;
 }
 
-function JobInput({ job, orgId, financial, principal }: {
-  job: JobStatus; orgId: string; financial: boolean; principal?: string;
+function JobInput({ job, orgId, financial, principal, reloadStatus }: {
+  job: JobStatus; orgId: string; financial: boolean; principal?: string; reloadStatus: () => void;
 }) {
   const { t, lang, num } = useI18n();
   const tr = lang === "tr";
-  const [page, setPage] = useState(1);
+  const [partPage, setPartPage] = useState(1);
+  const [stockPage, setStockPage] = useState(1);
+  const size = 50;
+  const partOffset = (partPage - 1) * size, stockOffset = (stockPage - 1) * size;
+  const revision = job.result_revision ?? null;
+  const problemHash = financial ? job.problem_hash ?? null : null;
   const input = useQuery({
-    queryKey: ["job-input", orgId, job.id, job.result_revision, financial, principal],
+    queryKey: ["job-input", orgId, job.id, revision, problemHash, financial, principal, partOffset, stockOffset],
     queryFn: async ({ signal }) => {
-      const { data } = await api.get<Job>(`/jobs/${encodeURIComponent(job.id)}`, { signal, headers: { "X-Org-Id": orgId } });
-      if (data.org_id !== orgId || data.id !== job.id || data.problem_hash !== job.problem_hash) {
+      const { data } = await api.get<InputPage>(`/jobs/${encodeURIComponent(job.id)}/input`, {
+        signal, headers: { "X-Org-Id": orgId },
+        params: { revision: revision ?? undefined, problem_hash: problemHash && /^[0-9a-f]{64}$/.test(problemHash) ? problemHash : undefined,
+          part_offset: partOffset, stock_offset: stockOffset, limit: size },
+      });
+      if (data.org_id !== orgId || data.id !== job.id || data.principal_id !== principal ||
+          (data.problem_hash ?? null) !== problemHash || data.result_revision !== revision ||
+          data.part_offset !== partOffset || data.stock_offset !== stockOffset) {
         throw new Error(tr ? "Girdi bağlamı doğrulanamadı." : "The input context could not be verified.");
       }
-      return data.input ?? null;
+      return data;
     },
+    placeholderData: keepPreviousData,
     retry: false,
   });
   const problem = input.data;
   const rules = problem?.rules;
   return <Panel title={tr ? "İş girdisi" : "Job input"}
     description={[job.project_id, job.sale_binding && `${job.sale_binding.sale_id} / v${job.sale_binding.version}`].filter(Boolean).join(" · ")}>
-    {input.isError ? <QueryState error={errMsg(input.error)} retry={() => void input.refetch()} /> : input.isPending ? <QueryState />
-      : !problem ? <Empty>{tr ? "Girdi kaydı bulunamadı." : "No input record is available."}</Empty>
+    {input.isError ? <QueryState error={errMsg(input.error)} retry={() => {
+      if (input.error instanceof ApiError && input.error.status === 409) reloadStatus();
+      void input.refetch();
+    }} /> : !problem ? <QueryState />
+      : !problem.part_total && !problem.stock_total ? <Empty>{tr ? "Girdi kaydı bulunamadı." : "No input record is available."}</Empty>
         : <>
-          <p className="mb-3 text-sm text-muted-foreground">{num(problem.stocks.length)} {t("stocks")} · {num(problem.parts.length)} {t("parts")}</p>
+          <p className="mb-3 text-sm text-muted-foreground">{num(problem.stock_total)} {t("stocks")} · {num(problem.part_total)} {t("parts")}</p>
           {rules && <dl className="builder-totals mb-3">
             {([["kerf", rules.kerf_mm], ["head_trim", rules.head_trim_mm], ["tail_trim", rules.tail_trim_mm], ["min_remnant", rules.min_remnant_mm]] as const)
               .map(([key, value]) => <div key={key}><dt>{t(key)}</dt><dd>{value ?? "—"}</dd></div>)}
           </dl>}
-          {!!problem.stocks.length && <details className="mb-3">
+          {!!problem.stock_total && <details className="mb-3">
             <summary className="text-link">{t("stocks")}</summary>
             <ul className="space-y-2 py-2 text-sm">
               {problem.stocks.map((stock, index) => <li key={index}>
                 {stock.code} · {stock.material} · {stock.length_mm} mm · {stock.quantity == null ? t("unlimited") : num(stock.quantity)}
               </li>)}
             </ul>
+            <DirectoryPagination label={t("stocks")} page={stockPage} size={size} total={problem.stock_total}
+              loading={input.isPlaceholderData} onPageChange={setStockPage} pageNumber />
           </details>}
           <div className="table-wrap" tabIndex={0} role="region" aria-label={t("parts")}>
             <table className="data-table narrow-table">
               <thead><tr>{[t("code"), t("material"), t("length"), t("quantity")].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-              <tbody>{problem.parts.slice((page - 1) * 50, page * 50).map((row, index) => <tr key={index}>
+              <tbody>{problem.parts.map((row, index) => <tr key={index}>
                 <td>{row.code}</td><td>{row.material}</td><td>{row.length_mm}</td><td>{num(row.quantity)}</td>
               </tr>)}</tbody>
             </table>
           </div>
-          <DirectoryPagination label={t("parts")} page={page} size={50} total={problem.parts.length} loading={false} onPageChange={setPage} pageNumber />
+          <DirectoryPagination label={t("parts")} page={partPage} size={size} total={problem.part_total}
+            loading={input.isPlaceholderData} onPageChange={setPartPage} pageNumber />
         </>}
   </Panel>;
 }
@@ -789,8 +817,8 @@ function JobResultPage({ id, orgId, financial, principal }: {
   const amount = financial && k && exactValue(k.material_cost) && k.currency && /^[A-Z]{3}$/.test(k.currency)
     ? money(k.material_cost, k.currency, "amount") : undefined;
   const wideAmount = (amount?.length ?? 0) > 12;
-  const printScope = tr ? "CSV tüm desenleri içerir. XLSX ve PDF tüm planı kapsar. Yalnız açık desen sayfası yazdırılır."
-    : "CSV includes all patterns. XLSX and PDF cover the full plan. Printing covers the current pattern page.";
+  const printScope = tr ? "CSV, XLSX ve PDF tam planı içerir. Yalnız açık desen sayfası yazdırılır."
+    : "CSV, XLSX and PDF include the full plan. Printing covers the current pattern page.";
 
   const cancel = async () => {
     const signal = outgoing.current?.signal;
@@ -825,7 +853,7 @@ function JobResultPage({ id, orgId, financial, principal }: {
             {job.cancel_requested && !terminal && (tr ? "İptal isteği alındı" : "Cancellation requested")}
           </span>}
         </>}
-        actions={<div className="flex max-w-lg flex-wrap items-center gap-2">
+        actions={<div className="report-actions flex max-w-lg flex-wrap items-center gap-2">
           {can("job:cancel") && !terminal && (
             <button className={btn2} onClick={cancel} disabled={cancelling || !!job.cancel_requested} data-testid="cancel-job-btn">
               {t("cancel")}
@@ -833,15 +861,16 @@ function JobResultPage({ id, orgId, financial, principal }: {
           )}
           {plan && <>
             <button className="button button-primary" onClick={() => void exportPlan("csv")}
-              data-testid="export-csv-btn" aria-describedby="output-scope">
-              <Download size={14} />{t("export_csv")}
+              data-testid="export-csv-btn" aria-label={t("export_csv")} aria-describedby="output-scope">
+              <Download size={14} /><span className="min-[651px]:hidden">CSV</span><span className="hidden min-[651px]:inline">{t("export_csv")}</span>
             </button>
             {(["pdf", "xlsx"] as const).map((extension) => <button key={extension} className={btn2}
               aria-describedby="output-scope" onClick={() => void exportPlan(extension)}>{extension.toUpperCase()}</button>)}
             <button className={btn2} onClick={() => {
               if (document.querySelector("#cutting-patterns .pattern-card")) window.print();
-            }} disabled={section !== "#cutting-patterns"} data-testid="print-btn" aria-describedby="output-scope">
-              <Printer size={14} />{t("print_pattern_page")}
+            }} disabled={section !== "#cutting-patterns"} data-testid="print-btn"
+              aria-label={t("print_pattern_page")} aria-describedby="output-scope">
+              <Printer size={14} /><span className="min-[651px]:hidden">{tr ? "Yazdır" : "Print"}</span><span className="hidden min-[651px]:inline">{t("print_pattern_page")}</span>
             </button>
             <p id="output-scope" className="w-full text-xs text-muted-foreground">{printScope}</p>
           </>}
@@ -921,7 +950,8 @@ function JobResultPage({ id, orgId, financial, principal }: {
         </div>
         {section === "#job-input" && <div id="job-input" tabIndex={-1}>
           <p className="result-note notice-info break-all">{revision} · {r.solution_hash}</p>
-          <JobInput job={job} {...{ orgId, financial, principal }} />
+          <JobInput key={`${revision}:${job.problem_hash ?? ""}`} job={job} {...{ orgId, financial, principal }}
+            reloadStatus={() => void jobQuery.refetch()} />
         </div>}
         {section === "#production-handoff" && <div id="production-handoff" tabIndex={-1}>
           <Panel>

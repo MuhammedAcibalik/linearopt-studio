@@ -130,7 +130,7 @@ function ProjectEditor({ id }: { id: string }) {
   const ro = !can("project:write");
 
   return (
-    <div>
+    <div className="project-detail">
       <PageHeader
         title={form.name}
         crumbs={
@@ -174,7 +174,7 @@ function ProjectEditor({ id }: { id: string }) {
           </>
         }
       />
-      <div className="grid items-start gap-4 xl:grid-cols-[1.7fr_1fr]">
+      <div className="project-detail-grid">
         <Panel title={lang === "tr" ? "Proje bilgileri" : "Project information"}>
           <div className="space-y-3">
             <Field label={t("name")}>

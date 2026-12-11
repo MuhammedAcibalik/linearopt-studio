@@ -1,5 +1,7 @@
 # LinearOpt Studio — Proje Durumu
 
+TASK 019-UX-R, proje geçmişinin yerleşimini kapsayıcı genişliğine bağlar. Sonuç çalışma alanı sunucuda tam plan araması ve sayfalı iş girdisi sunar. [Teknik kararlar ve doğrulama kapsamı](program/TASK_019_UX_R.md)
+
 TASK 019-UX, Atelier V3 Corporate çalışma alanı ve üç adımlı düzenleyiciyi mevcut ürün akışlarına uygular. Üretim ve stok rotası mevcut envanter sözleşmelerini kullanır. [Tasarım ve teknik kararlar](program/TASK_019_UX.md). Yerel kabul ve üretim yetkisi ayrı makbuzlara bağlıdır.
 
 TASK 019 çalışması P06-R dondurulmuş tabanı üzerinden kurumsal güvenlik, çalışma zamanı ve ticari hazırlığı geliştirir. Çerezli yazma işlemleri izinli uygulama kaynağına bağlıdır. Yerel abonelik simülasyonu plan haklarını değiştirmez. Ayrılan bellek gözlemi ve ilk doğrulanmış plan telemetrisi ayrı ölçülür. Kabul kapsamı ve dış kapılar [TASK 019 kaydında](program/TASK_019.md), sentetik iş akışı [pilot protokolünde](program/TASK_019_PILOT.md). Üretim yayın kararı dış kapıların kanıtına bağlıdır.

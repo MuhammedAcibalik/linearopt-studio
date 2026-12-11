@@ -44,7 +44,8 @@
       "codex/task-018-p06-final-qualification": false,
       "codex/task-019-commercial-enterprise-readiness": false,
       "codex/task-019-r-release-qualification": false,
-      "codex/task-019-ux-atelier-v3": false
+      "codex/task-019-ux-atelier-v3": false,
+      "codex/task-019-ux-r-final-polish": false
     }
   },
   "rewrites": [

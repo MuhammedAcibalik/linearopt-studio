@@ -63,13 +63,34 @@ export async function auditLayout(page, route, width) {
       if (!visible(el) || el.tagName === "TEXTAREA") return false;
       return /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1;
     }).map(label);
+    const projectTable = document.querySelector('[data-testid="project-history"] .table-wrap');
+    const jobNames = [...(projectTable?.querySelectorAll(".job-link > span") ?? [])].map((element) => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      const box = element.getBoundingClientRect();
+      return { text: element.textContent, width: box.width, height: box.height,
+        lines: new Set([...text.getClientRects()].filter((rect) => rect.width > 0).map((rect) => rect.top)).size,
+        overflow: element.scrollWidth - element.clientWidth };
+    });
+    const history = projectTable ? { width: projectTable.clientWidth, height: projectTable.clientHeight,
+      overflow: projectTable.scrollWidth - projectTable.clientWidth, names: jobNames } : null;
+    const actions = document.querySelector(".report-actions");
+    const reportActions = actions ? { width: actions.clientWidth, height: actions.clientHeight,
+      overflow: actions.scrollWidth - actions.clientWidth,
+      rows: new Set([...actions.querySelectorAll("button")].map((button) => button.offsetTop)).size } : null;
     return { overflow: Math.max(0, document.documentElement.scrollWidth - viewport),
-      components: components.length, controls: controls.length, clipped, small, nestedVertical: scroll };
+      components: components.length, controls: controls.length, clipped, small, nestedVertical: scroll, history, reportActions };
   });
   if (measurements.overflow) issues.push(`document overflow ${measurements.overflow}px`);
   if (measurements.clipped.length) issues.push(`clipped ${measurements.clipped.join(", ")}`);
   if (measurements.small.length) issues.push(`small target ${measurements.small.join(", ")}`);
   if (measurements.nestedVertical.length) issues.push(`nested vertical scroll ${measurements.nestedVertical.join(", ")}`);
+  if (measurements.history?.overflow > 1 || measurements.history?.names.some((name) => name.lines > 3 || name.overflow > 1)) {
+    issues.push("project history squeezes job names or overflows inside its panel");
+  }
+  if (width <= 390 && (measurements.reportActions?.overflow > 1 || measurements.reportActions?.rows > 1)) {
+    issues.push("mobile report actions do not fit in a single row");
+  }
   const checks = { geometry: true, stickyOverlap: false, dialog: null, popover: null, zoom: null };
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   checks.stickyOverlap = await page.evaluate(() => {

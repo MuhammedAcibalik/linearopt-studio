@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 const date = "2026-11-18T10:30:00Z";
 const primary = "fixture-studio";
 const orgs = [
@@ -54,7 +56,7 @@ const stressPatterns = ["remnant", "scrap"].map((kind, index) => {
 const completedJobs = new Map([
   ["j1", {
     patterns: patternItems,
-    problem_hash: "a3bc407aba11",
+    problem_hash: "a3bc".repeat(16),
     result: { status: "FEASIBLE_NOT_PROVEN", best_solver: "HiGHS", kpis, objective_vector: [
       { key: "stock_count", value: 72, proven: true },
       { key: "scrap_length", value: 230400, proven: false },
@@ -120,7 +122,7 @@ export const SignUp = () => widget("Create account");
         if (req.headers.authorization !== "Bearer fixture-only") return json({}, 403);
         const org = orgs.find((o) => o.org_id === req.headers["x-org-id"]) ?? orgs[0];
         const viewer = org.role === "viewer";
-        const jobRoute = /^\/api\/jobs\/([^/]+)\/(status|patterns|cutting-list\.csv)$/.exec(url.pathname);
+        const jobRoute = /^\/api\/jobs\/([^/]+)\/(status|patterns|input|cutting-list\.csv)$/.exec(url.pathname);
         if (req.method === "GET" && jobRoute) {
           const [, id, action] = jobRoute;
           const job = jobs.find((entry) => entry.id === id);
@@ -152,11 +154,37 @@ export const SignUp = () => widget("Create account");
             res.setHeader("Content-Type", "text/csv");
             return res.end("pattern,quantity\n" + patterns.map((p) => `${p.id},${p.repetitions}`).join("\n"));
           }
-          const offset = Number(url.searchParams.get("cursor")?.split(".")[1] ?? 0);
+          const revision = url.searchParams.get("revision");
+          if (revision && revision !== result_revision) return json({ detail: "Cutting plan revision changed" }, 409);
+          if (action === "input") {
+            const part_offset = Number(url.searchParams.get("part_offset") ?? 0);
+            const stock_offset = Number(url.searchParams.get("stock_offset") ?? 0);
+            const limit = Number(url.searchParams.get("limit") ?? 50);
+            const inputParts = Array.from({ length: 120 }, (_, index) => ({
+              code: index ? `CUT-${index + 1000}` : "A120", material: "AL", length_mm: 2400, quantity: 2,
+            }));
+            const inputStocks = Array.from({ length: 52 }, (_, index) => ({
+              code: `STOCK-${index + 1000}`, material: "AL", length_mm: 6000, quantity: 4,
+            }));
+            return json({ id, org_id: org.org_id, principal_id: "u1", result_revision, part_offset, stock_offset,
+              problem_hash: completed.problem_hash, rules: {}, part_total: inputParts.length, stock_total: inputStocks.length,
+              parts: inputParts.slice(part_offset, part_offset + limit), stocks: inputStocks.slice(stock_offset, stock_offset + limit),
+            });
+          }
+          const q = url.searchParams.get("q")?.trim() ?? "";
+          const term = q.toLowerCase();
+          const matches = !q ? patterns : patterns.filter((item) =>
+            [item.id, item.stock, ...Object.keys(item.counts)].some((value) => value.toLowerCase().includes(term)));
+          const scope = q ? "." + createHash("sha256").update(q).digest("hex").slice(0, 16) : "";
+          const cursor = url.searchParams.get("cursor");
+          const offset = Number(cursor?.split(".")[1] ?? 0);
+          if (cursor && (cursor !== result_revision + "." + offset + scope || offset >= matches.length)) {
+            return json({ detail: "Pattern cursor no longer matches this result" }, 409);
+          }
           const limit = Number(url.searchParams.get("limit") ?? 32);
           const end = offset + limit;
-          const next_cursor = end < patterns.length ? result_revision + "." + end : null;
-          return json({ items: patterns.slice(offset, end), offset, total: patterns.length, next_cursor, result_revision });
+          const next_cursor = end < matches.length ? result_revision + "." + end + scope : null;
+          return json({ items: matches.slice(offset, end), offset, total: matches.length, next_cursor, result_revision });
         }
         switch (url.pathname) {
           case "/api/jobs/j1": return json({ id: "j1", org_id: org.org_id, problem_hash: completedJobs.get("j1").problem_hash,
