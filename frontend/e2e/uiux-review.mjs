@@ -894,7 +894,7 @@ try {
     await expect(page.getByRole("table", { name: "" })).toContainText("A120");
     const inputs = page.locator("#job-input");
     await expect(inputs.locator("tbody tr")).toHaveCount(50);
-    await inputs.getByRole("navigation", { name: "Parts", exact: true }).getByRole("button", { name: "Next" }).click();
+    await inputs.getByRole("navigation", { name: "Required parts", exact: true }).getByRole("button", { name: "Next" }).click();
     await expect(inputs.locator("tbody")).toContainText("CUT-1050");
     await expect(inputs.locator("tbody")).not.toContainText("A120");
     const inputRoute = (url) => url.pathname === "/api/jobs/j1/input";
