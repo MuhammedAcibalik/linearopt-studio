@@ -475,6 +475,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs/{jid}/input": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Job Input */
+        get: operations["job_input_api_jobs__jid__input_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs/{jid}/patterns": {
         parameters: {
             query?: never;
@@ -1298,6 +1315,32 @@ export interface components {
              * @default 30
              */
             time_limit_s?: number;
+        };
+        /** JobInputPageOut */
+        JobInputPageOut: {
+            /** Id */
+            id: string;
+            /** Org Id */
+            org_id: string;
+            /** Part Offset */
+            part_offset: number;
+            /** Part Total */
+            part_total: number;
+            /** Parts */
+            parts: components["schemas"]["ProblemPartOut"][];
+            /** Principal Id */
+            principal_id: string;
+            /** Problem Hash */
+            problem_hash?: string | null;
+            /** Result Revision */
+            result_revision: string | null;
+            rules: components["schemas"]["ProblemRulesOut"];
+            /** Stock Offset */
+            stock_offset: number;
+            /** Stock Total */
+            stock_total: number;
+            /** Stocks */
+            stocks: components["schemas"]["ProblemStockOut"][];
         };
         /** JobKpisOut */
         JobKpisOut: {
@@ -5387,12 +5430,105 @@ export interface operations {
             };
         };
     };
+    job_input_api_jobs__jid__input_get: {
+        parameters: {
+            query?: {
+                part_offset?: number;
+                stock_offset?: number;
+                limit?: number;
+                problem_hash?: string | null;
+                revision?: string | null;
+            };
+            header?: never;
+            path: {
+                jid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobInputPageOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorOut"];
+                };
+            };
+        };
+    };
     job_patterns_api_jobs__jid__patterns_get: {
         parameters: {
             query?: {
                 limit?: number;
                 cursor?: string | null;
                 revision?: string | null;
+                /** @description Literal case-insensitive match on pattern, stock or part code */
+                q?: string;
             };
             header?: never;
             path: {

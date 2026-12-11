@@ -628,7 +628,7 @@ def test_every_protected_route_rejects_missing_sessions(api, monkeypatch):
         ("GET","/solvers",None),("GET","/jobs",None),("POST","/jobs",{"problem":SMALL}),
         ("GET","/jobs/job-A",None),("POST","/jobs/job-A/cancel",None),("GET","/jobs/job-A/cutting-list.csv",None),
         ("GET","/jobs/job-A/cutting-report.xlsx",None),("GET","/jobs/job-A/cutting-report.pdf",None),
-        ("GET","/jobs/job-A/status",None),("GET","/jobs/job-A/patterns",None),
+        ("GET","/jobs/job-A/status",None),("GET","/jobs/job-A/patterns",None),("GET","/jobs/job-A/input",None),
         ("GET","/team",None),("POST","/team/invite",{"email":"new@example.com","role":"viewer"}),
         ("DELETE","/team/invitations/foreign",None),("PATCH","/team/membership-A-owner",{"role":"viewer"}),
         ("DELETE","/team/membership-A-owner",None),("GET","/admin/ops",None),("GET","/admin/metrics",None),

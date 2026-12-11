@@ -66,6 +66,22 @@ def test_large_result_routes(api, case, count, code_char, threshold, record_prop
     assert status.json()["result"].get("plan") is None
     assert len(status.content) < 4096
     no_money(status.json())
+    revision = status.json()["result_revision"]
+    last = api.client.get(path + "/patterns", params={"revision": revision, "q": f"p{count-1:05d}"},
+                          headers=viewer)
+    assert last.status_code == 200
+    assert [item["id"] for item in last.json()["items"]] == [f"P{count-1:05d}"]
+    assert last.json()["total"] == 1 and last.json()["result_revision"] == revision
+    record_property(f"last_match_page_bytes_{case}", len(last.content))
+    started = time.monotonic()
+    input_page = api.client.get(path + "/input", params={"revision": revision}, headers=viewer)
+    record_property(f"bounded_input_page_s_{case}", round(time.monotonic() - started, 4))
+    record_property(f"bounded_input_page_bytes_{case}", len(input_page.content))
+    assert input_page.status_code == 200 and len(input_page.content) < 4096
+    assert input_page.headers["cache-control"] == "private, no-store"
+    assert input_page.json()["result_revision"] == revision
+    assert "result" not in input_page.json() and "canonical" not in input_page.json()
+    no_money(input_page.json())
     listing = api.client.get("/api/jobs?compact=true", headers=viewer)
     assert listing.status_code == 200 and original > len(listing.content)
     no_money(listing.json())
@@ -96,6 +112,93 @@ def test_large_result_routes(api, case, count, code_char, threshold, record_prop
     assert len(rows) == count
     assert (rows[0]["pattern"], rows[-1]["pattern"]) == ("P00000", f"P{count-1:05d}")
     assert rows[-1]["part_length_mm"] == "99.99" and str(CENTS) not in str(rows[0])
+
+
+def test_full_plan_search_binds_filter_and_revision(api):
+    job = financial_job("A", "search-plan", "project-A")
+    job.pop("idempotency_key")
+    pattern = job["result"]["plan"]["patterns"][0]
+    plan = [{**deepcopy(pattern), "id": f"P{i:03d}"} for i in range(70)]
+    for item in plan[-3:]:
+        item["stock"] = "LAST[1]"
+        item["counts"] = {"PIECE+2": 1}
+    plan[-1].pop("counts")
+    plan[-1]["segments"][0]["part"] = "PIECE+2"
+    job["result"]["plan"]["patterns"] = plan
+    api.db.jobs.insert_one(job)
+    path = "/api/jobs/search-plan"
+    viewer = api.headers("viewer")
+    revision = api.client.get(path + "/status", headers=viewer).json()["result_revision"]
+
+    def request(q, **params):
+        return api.client.get(path + "/patterns", params={"q": q, "revision": revision, "limit": 2, **params},
+                              headers=viewer)
+
+    for q in ("last[1]", "piece+2"):
+        first = request(q)
+        assert first.status_code == 200 and first.json()["total"] == 3
+        assert [row["id"] for row in first.json()["items"]] == ["P067", "P068"]
+        cursor = first.json()["next_cursor"]
+        second = request(q, cursor=cursor)
+        assert second.json()["total"] == 3 and second.json()["offset"] == 2
+        assert [row["id"] for row in second.json()["items"]] == ["P069"]
+        assert second.json()["next_cursor"] is None
+        no_money(second.json())
+        assert request("P06", cursor=cursor).status_code == 409
+        assert request("", cursor=cursor).status_code == 409
+    assert request("P069").json()["total"] == 1
+    assert request(".*").json()["items"] == []
+    assert request("absent").json()["total"] == 0
+    assert request("x" * 65).status_code == 422
+    assert request("\x00").status_code == 422
+    assert api.client.get(path + "/patterns", params={"q": "P069"}, headers=viewer).status_code == 422
+    assert api.client.get(path + "/patterns", params={"q": "P069", "revision": revision},
+                          headers=api.headers("foreign", "B")).status_code == 404
+    api.db.jobs.update_one({"id": "search-plan"}, {"$inc": {"execution_generation": 1}})
+    assert request("last[1]", cursor=cursor).status_code == 409
+    assert request("last[1]").status_code == 409
+    api.db.jobs.update_one({"id": "search-plan"}, {"$set": {"result.verification.valid": False}})
+    assert request("last[1]").status_code == 409
+
+
+def test_job_input_projects_pages_and_rejects_stale_context(api):
+    job = financial_job("A", "paged-input", "project-A")
+    job.pop("idempotency_key")
+    fingerprint = "a" * 64
+    job["problem_hash"] = fingerprint
+    job["result"]["problem_hash"] = fingerprint
+    job["pricing_status"] = "complete"
+    job["input"]["parts"] = [{"code": f"P{i:03d}", "length_mm": "200", "quantity": 1} for i in range(130)]
+    job["input"]["stocks"] = [{"code": f"S{i:03d}", "length_mm": "6000", "unit_cost": "42.00"} for i in range(101)]
+    api.db.jobs.insert_one(job)
+    owner, viewer = api.headers(), api.headers("viewer")
+    path = "/api/jobs/paged-input"
+    revision = api.client.get(path + "/status", headers=owner).json()["result_revision"]
+    params = {"revision": revision, "part_offset": 100, "stock_offset": 50}
+    endpoint = path + "/input"
+    response = api.client.get(endpoint, params={**params, "problem_hash": fingerprint}, headers=owner)
+    assert response.status_code == 200 and len(response.content) < 30_000
+    page = response.json()
+    status = api.client.get("/api/me", headers=owner).json()
+    assert (page["id"], page["org_id"], page["principal_id"]) == ("paged-input", "A", status["user"]["user_id"])
+    assert page["part_total"] == 130 and page["stock_total"] == 101
+    assert page["part_offset"] == 100 and page["stock_offset"] == 50
+    assert (page["parts"][0]["code"], page["parts"][-1]["code"]) == ("P100", "P129")
+    assert len(page["stocks"]) == 50 and page["stocks"][0]["unit_cost"] == "42.00"
+    assert page["problem_hash"] == fingerprint and page["result_revision"] == revision
+    assert "result" not in page and "canonical" not in page and "events" not in page
+    plain = api.client.get(endpoint, params=params, headers=viewer)
+    assert plain.status_code == 200 and plain.json()["principal_id"] != page["principal_id"]
+    no_money(plain.json())
+    assert api.client.get(endpoint, params={"problem_hash": fingerprint}, headers=viewer).status_code == 403
+    assert api.client.get(endpoint, params={"problem_hash": "b" * 64}, headers=owner).status_code == 409
+    assert api.client.get(endpoint, params={"limit": 51}, headers=owner).status_code == 422
+    assert api.client.get(endpoint, params=params, headers=api.headers("foreign", "B")).status_code == 404
+    assert api.client.get(endpoint, headers=api.headers("foreign", "A")).status_code == 404
+    api.db.jobs.update_one({"id": "paged-input"}, {"$inc": {"execution_generation": 1}})
+    assert api.client.get(endpoint, params=params, headers=owner).status_code == 409
+    api.db.jobs.update_one({"id": "paged-input"}, {"$set": {"result.problem_hash": "f" * 64}})
+    assert api.client.get(endpoint, headers=viewer).status_code == 409
 
 
 def test_page_byte_budget_does_not_skip_the_next_pattern(api):

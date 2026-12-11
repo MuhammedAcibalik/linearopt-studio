@@ -490,6 +490,21 @@ class JobPatternPageOut(BaseModel):
     next_cursor: Optional[str] = None
 
 
+class JobInputPageOut(BaseModel):
+    id: str
+    org_id: str
+    principal_id: str
+    problem_hash: str | None = None
+    result_revision: str | None
+    part_offset: int
+    stock_offset: int
+    part_total: int
+    stock_total: int
+    parts: list[ProblemPartOut]
+    stocks: list[ProblemStockOut]
+    rules: ProblemRulesOut
+
+
 class JobSummaryOut(BaseModel):
     id: str
     name: str

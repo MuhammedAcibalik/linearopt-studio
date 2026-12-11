@@ -1,6 +1,8 @@
 import csv
 import io
 import os
+import re
+from hashlib import sha256
 from typing import Annotated, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -19,7 +21,7 @@ from order_binding import OrderSelection, submit_order_job
 from throttling import Throttle
 
 from core import Principal, Repo, audit, db, now_iso, require
-from openapi_models import ERROR_RESPONSES, JobListOut, JobOut, JobPatternPageOut, JobStatusOut, SolversOut
+from openapi_models import ERROR_RESPONSES, JobInputPageOut, JobListOut, JobOut, JobPatternPageOut, JobStatusOut, SolversOut
 from optimization import hub
 from optimization.canonical import InvalidInput, ProblemIn, UnsupportedConstraint, canonicalize
 import presentation
@@ -31,8 +33,18 @@ LEGACY_RESPONSE_LIMIT = 8 * 1024 * 1024
 PAGE_TARGET = 512 * 1024
 PAGE_LIMIT = 4 * 1024 * 1024
 MAX_PAGE_PATTERNS = 32
+MAX_INPUT_ROWS = 50
 ResultRevision = Annotated[str | None, Query(pattern=r"^[0-9a-f]{24}$")]
-PATTERN_ARRAY = {"$cond": [{"$isArray": "$result.plan.patterns"}, "$result.plan.patterns", []]}
+
+
+def _stored_array(path):
+    return {"$cond": [{"$isArray": path}, path, []]}
+
+
+PATTERN_ARRAY = _stored_array("$result.plan.patterns")
+RESULT_IDENTITY = {"state": 1, "problem_hash": 1, "canonical.hash": 1, "result.problem_hash": 1,
+                   "result.solution_hash": 1, "result.status": 1, "result.verification.valid": 1,
+                   "execution_generation": 1, "completed_at": 1}
 PRICE_INPUT = {"pricing_status": 1, "input.stocks": 1}
 PRICE_KPIS = {"result.kpis.material_cost": 1, "result.kpis.currency": 1, "result.kpis.cost_units": 1}
 OMIT_INPUT = ["input.parts", "input.rules", "input.constraints", "input.objectives", "input.currency"]
@@ -218,20 +230,56 @@ def _bounded_json(data, limit, detail):
     return response
 
 
-async def _pattern_slice(repo, jid, offset, limit, *, pricing=False):
-    price_fields = {**PRICE_INPUT, **PRICE_KPIS} if pricing else {}
+async def _job_projection(repo, jid, projection):
     async with await repo.c.aggregate([
         {"$match": repo._q({"id": jid})},
-        {"$project": {"_id": 0, "total": {"$size": PATTERN_ARRAY}, "patterns": {"$slice": [PATTERN_ARRAY, offset, limit]},
-                      "state": 1, "problem_hash": 1, "canonical.hash": 1, "result.problem_hash": 1,
-                      "result.solution_hash": 1, "result.status": 1, "result.verification.valid": 1,
-                      "execution_generation": 1, "completed_at": 1, **price_fields}},
+        {"$project": {"_id": 0, **projection}},
     ]) as cursor:
         docs = await cursor.to_list(1)
     if not docs:
         raise HTTPException(404, "Not found")
-    page = docs[0]
+    return docs[0]
+
+
+def _matching_patterns(q):
+    regex = {"$literal": re.escape(q)}
+
+    def matches(path):
+        return {"$regexMatch": {
+            "input": {"$convert": {"input": path, "to": "string", "onError": "", "onNull": ""}},
+            "regex": regex, "options": "i",
+        }}
+
+    counts = {"$objectToArray": {"$cond": [
+        {"$eq": [{"$type": "$$pattern.counts"}, "object"]}, "$$pattern.counts", {},
+    ]}}
+    return {"$filter": {"input": PATTERN_ARRAY, "as": "pattern", "cond": {"$or": [
+        matches("$$pattern.id"),
+        matches("$$pattern.stock"),
+        {"$let": {"vars": {"counts": counts}, "in": {"$cond": [
+            {"$gt": [{"$size": "$$counts"}, 0]},
+            {"$anyElementTrue": [{"$map": {"input": "$$counts", "as": "part", "in": matches("$$part.k")}}]},
+            {"$anyElementTrue": [{"$map": {"input": _stored_array("$$pattern.segments"), "as": "segment",
+                                         "in": matches("$$segment.part")}}]},
+        ]}}},
+    ]}}}
+
+
+async def _pattern_slice(repo, jid, offset, limit, *, pricing=False, q=""):
+    projection = {**RESULT_IDENTITY, "total": {"$size": PATTERN_ARRAY}}
+    if pricing:
+        projection.update(PRICE_INPUT)
+        projection.update(PRICE_KPIS)
+    if q:
+        projection["filtered"] = {"$let": {"vars": {"matches": _matching_patterns(q)}, "in": {
+            "total": {"$size": "$$matches"}, "patterns": {"$slice": ["$$matches", offset, limit]},
+        }}}
+    else:
+        projection["patterns"] = {"$slice": [PATTERN_ARRAY, offset, limit]}
+    page = await _job_projection(repo, jid, projection)
     page["result_revision"] = presentation.result_revision(page, repo.org, jid, page["total"])
+    if q:
+        page.update(page.pop("filtered"))
     if page["result_revision"] is None:
         page.update(total=0, patterns=[])
     return page
@@ -245,16 +293,22 @@ def require_result_revision(expected, actual):
 @router.get("/jobs/{jid}/patterns", responses={200: {"model": JobPatternPageOut}, **ERROR_RESPONSES})
 async def job_patterns(jid: str, p: Principal = Depends(require("job:read")),
                        limit: int = Query(MAX_PAGE_PATTERNS, ge=1, le=MAX_PAGE_PATTERNS),
-                       cursor: Optional[str] = Query(None, pattern=r"^[0-9a-f]{24}\.[1-9][0-9]{0,8}$"),
-                       revision: ResultRevision = None):
-    version, _, index = cursor.partition(".") if cursor else ("", "", "0")
+                       cursor: Optional[str] = Query(None, pattern=r"^[0-9a-f]{24}\.[1-9][0-9]{0,8}(\.[0-9a-f]{16})?$"),
+                       revision: ResultRevision = None,
+                       q: str = Query("", max_length=64, pattern=r"^[^\x00]*$",
+                                      description="Literal case-insensitive match on pattern, stock or part code")):
+    q = q.strip()
+    if q and revision is None:
+        raise HTTPException(422, "Result revision is required for pattern search")
+    version, index, *cursor_filter = cursor.split(".") if cursor else ("", "0")
+    filter_id = [sha256(q.encode()).hexdigest()[:16]] if q else []
     offset = int(index)
     financial = p.can("cost:read")
-    page = await _pattern_slice(Repo("jobs", p), jid, offset, limit, pricing=financial)
+    page = await _pattern_slice(Repo("jobs", p), jid, offset, limit, pricing=financial, q=q)
     priced = financial and presentation.job_price_coverage(page) == "complete"
     snapshot = page["result_revision"]
     require_result_revision(revision, snapshot)
-    if cursor and (version != snapshot or offset >= page["total"]):
+    if cursor and (version != snapshot or cursor_filter != filter_id or offset >= page["total"]):
         raise HTTPException(409, "Pattern cursor no longer matches this result")
     items = []
     used_bytes = 0
@@ -268,9 +322,44 @@ async def job_patterns(jid: str, p: Principal = Depends(require("job:read")),
         used_bytes += pattern_bytes
         items.append(pattern)
     end = offset + len(items)
+    next_cursor = ".".join([snapshot, str(end), *filter_id]) if end < page["total"] else None
     return _bounded_json({"items": items, "total": page["total"], "offset": offset,
-                          "result_revision": snapshot, "next_cursor": f"{snapshot}.{end}" if end < page["total"] else None},
+                          "result_revision": snapshot, "next_cursor": next_cursor},
                          PAGE_LIMIT, "Pattern page exceeds the response limit")
+
+
+@router.get("/jobs/{jid}/input", responses={200: {"model": JobInputPageOut}, **ERROR_RESPONSES})
+async def job_input(jid: str, p: Principal = Depends(require("job:read")),
+                    part_offset: int = Query(0, ge=0, le=999_999_999),
+                    stock_offset: int = Query(0, ge=0, le=999_999_999),
+                    limit: int = Query(MAX_INPUT_ROWS, ge=1, le=MAX_INPUT_ROWS),
+                    problem_hash: str | None = Query(None, pattern=r"^[0-9a-f]{64}$"),
+                    revision: ResultRevision = None):
+    financial = p.can("cost:read")
+    if problem_hash is not None and not financial:
+        raise HTTPException(403, "Problem hash requires cost:read")
+    parts, stocks = _stored_array("$input.parts"), _stored_array("$input.stocks")
+    job = await _job_projection(Repo("jobs", p), jid, {
+        **RESULT_IDENTITY, "id": 1, "org_id": 1, "pricing_status": 1, "input.rules": 1,
+        "part_total": {"$size": parts}, "stock_total": {"$size": stocks},
+        "parts": {"$slice": [parts, part_offset, limit]}, "stocks": {"$slice": [stocks, stock_offset, limit]},
+        "pattern_count": {"$size": PATTERN_ARRAY},
+    })
+    if not presentation.matches_job_input(job) or (problem_hash is not None and problem_hash != job.get("problem_hash")):
+        raise HTTPException(409, "Job input fingerprint changed")
+    snapshot = presentation.result_revision(job, p.org_id, jid, job["pattern_count"])
+    require_result_revision(revision, snapshot)
+    inputs = presentation.problem({
+        "parts": job["parts"], "stocks": job["stocks"], "rules": (job.get("input") or {}).get("rules"),
+    }, financial, legacy_prices="pricing_status" not in job)
+    view = {key: inputs[key] for key in ("parts", "stocks", "rules")}
+    if financial:
+        view["problem_hash"] = job.get("problem_hash")
+    return _bounded_json({
+        **view, "id": job["id"], "org_id": job["org_id"], "principal_id": p.user_id,
+        "result_revision": snapshot, "part_total": job["part_total"], "stock_total": job["stock_total"],
+        "part_offset": part_offset, "stock_offset": stock_offset,
+    }, PAGE_LIMIT, "Job input page exceeds the response limit")
 
 
 @router.post("/jobs/{jid}/cancel", responses={200: {"model": JobOut}, **ERROR_RESPONSES})

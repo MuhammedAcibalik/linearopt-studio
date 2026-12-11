@@ -1719,6 +1719,92 @@
         "title": "JobIn",
         "type": "object"
       },
+      "JobInputPageOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "part_offset": {
+            "title": "Part Offset",
+            "type": "integer"
+          },
+          "part_total": {
+            "title": "Part Total",
+            "type": "integer"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemPartOut"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "principal_id": {
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "problem_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem Hash"
+          },
+          "result_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Revision"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/ProblemRulesOut"
+          },
+          "stock_offset": {
+            "title": "Stock Offset",
+            "type": "integer"
+          },
+          "stock_total": {
+            "title": "Stock Total",
+            "type": "integer"
+          },
+          "stocks": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemStockOut"
+            },
+            "title": "Stocks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "org_id",
+          "principal_id",
+          "result_revision",
+          "part_offset",
+          "stock_offset",
+          "part_total",
+          "stock_total",
+          "parts",
+          "stocks",
+          "rules"
+        ],
+        "title": "JobInputPageOut",
+        "type": "object"
+      },
       "JobKpisOut": {
         "properties": {
           "cost_units": {
@@ -10231,6 +10317,175 @@
         "summary": "Export Cutting Report"
       }
     },
+    "/api/jobs/{jid}/input": {
+      "get": {
+        "operationId": "job_input_api_jobs__jid__input_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jid",
+            "required": true,
+            "schema": {
+              "title": "Jid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "part_offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 999999999,
+              "minimum": 0,
+              "title": "Part Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stock_offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 999999999,
+              "minimum": 0,
+              "title": "Stock Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "problem_hash",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Problem Hash"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{24}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobInputPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Job Input"
+      }
+    },
     "/api/jobs/{jid}/patterns": {
       "get": {
         "operationId": "job_patterns_api_jobs__jid__patterns_get",
@@ -10263,7 +10518,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "pattern": "^[0-9a-f]{24}\\.[1-9][0-9]{0,8}$",
+                  "pattern": "^[0-9a-f]{24}\\.[1-9][0-9]{0,8}(\\.[0-9a-f]{16})?$",
                   "type": "string"
                 },
                 {
@@ -10288,6 +10543,20 @@
                 }
               ],
               "title": "Revision"
+            }
+          },
+          {
+            "description": "Literal case-insensitive match on pattern, stock or part code",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Literal case-insensitive match on pattern, stock or part code",
+              "maxLength": 64,
+              "pattern": "^[^\\x00]*$",
+              "title": "Q",
+              "type": "string"
             }
           }
         ],
