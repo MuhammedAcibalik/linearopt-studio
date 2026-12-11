@@ -818,7 +818,7 @@ function JobResultPage({ id, orgId, financial, principal }: {
     ? money(k.material_cost, k.currency, "amount") : undefined;
   const wideAmount = (amount?.length ?? 0) > 12;
   const printScope = tr ? "CSV, XLSX ve PDF tam planı içerir. Yalnız açık desen sayfası yazdırılır."
-    : "CSV, XLSX and PDF include the full plan. Printing covers the current pattern page.";
+    : "CSV, XLSX and PDF include all patterns. Printing covers the current page.";
 
   const cancel = async () => {
     const signal = outgoing.current?.signal;
