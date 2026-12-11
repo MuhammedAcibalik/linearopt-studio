@@ -879,6 +879,11 @@ try {
     await checkCatalog({ page, origin, evidence, capture: phase === "after", events, metrics, scans, cdp });
     assert.equal(scans.length, 37);
     cases.push("bounded_catalog_search_cancellation_selection_and_workspace_isolation");
+    await page.goto(`${origin}/app/production`);
+    await expect(page.getByTestId("empty-state")).toContainText("There are no records on this page.");
+    await expect(page.getByTestId("production-orders")).toHaveCount(0);
+    await page.getByTestId("workspace-switcher").click();
+    await page.getByTestId("workspace-option-fixture-studio").click();
     await open("production");
     await page.getByRole("link", { name: "Open plan", exact: true }).press("Enter");
     await expect(page.locator("#production-handoff")).toBeFocused();
