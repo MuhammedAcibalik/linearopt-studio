@@ -148,6 +148,7 @@ try {
       await expect(page.locator(".pattern-card")).toHaveCount(4);
       await page.getByRole("combobox", { name: "Patterns per page" }).selectOption("32");
       await expect(page.getByTestId("pattern-P32")).toBeVisible();
+      await expect(page.locator("#cutting-patterns svg defs pattern")).toHaveCount(1);
     });
   }
   cases.push("dashboard_to_builder", "bulk_paste_600_and_bounded_rows", "large_input_edit", "patterns_render");

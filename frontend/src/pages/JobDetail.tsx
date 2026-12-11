@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Check, Clock3, Download, Printer, Search, ShieldCheck, ZoomIn, ZoomOut } from "lucide-react";
 import { Empty, Field, Kpi, PageHeader, Panel, QueryState, inp } from "@/components/Common";
-import { CuttingBar, KIND_LABEL, Legend, SegmentDetails } from "@/components/CuttingPattern";
+import { CuttingBar, CuttingPatternHatch, KIND_LABEL, Legend, SegmentDetails } from "@/components/CuttingPattern";
 import { DirectoryPagination } from "@/components/DirectoryPagination";
 import { statusLabel, StatusBadge } from "@/components/StatusBadge";
 import { api, download, errMsg } from "@/lib/api";
@@ -428,6 +428,7 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
   const tr = lang === "tr";
   const [params] = useSearchParams();
   const [size, setSize] = useState(params.get("patternPageSize") === "32" ? 32 : 4);
+  const remnantPatternId = useId();
   const [zoom, setZoom] = useState(1);
   const [filter, setFilter] = useState("");
   const [activePattern, setActivePattern] = useState<string | null>(null);
@@ -551,7 +552,7 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
                 </div>
               )}
             </div>
-            <CuttingBar pattern={p} zoom={zoom} />
+            <CuttingBar pattern={p} zoom={zoom} remnantPatternId={remnantPatternId} />
             <button type="button" className="text-link no-print mt-1 min-h-9 text-xs"
               aria-expanded={activePattern === p.id} onClick={() => setActivePattern(activePattern === p.id ? null : p.id)}>
               {tr ? "Kesim ölçüleri" : "Segment measurements"} <span className="sr-only">{p.id}</span>
@@ -578,6 +579,7 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
       )}
       </div>
     </Panel>
+    <CuttingPatternHatch id={remnantPatternId} />
     </div>
   );
 };

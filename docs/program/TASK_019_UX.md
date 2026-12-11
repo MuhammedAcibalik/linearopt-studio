@@ -6,7 +6,7 @@ Onaylı görsel kaynak `812a60d3f4711b1ccde0aea43a05466eff39c9918e37e2677559023d
 
 - Ortak kabuk, renkler, kontroller ve yüzeyler mevcut CSS ve React bileşenlerinde değiştirildi. Prototipin önceki temalarını ve gömülü vakalarını ürün paketine dahil etmek ek CSS ve JavaScript yükü oluşturacaktı. Ortak değişkenler ve doğrudan SVG aktarımı aynı rolü daha küçük kapsamda üstleniyor.
 - Düzenleyici üç görünüm arasında aynı form durumunu kullanıyor. Hata alanı görünür adıma açılıyor. Mevcut dosya önizlemesi, geri alma, sayfalama, sipariş revizyonu ve idempotency kuralları yürürlükte.
-- Kesim workspace’i fiziksel doğrulamayı, iş aşamasını ve matematiksel kanıtı ayrı gösteriyor. İlk açılışta dört desen yükleniyor. Kullanıcı 32 desene kadar seçim yapabiliyor. Sayfa filtresi yalnız açık sayfayı etkiliyor. CSV, XLSX ve PDF, sunucunun revizyon bağlı tam plan çıktılarıdır.
+- Kesim workspace’i fiziksel doğrulamayı, iş aşamasını ve matematiksel kanıtı ayrı gösteriyor. İlk açılışta dört desen yükleniyor. Kullanıcı 32 desene kadar seçim yapabiliyor. Artık taraması desen sayfası başına bir SVG tanımı kullanıyor. Sayfa filtresi yalnız açık sayfayı etkiliyor. CSV, XLSX ve PDF, sunucunun revizyon bağlı tam plan çıktılarıdır.
 - Üretim ve stok rotası, izinli envanter listelerini mevcut uçlardan okuyor. Müşteri ve sipariş mutasyonları ortak sipariş bileşeninde, stok alımı katalogda, rezervasyon ve tüketim bağlı sonuç revizyonunda yürütülüyor.
 - Girdi ve revizyon sekmesi, kullanıcı açtığında mevcut iş detayını okuyor. API’nin boyut sınırı ve tenant kapsamı yürürlükte. Büyük kayıtlar için sunucu hatası gösteriliyor. İş durumu ve desen istekleri ayrı tutuluyor.
 

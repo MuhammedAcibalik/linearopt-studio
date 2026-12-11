@@ -185,7 +185,7 @@
 .material-drawing { min-width: 0; }
 .material-drawing svg { display: block; width: 100%; height: auto; }
 .material-drawing figcaption { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid #527084; padding-top: 9px; font-size: 9px; letter-spacing: .95px; text-transform: uppercase; }
-.workspace-hero { display: grid; grid-template-columns: 1.06fr 1fr; align-items: center; gap: 35px; margin-bottom: 20px; min-height: 318px; padding: 30px 32px; }
+.workspace-hero { display: grid; grid-template-columns: 1.06fr 1fr; align-items: center; gap: 35px; margin-bottom: 20px; min-height: 318px; padding: 30px 32px 34px; }
 .workspace-hero h2 { max-width: 480px; margin-block: 12px; font-size: 35px; line-height: 1.16; font-weight: 570; letter-spacing: -1.45px; }
 .workspace-hero p:not(.page-kicker), .auth-side p:not(.page-kicker) { max-width: 43ch; color: var(--light-muted); line-height: 1.65; }
 .workspace-hero .button { background: transparent; border-color: #8da8bb; color: var(--light-ink); }
@@ -293,7 +293,7 @@
 .pattern-track { position: relative; }
 .pattern-svg { display: block; height: 40px; border-radius: 4px; outline: 1px solid #9dafbe; }
 .pattern-labels { position: absolute; inset: 0; line-height: 40px; font-size: 11px; color: #1e3a50; font-weight: 600; pointer-events: none; }
-.pattern-card { padding: 12px 0; border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 9rem; }
+.pattern-card { padding: 4px 0 12px; border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 9rem; }
 .pattern-scroll { width: 100%; }
 .segment-field { display: none; }
 .segment-number { white-space: nowrap; }

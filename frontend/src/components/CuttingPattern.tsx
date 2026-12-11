@@ -1,4 +1,4 @@
-import { memo, useId, useState } from "react";
+import { memo, useState } from "react";
 import { useI18n, type Lang } from "@/lib/i18n";
 import type { CuttingPatternData, SegmentKind } from "@/types/api";
 
@@ -60,17 +60,27 @@ export const Legend = () => {
 export interface CuttingBarProps {
   pattern: Pick<CuttingPatternData, "id" | "stock_length" | "segments">;
   zoom?: number;
+  remnantPatternId: string;
 }
 
-export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1 }: CuttingBarProps) {
+export function CuttingPatternHatch({ id }: { id: string }) {
+  return <svg className="absolute" width="0" height="0" aria-hidden="true">
+    <defs>
+      <pattern id={id} patternUnits="userSpaceOnUse" width="1" height="6">
+        <path d="M0 0h1v6H0z" fill={FILL.remnant} />
+        <path d="M0 6L1 0" stroke="#eee0c5" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      </pattern>
+    </defs>
+  </svg>;
+}
+
+export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1, remnantPatternId }: CuttingBarProps) {
   const { lang, mm } = useI18n();
   const stockLength = pattern.stock_length;
   const barHeight = 40;
-  const hatch = useId();
   // Large integer viewBox coordinates can saturate the browser's layout units.
   const percent = (units: number) => units / stockLength * 100;
   const label = lang === "tr" ? `Desen ${pattern.id}, stok uzunluğu ${mm(stockLength)}` : `Pattern ${pattern.id}, stock length ${mm(stockLength)}`;
-  const hasRemnant = pattern.segments.some(segment => segment.kind === "remnant");
 
   return (
     <div
@@ -87,14 +97,8 @@ export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1 }: Cuttin
         role="img" aria-label={label}
         width="100%" height={barHeight}
       >
-        {hasRemnant && <defs>
-          <pattern id={hatch} patternUnits="userSpaceOnUse" width="1" height="6">
-            <path d="M0 0h1v6H0z" fill={FILL.remnant} />
-            <path d="M0 6L1 0" stroke="#eee0c5" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-          </pattern>
-        </defs>}
         {pattern.segments.map((s, i) => {
-          const fill = s.kind === "part" ? partColor(s.part ?? "") : s.kind === "remnant" ? `url(#${hatch})` : FILL[s.kind];
+          const fill = s.kind === "part" ? partColor(s.part ?? "") : s.kind === "remnant" ? `url(#${remnantPatternId})` : FILL[s.kind];
           return (
             <rect
               key={i}
