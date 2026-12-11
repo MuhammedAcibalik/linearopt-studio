@@ -16,7 +16,7 @@ export const PageHeader = ({ title, subtitle, actions, crumbs, eyebrow }: PageHe
     <header className="page-header">
       <div className="min-w-0">
         {crumbs && <nav className="page-crumbs" aria-label={lang === "tr" ? "Sayfa yolu" : "Breadcrumb"} data-testid="breadcrumbs">{crumbs}</nav>}
-        {eyebrow && <p className="page-kicker mb-2">{eyebrow}</p>}
+        <p className="page-kicker">{eyebrow ?? (lang === "tr" ? "LinearOpt / Çalışma alanı" : "LinearOpt / Workspace")}</p>
         <h1 className="page-title" data-testid="page-title">{title}</h1>
         {subtitle && <div className="page-subtitle">{subtitle}</div>}
       </div>
@@ -57,13 +57,11 @@ export interface KpiProps {
   style?: CSSProperties;
   testId?: string;
   icon?: LucideIcon;
-  live?: boolean;
 }
 
-export const Kpi = ({ label, value, hint, testId, icon: Icon, live, style }: KpiProps) => (
+export const Kpi = ({ label, value, hint, testId, icon: Icon, style }: KpiProps) => (
   <div className="kpi" data-testid={testId} style={style}>
-    {Icon && <span className={`kpi-icon mb-3 ${live ? "kpi-icon-live" : ""}`}><Icon size={17} aria-hidden="true" /></span>}
-    <div className="kpi-label">{label}</div>
+    <div className="kpi-label">{label}{Icon && <Icon size={16} aria-hidden="true" />}</div>
     <div className="kpi-value tnum">{value}</div>
     {hint && <div className="mt-1.5 text-xs text-muted-foreground">{hint}</div>}
   </div>

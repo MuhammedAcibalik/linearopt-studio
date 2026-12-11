@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { Show, SignIn, SignUp } from "@clerk/react";
 import AppShell, { LangToggle, Logo } from "@/components/AppShell";
 import { QueryState } from "@/components/Common";
+import MaterialDrawing from "@/components/MaterialDrawing";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { I18nProvider, useI18n } from "@/lib/i18n";
@@ -16,6 +17,7 @@ const JobDetail = lazy(() => import("@/pages/JobDetail"));
 const Projects = lazy(() => import("@/pages/Projects"));
 const ProjectDetail = lazy(() => import("@/pages/ProjectDetail"));
 const Materials = lazy(() => import("@/pages/Materials"));
+const Production = lazy(() => import("@/pages/Production"));
 const Team = lazy(() => import("@/pages/Team"));
 const Settings = lazy(() => import("@/pages/Settings"));
 const Admin = lazy(() => import("@/pages/Admin"));
@@ -25,14 +27,21 @@ const AuthLayout = ({ children, signUp = false }: { children: ReactNode; signUp?
   const { t, lang } = useI18n();
   return (
     <div className="auth-screen">
-      <header className="auth-header"><Logo /><LangToggle /></header>
-      <main className="auth-main">
+      <main className="auth-form">
+        <header className="auth-header"><Logo /><LangToggle /></header>
         <section className="auth-info">
-          <h1 className="page-title">{signUp ? (lang === "tr" ? "Hesabınızı oluşturun" : "Create your account") : (lang === "tr" ? "Çalışma alanınıza giriş yapın" : "Sign in to your workspace")}</h1>
-          <p className="page-subtitle">{t("hero_sub")}</p>
+          <p className="page-kicker">{lang === "tr" ? "Güvenli çalışma alanı" : "Secure workspace"}</p>
+          <h1>{signUp ? (lang === "tr" ? "Hesabınızı oluşturun." : "Create your account.") : (lang === "tr" ? "Çalışma alanınıza dönün." : "Return to your workspace.")}</h1>
+          <p className="page-subtitle">{lang === "tr" ? "Kesim planlarına, projelere ve ekip iş akışlarına erişin." : "Access cutting plans, projects and team workflows."}</p>
+          <div className="auth-widget">{children}</div>
         </section>
-        <div className="auth-widget">{children}</div>
       </main>
+      <aside className="auth-side navy-surface">
+        <p className="page-kicker">LinearOpt / Atelier V3</p>
+        <h2>{lang === "tr" ? "Matematiği görün. Kararı siz verin." : "See the mathematics. Make the decision."}</h2>
+        <p>{t("hero_sub")}</p>
+        <MaterialDrawing />
+      </aside>
     </div>
   );
 };
@@ -87,6 +96,7 @@ function App() {
                 <Route path="projects" element={<Projects />} />
                 <Route path="projects/:id" element={<ProjectDetail />} />
                 <Route path="materials" element={<Materials />} />
+                <Route path="production" element={<Production />} />
                 <Route path="team" element={<Team />} />
                 <Route path="settings" element={<Settings />} />
                 <Route path="admin" element={<Admin />} />

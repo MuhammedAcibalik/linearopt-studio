@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo, useId, useState } from "react";
 import { useI18n, type Lang } from "@/lib/i18n";
 import type { CuttingPatternData, SegmentKind } from "@/types/api";
 
@@ -6,10 +6,18 @@ const FILL: Record<SegmentKind, string> = {
   part: "var(--cut-part)",
   kerf: "var(--cut-kerf)",
   head_trim: "var(--cut-head)",
-  tail_trim: "var(--cut-tail)",
+  tail_trim: "var(--cut-head)",
   remnant: "var(--cut-remnant)",
   scrap: "var(--cut-scrap)",
 };
+
+const PART_COLORS = ["#C0D1DF", "#AEC3D3", "#D0DCE6", "#9DB6CA", "#BBCEDC", "#B4C8D6"];
+
+function partColor(code: string) {
+  let hash = 0;
+  for (const char of code) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return PART_COLORS[hash % PART_COLORS.length];
+}
 
 export const KIND_LABEL: Record<Lang, Record<SegmentKind, string>> = {
   tr: {
@@ -40,7 +48,7 @@ export const Legend = () => {
         <li key={k} className="inline-flex items-center gap-1.5">
           <span
             className="inline-block h-2.5 w-3.5 rounded-sm"
-            style={{ background: FILL[k] }} aria-hidden="true"
+            style={{ background: k === "remnant" ? "var(--remnant-hatch)" : FILL[k] }} aria-hidden="true"
           />
           {KIND_LABEL[lang][k]}
         </li>
@@ -52,35 +60,26 @@ export const Legend = () => {
 export interface CuttingBarProps {
   pattern: Pick<CuttingPatternData, "id" | "stock_length" | "segments">;
   zoom?: number;
-  showRuler?: boolean;
 }
 
-export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1, showRuler }: CuttingBarProps) {
+export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1 }: CuttingBarProps) {
   const { lang, mm } = useI18n();
   const stockLength = pattern.stock_length;
-  const barHeight = 36;
+  const barHeight = 40;
+  const hatch = useId();
   // Large integer viewBox coordinates can saturate the browser's layout units.
   const percent = (units: number) => units / stockLength * 100;
   const label = lang === "tr" ? `Desen ${pattern.id}, stok uzunluğu ${mm(stockLength)}` : `Pattern ${pattern.id}, stock length ${mm(stockLength)}`;
-  let partIndex = 0;
+  const hasRemnant = pattern.segments.some(segment => segment.kind === "remnant");
 
   return (
     <div
-      className="pattern-scroll table-wrap rounded-md border bg-background p-2"
+      className="pattern-scroll table-wrap"
       data-testid={`cutting-bar-${pattern.id}`}
       role={zoom > 1 ? "region" : undefined} aria-label={zoom > 1 ? label : undefined}
       tabIndex={zoom > 1 ? 0 : undefined}
     >
       <div className="pattern-track" style={{ width: `${zoom * 100}%` }}>
-      {showRuler && (
-        <div className="pattern-ruler tnum mb-1 h-4 text-[11px] text-muted-foreground" aria-hidden="true">
-          {[0, .25, .5, .75, 1].map((fraction) => (
-            <span key={fraction}>
-              {mm(stockLength * fraction).slice(0, -3)}
-            </span>
-          ))}
-        </div>
-      )}
       <svg
         className="pattern-svg"
         viewBox={`0 0 100 ${barHeight}`}
@@ -88,8 +87,14 @@ export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1, showRule
         role="img" aria-label={label}
         width="100%" height={barHeight}
       >
+        {hasRemnant && <defs>
+          <pattern id={hatch} patternUnits="userSpaceOnUse" width="1" height="6">
+            <path d="M0 0h1v6H0z" fill={FILL.remnant} />
+            <path d="M0 6L1 0" stroke="#eee0c5" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+          </pattern>
+        </defs>}
         {pattern.segments.map((s, i) => {
-          const fill = s.kind === "part" && partIndex++ % 2 ? "var(--cut-part-alt)" : FILL[s.kind];
+          const fill = s.kind === "part" ? partColor(s.part ?? "") : s.kind === "remnant" ? `url(#${hatch})` : FILL[s.kind];
           return (
             <rect
               key={i}
@@ -109,18 +114,18 @@ export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1, showRule
         })}
       </svg>
       <div
-        className="relative mt-1.5 h-4 text-[11px] text-muted-foreground"
+        className="pattern-labels"
         aria-hidden="true"
       >
         {pattern.segments
-          .filter((s) => s.kind === "part" && percent(s.length) > 6)
+          .filter((s) => (s.kind === "part" || s.kind === "remnant" || s.kind === "scrap") && percent(s.length) >= 8)
           .map((s, i) => (
             <span
               key={i}
               className="tnum absolute truncate text-center"
               style={{ left: `${percent(s.start)}%`, width: `${percent(s.length)}%` }}
             >
-              {s.part}{percent(s.length) > 13 && ` · ${(s.length / 100).toLocaleString(lang)}`}
+              {s.kind === "part" ? mm(s.length).slice(0, -3) : KIND_LABEL[lang][s.kind]}
             </span>
           ))}
       </div>

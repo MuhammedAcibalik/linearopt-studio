@@ -16,7 +16,7 @@ import { PartFileInput } from "@/components/PartFileInput";
 type ProjectStatusFilter = "active" | "archived" | "all";
 const PAGE_SIZE = 100;
 
-function Sales({orgId, writable}: {orgId: string; writable: boolean}) {
+export function Sales({orgId, writable, embedded = false}: {orgId: string; writable: boolean; embedded?: boolean}) {
   const {lang} = useI18n();
   const tr = lang === "tr";
   const [open, setOpen] = useState(false);
@@ -28,11 +28,11 @@ function Sales({orgId, writable}: {orgId: string; writable: boolean}) {
   const pending = useRef<{signature: string; key: string} | undefined>(undefined);
   const headers = {"X-Org-Id": orgId};
   const customers = useQuery({
-    queryKey: ["sales-customers", orgId], enabled: open && writable,
+    queryKey: ["sales-customers", orgId], enabled: (open || embedded) && writable,
     queryFn: async () => (await api.get<components["schemas"]["CustomerPage"]>("/inventory/customers", {headers, params: {limit: 100}})).data,
   });
   const orders = useQuery({
-    queryKey: ["sales", orgId, offset], enabled: open,
+    queryKey: ["sales", orgId, offset], enabled: open || embedded,
     queryFn: async () => (await api.get<components["schemas"]["SalesPage"]>("/inventory/sales", {headers, params: {offset, limit: 20}})).data,
   });
   const save = async (path: string, resolve: () => object | Promise<object>, form?: HTMLFormElement) => {
@@ -57,9 +57,7 @@ function Sales({orgId, writable}: {orgId: string; writable: boolean}) {
     }
   };
   const last = revision?.revisions.at(-1);
-  return <details className="mb-4" onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary className="button">{tr ? "Sipariş merkezi" : "Sales orders"}</summary>
-    {open && <div className="space-y-3 p-3">
+  const content = (open || embedded) && <div className="space-y-3 p-3">
       {(failure || orders.isError || customers.isError) && <p role="alert">{failure || errMsg(orders.error || customers.error)}</p>}
       {writable && <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => {
         event.preventDefault();
@@ -120,7 +118,10 @@ function Sales({orgId, writable}: {orgId: string; writable: boolean}) {
         <button className="button" disabled={!offset} onClick={() => setOffset(offset - 20)}>{tr ? "Önceki" : "Previous"}</button>
         <button className="button" disabled={offset + 20 >= (orders.data?.total ?? 0)} onClick={() => setOffset(offset + 20)}>{tr ? "Sonraki" : "Next"}</button>
       </>}
-    </div>}
+    </div>;
+  return embedded ? content : <details className="mb-4" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary className="button">{tr ? "Sipariş merkezi" : "Sales orders"}</summary>
+    {content}
   </details>;
 }
 
@@ -218,7 +219,7 @@ export default function Projects() {
           )
         }
       />
-      {orgId && <Sales key={orgId} orgId={orgId} writable={can("project:write")} />}
+      {orgId && can("project:read") && <Sales key={orgId} orgId={orgId} writable={can("project:write")} />}
       <Panel title={tr ? "Proje listesi" : "Project directory"}>
         <div className="filter-row">
           <Field label={t("search")}><span className="builder-search"><Search size={16} aria-hidden="true"/>
@@ -248,46 +249,22 @@ export default function Projects() {
           : !items.length ? <Empty>{page > 1 && projects.data?.total
             ? (tr ? "Bu sayfada proje yok." : "There are no projects on this page.")
             : (tr ? "Bu filtrelerle eşleşen proje yok." : "No projects match these filters.")}</Empty>
-          : <div className="table-wrap" tabIndex={0} role="region" aria-label={t("nav_projects")} aria-busy={projects.isPlaceholderData}>
-          <table className="data-table narrow-table" data-testid="projects-table">
-            <thead>
-              <tr className="bg-muted text-left text-xs text-muted-foreground">
-                <th scope="col">{t("name")}</th>
-                <th scope="col" className="table-secondary">{t("description")}</th>
-                <th scope="col" className="table-secondary">{tr ? "Güncelleme" : "Updated"}</th>
-                <th scope="col"><span className="sr-only">{tr ? "Eylemler" : "Actions"}</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((p) => (
-                <tr key={p.id} className="border-b border-border hover:bg-background">
-                  <td className="px-3 py-2">
-                    <Link
-                      to={`/app/projects/${p.id}`}
-                      className="text-link inline-flex items-center gap-2"
-                      data-testid={`project-link-${p.id}`}
-                    >
-                      <Folder size={17} className="shrink-0" aria-hidden="true" />{p.name}
-                    </Link>
-                  </td>
-                  <td className="table-secondary max-w-[32rem] text-muted-foreground">{p.description}</td>
-                  <td className="table-secondary text-muted-foreground">{date(p.updated_at)}</td>
-                  <td className="px-3 py-2 text-right">
-                    {can("project:write") && (
-                      <button
-                        onClick={() => void toggle(p)}
-                        type="button" className="button whitespace-nowrap"
-                        data-testid={`project-toggle-${p.id}`}
-                      >
-                        {p.status === "active" ? t("archive") : t("restore")}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>}
+          : <ul className="grid gap-3 lg:grid-cols-3" data-testid="projects-table" aria-busy={projects.isPlaceholderData}>
+            {items.map((p) => (
+              <li key={p.id} className="panel grid content-start gap-2 p-4">
+                <span className="kpi-icon"><Folder size={17} aria-hidden="true" /></span>
+                <Link to={`/app/projects/${p.id}`} className="text-link break-words" data-testid={`project-link-${p.id}`}>
+                  {p.name}
+                </Link>
+                <p className="break-words text-sm text-muted-foreground">{p.description}</p>
+                <p className="text-xs text-muted-foreground">{date(p.updated_at)}</p>
+                {can("project:write") && <button onClick={() => void toggle(p)}
+                  type="button" className="button justify-self-start whitespace-nowrap" data-testid={`project-toggle-${p.id}`}>
+                  {p.status === "active" ? t("archive") : t("restore")}
+                </button>}
+              </li>
+            ))}
+          </ul>}
         {!projects.isError && projects.data && <DirectoryPagination
           label={tr ? "Proje sayfaları" : "Project pages"}
           page={projects.data.page ?? page} size={PAGE_SIZE} total={projects.data.total}

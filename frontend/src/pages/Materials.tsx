@@ -1,4 +1,5 @@
 import { useDeferredValue, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
@@ -52,7 +53,8 @@ export default function Materials() {
   const search = useDeferredValue(q);
   const [page, setPage] = useState(1);
   const [inventoryPage, setInventoryPage] = useState(0);
-  const [inventoryOpen, setInventoryOpen] = useState(false);
+  const [params] = useSearchParams();
+  const [inventoryOpen, setInventoryOpen] = useState(() => params.get("lots") === "1");
   const [receiving, setReceiving] = useState(false);
   const [receiptError, setReceiptError] = useState("");
   const [edit, setEdit] = useState<EditableMaterial | null>(null);
@@ -80,7 +82,7 @@ export default function Materials() {
     queryKey: ["inventory", orgId, inventoryPage],
     queryFn: async ({ signal }) => (await api.get<components["schemas"]["LotPage"]>("/inventory/lots",
       { signal, params: { offset: inventoryPage * PAGE_SIZE, limit: PAGE_SIZE } })).data,
-    enabled: inventoryOpen,
+    enabled: inventoryOpen && can("material:read"),
   });
   const profiles = items?.filter((m) => m.status === "active").flatMap((m) => m.stock_lengths.map((s) => ({
     value: JSON.stringify([m.id, s.id]), material_id: m.id, stock_id: s.id, code: m.code, length: s.length_mm,
@@ -181,7 +183,7 @@ export default function Materials() {
           )
         }
       />
-      <details className="mb-4" onToggle={({ currentTarget }) => setInventoryOpen(currentTarget.open)}>
+      <details className="mb-4" open={inventoryOpen} onToggle={({ currentTarget }) => setInventoryOpen(currentTarget.open)}>
         <summary className="button">{tr ? "Fiziksel stok ve artıklar" : "Physical stock and remnants"}</summary>
         {inventoryOpen && can("material:write") && profiles.length > 0 && <form className="grid gap-2 sm:grid-cols-3"
           onSubmit={async (event) => {

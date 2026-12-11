@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Download, Printer, ZoomIn, ZoomOut } from "lucide-react";
+import { Check, Clock3, Download, Printer, Search, ShieldCheck, ZoomIn, ZoomOut } from "lucide-react";
 import { Empty, Field, Kpi, PageHeader, Panel, QueryState, inp } from "@/components/Common";
 import { CuttingBar, KIND_LABEL, Legend, SegmentDetails } from "@/components/CuttingPattern";
+import { DirectoryPagination } from "@/components/DirectoryPagination";
 import { statusLabel, StatusBadge } from "@/components/StatusBadge";
 import { api, download, errMsg } from "@/lib/api";
 import { uiLabel, useI18n } from "@/lib/i18n";
@@ -280,7 +281,7 @@ const Live = ({ job }: { job: Job }) => {
 
 type ProofView = ReturnType<typeof proofView>;
 
-function Proof({ r, view }: { r: JobResult; view: ProofView }) {
+function Proof({ r, view, compact }: { r: JobResult; view: ProofView; compact: boolean }) {
   const { t, num, objLabel, pct, lang } = useI18n();
   const tr = lang === "tr";
   const format = (key: string, value: number | null | undefined) => {
@@ -301,7 +302,7 @@ function Proof({ r, view }: { r: JobResult; view: ProofView }) {
         {view.rows.slice(0, prefix.length).map(({ key, value }) =>
           objLabel(key) + " = " + format(key, value)).join(" · ")}
       </p>}
-      <dl className="grid grid-cols-2 gap-2 md:grid-cols-3">
+      <dl className="grid grid-cols-2 gap-2">
         {[
           [key === "reusable_remnant" ? (tr ? "Bağımsız üst sınır" : "Independent upper bound")
             : (tr ? "Bağımsız alt sınır" : "Independent lower bound"), format(key, value)],
@@ -316,40 +317,49 @@ function Proof({ r, view }: { r: JobResult; view: ProofView }) {
     </div>
   );
 
+  const openObjective = view.rows[view.levels]?.key;
+  const featuredBound = view.bounds.find(bound => bound.key === openObjective && bound.prefix && bound.gap > 0)
+    ?? view.bounds.find(bound => bound.gap > 0) ?? view.bounds[0];
+  const bounds = compact ? (featuredBound ? [featuredBound] : []) : view.bounds;
+
   return (
-    <Panel title={t("objective_vector")} testId="objective-vector-panel"
+    <Panel title={tr ? "Matematiksel kanıt" : "Mathematical proof"} testId="objective-vector-panel"
       description={tr ? "İlk farklı hedef plan sıralamasını belirler." : "The first differing objective determines plan ranking."}>
-      <div className="table-wrap">
-        <table className="data-table proof-table">
-          <thead><tr>
-            <th scope="col">#</th><th scope="col">{t("objective")}</th>
-            <th scope="col" className="text-right">{t("value")}</th><th scope="col" className="text-right">{t("status")}</th>
-          </tr></thead>
-          <tbody>{view.rows.map(({ key, value, restricted }, i) => (
-            <tr key={i} data-testid={"objective-row-" + key}>
-              <td>{i + 1}</td><td>{objLabel(key)}</td>
-              <td className="text-right">{restricted ? (tr ? "Kısıtlı" : "Restricted") : format(key, value)}</td>
-              <td className="text-right">{t(i < view.levels ? "proven" : "not_proven")}</td>
-            </tr>
-          ))}</tbody>
-        </table>
+      <div className="proof-meter" aria-hidden="true">
+        {view.rows.map((_, index) => <i key={index} data-proven={index < view.levels} />)}
       </div>
-      {view.bounds.filter((bound) => !bound.prefix).map(renderBound)}
-      {view.bounds.some((bound) => bound.prefix) && <div className="mt-3">
+      <ol className="proof-objectives">
+        {view.rows.map(({ key, value, restricted }, index) => (
+          <li key={index} data-testid={"objective-row-" + key}>
+            <span className="proof-index">{index + 1}</span>
+            <div className="min-w-0">
+              <strong>{objLabel(key)}</strong>
+              <p>{restricted ? (tr ? "Kısıtlı" : "Restricted") : format(key, value)}</p>
+            </div>
+            <span className={index < view.levels ? "text-[var(--success)]" : "text-[var(--warning)]"}>
+              {index < view.levels && <Check size={13} aria-hidden="true" />}
+              {t(index < view.levels ? "proven" : "not_proven")}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {bounds.filter((bound) => !bound.prefix).map(renderBound)}
+      {bounds.some((bound) => bound.prefix) && <div className="mt-3">
         <h3 className="text-sm font-semibold">{tr ? "Kanıtlanmış hedefler sabitken" : "With proven objectives fixed"}</h3>
-        {view.bounds.filter((bound) => bound.prefix).map((bound, i) => renderBound(bound, i + 1))}
+        {bounds.filter((bound) => bound.prefix).map((bound, i) => renderBound(bound, i + 1))}
       </div>}
-      {view.bounds.some((bound) => bound.gap > 0) && <p className="mt-3 text-xs text-muted-foreground">
+      {!compact && bounds.some((bound) => bound.gap > 0) && <p className="mt-3 text-xs text-muted-foreground">
         {tr ? "Fark, uygulanan plan ile matematiksel sınır arasındaki açıklıktır."
           : "The gap measures the distance from the verified plan to the mathematical bound."}
       </p>}
-      <details className="mt-3 text-xs">
+      {compact && <Link to="#result-proof" className="button mt-3">{tr ? "Kanıtı incele" : "Inspect proof"}</Link>}
+      {!compact && <details className="mt-3 text-xs">
         <summary className="text-link">{t("proof_basis")}</summary>
         <p data-testid="proof-basis">{r.proof_basis === "fixed_purchase_objective_relaxation" || r.proof_basis === "affine_fixed_cost_inventory"
           ? (tr ? "Sabit öncelik altında stok alım sınırı" : "Stock purchase bound under fixed priority")
           : uiLabel(lang, r.proof_basis || "—")}</p>
         {r.limitations?.map((value, i) => <p key={i}>{uiLabel(lang, value)}</p>)}
-      </details>
+      </details>}
     </Panel>
   );
 }
@@ -416,7 +426,10 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
 }) => {
   const { t, lang, mm, num, pct } = useI18n();
   const tr = lang === "tr";
+  const [params] = useSearchParams();
+  const [size, setSize] = useState(params.get("patternPageSize") === "32" ? 32 : 4);
   const [zoom, setZoom] = useState(1);
+  const [filter, setFilter] = useState("");
   const [activePattern, setActivePattern] = useState<string | null>(null);
   const heading = useRef<HTMLDivElement>(null);
   const paging = useRef(false);
@@ -425,10 +438,10 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
   const queryClient = useQueryClient();
   const pageKey = ["job-patterns", orgId, id, financial, revision, principal];
   const query = useQuery({
-    queryKey: [...pageKey, cursor],
+    queryKey: [...pageKey, size, cursor],
     queryFn: async ({ signal }) => {
       const { data } = await api.get<PatternPage>("/jobs/" + id + "/patterns", {
-        params: { revision, cursor }, headers: { "X-Org-Id": orgId }, signal,
+        params: { revision, cursor, limit: size }, headers: { "X-Org-Id": orgId }, signal,
       });
       if (data.result_revision !== revision) {
         throw new Error(tr ? "Kesim planı revizyonu değişti." : "Cutting plan revision changed.");
@@ -446,6 +459,7 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
   const changePage = (cursors: (string | undefined)[]) => {
     paging.current = true;
     setActivePattern(null);
+    setFilter("");
     setHistory(cursors);
   };
   if (query.isError) return (
@@ -463,15 +477,23 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
   );
   if (!page) return <p role="status" className="query-state">{t("loading_patterns")}</p>;
   const next = page.next_cursor;
+  const search = filter.trim().toLocaleLowerCase(lang);
+  const visiblePatterns = search ? page.items.filter(pattern =>
+    [pattern.id, pattern.stock, ...Object.keys(pattern.counts ?? {})].some(value => value.toLocaleLowerCase(lang).includes(search)))
+    : page.items;
 
   return (
     <div ref={heading} tabIndex={-1} role="region" aria-label={t("patterns")}>
     <Panel
-      title={`${t("patterns")} (${num(page.offset + 1)}–${num(page.offset + page.items.length)} / ${num(page.total)})`}
-      description={tr ? "Her şerit gerçek stok uzunluğu ölçeğindedir." : "Each bar is drawn to its stock length scale."}
+      title={t("patterns")}
+      description={tr ? `${num(page.total)} desen · gerçek stok ölçeği` : `${num(page.total)} patterns · actual stock scale`}
       testId="patterns-panel"
       actions={
         <div className="no-print flex flex-wrap items-center gap-1">
+          <select className={inp + " pattern-size"} aria-label={tr ? "Sayfa başına desen" : "Patterns per page"}
+            value={size} onChange={(event) => { setSize(Number(event.target.value)); changePage([undefined]); }}>
+            {[4, 8, 16, 32].map(value => <option key={value} value={value}>{value} / {tr ? "sayfa" : "page"}</option>)}
+          </select>
           <button
             type="button" className="button button-icon" disabled={zoom === 1}
             onClick={() => setZoom(Math.max(1, zoom / 1.5))}
@@ -495,17 +517,15 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
       <div className="mb-4">
         <Legend />
       </div>
-      {(history.length > 1 || next) && (
-        <div className="no-print mb-4 flex flex-wrap gap-2">
-          <button type="button" className={btn2} disabled={history.length === 1}
-            onClick={() => changePage(history.slice(0, -1))}>{t("previous_patterns")}</button>
-          <button type="button" className={btn2} disabled={!next}
-            onClick={() => { if (next) changePage([...history, next]); }}>{t("next_patterns")}</button>
-        </div>
-      )}
-      {!page.items.length && <Empty>{t("empty")}</Empty>}
+      <label className="builder-search no-print">
+        <Search size={16} aria-hidden="true" />
+        <input className={inp} type="search" value={filter} onChange={event => setFilter(event.target.value)}
+          aria-label={tr ? "Bu desen sayfasında ara" : "Search this pattern page"}
+          placeholder={tr ? "Desen, stok veya parça kodu" : "Pattern, stock or part code"} />
+      </label>
+      {!visiblePatterns.length && <Empty>{search ? (tr ? "Bu sayfada eşleşen desen yok." : "No matching patterns on this page.") : t("empty")}</Empty>}
       <div className="space-y-3">
-        {page.items.map((p) => (
+        {visiblePatterns.map((p) => (
           <article key={p.id} className="pattern-card print-break" data-testid={`pattern-${p.id}`}>
             <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2 text-sm">
               <div>
@@ -519,11 +539,7 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
               </div>
               {p.metrics && (
                 <div className="tnum flex flex-wrap gap-3 text-xs text-muted-foreground">
-                  <span>
-                    {Object.entries(p.counts || {})
-                      .map(([c, n]) => `${c}×${n}`)
-                      .join("  ")}
-                  </span>
+                  <span>{num(Object.values(p.counts ?? {}).reduce((sum, count) => sum + count, 0))} {tr ? "parça / çubuk" : "pieces / bar"}</span>
                   <span>{KIND_LABEL[lang].kerf} {mm(p.metrics.kerf)}</span>
                   <span className="text-[var(--danger)]">
                     {t("scrap")} {mm(p.metrics.scrap)}
@@ -540,16 +556,33 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
               aria-expanded={activePattern === p.id} onClick={() => setActivePattern(activePattern === p.id ? null : p.id)}>
               {tr ? "Kesim ölçüleri" : "Segment measurements"} <span className="sr-only">{p.id}</span>
             </button>
-            {activePattern === p.id && <SegmentDetails segments={p.segments} />}
+            {activePattern === p.id && <>
+              <p className="text-xs text-muted-foreground">{Object.entries(p.counts ?? {}).map(([code, count]) => `${code} ×${num(count)}`).join(" · ")}</p>
+              <SegmentDetails segments={p.segments} />
+            </>}
           </article>
         ))}
+      </div>
+      <div className="pattern-footer">
+        <span className="text-muted-foreground text-xs" role="status">
+          {num(page.items.length ? page.offset + 1 : 0)}–{num(page.offset + page.items.length)} / {num(page.total)} {tr ? "desen" : "patterns"}
+          {search && ` · ${num(visiblePatterns.length)} ${tr ? "eşleşme" : "matching"}`}
+        </span>
+      {(history.length > 1 || next) && (
+        <div className="pattern-footer no-print">
+          <button type="button" className={btn2} disabled={history.length === 1}
+            onClick={() => changePage(history.slice(0, -1))}>{t("previous_patterns")}</button>
+          <button type="button" className={btn2} disabled={!next}
+            onClick={() => { if (next) changePage([...history, next]); }}>{t("next_patterns")}</button>
+        </div>
+      )}
       </div>
     </Panel>
     </div>
   );
 };
 
-const Verification = ({ v }: { v: VerificationReport }) => {
+const Verification = ({ v, compact }: { v: VerificationReport; compact: boolean }) => {
   const { t, lang } = useI18n();
   return (
     <Panel title={t("verification")} testId="verification-panel">
@@ -560,7 +593,7 @@ const Verification = ({ v }: { v: VerificationReport }) => {
         {v.valid ? t("valid") : t("invalid")} · {v.verifier}
       </div>
       <ul className="grid grid-cols-1 gap-1 text-xs text-muted-foreground sm:grid-cols-2">
-        {v.checks.map((c) => (
+        {(compact ? v.checks.slice(0, 3) : v.checks).map((c) => (
           <li key={c}>✓ {uiLabel(lang, c)}</li>
         ))}
       </ul>
@@ -646,14 +679,66 @@ export default function JobDetail() {
     : <QueryState />;
 }
 
+function JobInput({ job, orgId, financial, principal }: {
+  job: JobStatus; orgId: string; financial: boolean; principal?: string;
+}) {
+  const { t, lang, num } = useI18n();
+  const tr = lang === "tr";
+  const [page, setPage] = useState(1);
+  const input = useQuery({
+    queryKey: ["job-input", orgId, job.id, job.result_revision, financial, principal],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get<Job>(`/jobs/${encodeURIComponent(job.id)}`, { signal, headers: { "X-Org-Id": orgId } });
+      if (data.org_id !== orgId || data.id !== job.id || data.problem_hash !== job.problem_hash) {
+        throw new Error(tr ? "Girdi bağlamı doğrulanamadı." : "The input context could not be verified.");
+      }
+      return data.input ?? null;
+    },
+    retry: false,
+  });
+  const problem = input.data;
+  const rules = problem?.rules;
+  return <Panel title={tr ? "İş girdisi" : "Job input"}
+    description={[job.project_id, job.sale_binding && `${job.sale_binding.sale_id} / v${job.sale_binding.version}`].filter(Boolean).join(" · ")}>
+    {input.isError ? <QueryState error={errMsg(input.error)} retry={() => void input.refetch()} /> : input.isPending ? <QueryState />
+      : !problem ? <Empty>{tr ? "Girdi kaydı bulunamadı." : "No input record is available."}</Empty>
+        : <>
+          <p className="mb-3 text-sm text-muted-foreground">{num(problem.stocks.length)} {t("stocks")} · {num(problem.parts.length)} {t("parts")}</p>
+          {rules && <dl className="builder-totals mb-3">
+            {([["kerf", rules.kerf_mm], ["head_trim", rules.head_trim_mm], ["tail_trim", rules.tail_trim_mm], ["min_remnant", rules.min_remnant_mm]] as const)
+              .map(([key, value]) => <div key={key}><dt>{t(key)}</dt><dd>{value ?? "—"}</dd></div>)}
+          </dl>}
+          {!!problem.stocks.length && <details className="mb-3">
+            <summary className="text-link">{t("stocks")}</summary>
+            <ul className="space-y-2 py-2 text-sm">
+              {problem.stocks.map((stock, index) => <li key={index}>
+                {stock.code} · {stock.material} · {stock.length_mm} mm · {stock.quantity == null ? t("unlimited") : num(stock.quantity)}
+              </li>)}
+            </ul>
+          </details>}
+          <div className="table-wrap" tabIndex={0} role="region" aria-label={t("parts")}>
+            <table className="data-table narrow-table">
+              <thead><tr>{[t("code"), t("material"), t("length"), t("quantity")].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+              <tbody>{problem.parts.slice((page - 1) * 50, page * 50).map((row, index) => <tr key={index}>
+                <td>{row.code}</td><td>{row.material}</td><td>{row.length_mm}</td><td>{num(row.quantity)}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+          <DirectoryPagination label={t("parts")} page={page} size={50} total={problem.parts.length} loading={false} onPageChange={setPage} pageNumber />
+        </>}
+  </Panel>;
+}
+
 function JobResultPage({ id, orgId, financial, principal }: {
   id: string; orgId: string; financial: boolean; principal?: string;
 }) {
   const { can } = useWorkspace();
-  const { t, lang, num, mm, pct, money } = useI18n();
+  const { t, lang, num, mm, pct, money, date } = useI18n();
   const tr = lang === "tr";
   const queryClient = useQueryClient();
   const [cancelling, setCancelling] = useState(false);
+  const { hash } = useLocation();
+  const section = ["#result-proof", "#job-input", "#production-handoff"].includes(hash) ? hash : "#cutting-patterns";
   const outgoing = useRef<AbortController>(null);
   const statusKey = ["job-status", orgId, id, financial, principal];
   const headers = { "X-Org-Id": orgId };
@@ -679,6 +764,9 @@ function JobResultPage({ id, orgId, financial, principal }: {
     outgoing.current = request;
     return () => request.abort();
   }, [revision]);
+  useEffect(() => {
+    if (hash === section) document.getElementById(section.slice(1))?.focus();
+  }, [hash, section, revision]);
   if (jobQuery.isError) return <QueryState error={errMsg(jobQuery.error)}
     retry={() => void jobQuery.refetch()} testId="job-error" />;
   if (!job) return <QueryState />;
@@ -726,13 +814,16 @@ function JobResultPage({ id, orgId, financial, principal }: {
 
   return (
     <div>
-      <PageHeader title={job.name} crumbs={<Link to="/app/jobs" className="hover:text-primary">{t("nav_jobs")}</Link>}
-        subtitle={<span className="inline-flex flex-wrap items-center gap-2" role="status">
-          <StatusBadge status={job.state} testId={math ? "job-phase-badge" : "job-status-badge"} />
-          {math && <StatusBadge status={math} testId="job-status-badge" />}
-          {job.cancel_requested && !terminal && (tr ? "İptal isteği alındı" : "Cancellation requested")}
-        </span>}
-        actions={<div className="flex flex-wrap items-center gap-2">
+      <PageHeader title={job.name}
+        eyebrow={tr ? "Optimizasyon / İş sonucu" : "Optimization / Job result"}
+        subtitle={<><Link to="/app/jobs" className="text-link">{t("nav_jobs")}</Link> · {date(job.created_at)}
+          {!plan && <span className="mt-2 flex flex-wrap items-center gap-2" role="status">
+            <StatusBadge status={job.state} testId={math ? "job-phase-badge" : "job-status-badge"} />
+            {math && <StatusBadge status={math} testId="job-status-badge" />}
+            {job.cancel_requested && !terminal && (tr ? "İptal isteği alındı" : "Cancellation requested")}
+          </span>}
+        </>}
+        actions={<div className="flex max-w-lg flex-wrap items-center gap-2">
           {can("job:cancel") && !terminal && (
             <button className={btn2} onClick={cancel} disabled={cancelling || !!job.cancel_requested} data-testid="cancel-job-btn">
               {t("cancel")}
@@ -747,59 +838,97 @@ function JobResultPage({ id, orgId, financial, principal }: {
               aria-describedby="output-scope" onClick={() => void exportPlan(extension)}>{extension.toUpperCase()}</button>)}
             <button className={btn2} onClick={() => {
               if (document.querySelector("#cutting-patterns .pattern-card")) window.print();
-            }} data-testid="print-btn" aria-describedby="output-scope">
+            }} disabled={section !== "#cutting-patterns"} data-testid="print-btn" aria-describedby="output-scope">
               <Printer size={14} />{t("print_pattern_page")}
             </button>
             <p id="output-scope" className="w-full text-xs text-muted-foreground">{printScope}</p>
           </>}
         </div>} />
-      {plan && view && (
-        <p className={"result-note " + (math === "GLOBAL_OPTIMAL" ? "notice-success" : "notice-warning")} data-testid="result-summary">
-          {tr ? "Kesim planı doğrulandı" : "Cutting plan verified"}{" · "}
-          {view.levels > 0 ? (tr ? "İlk " + view.levels + "/" + view.rows.length + " amaç kanıtlandı"
-            : "First " + view.levels + "/" + view.rows.length + " objectives proven")
-            : (tr ? "Optimumluk kanıtlanmadı" : "Optimality unproven")}
-          {view.inconsistent && <>{" · "}{tr ? "Kanıt verisi tutarsız" : "Proof data is inconsistent"}</>}
-        </p>
-      )}
-      {!!plan && <nav className="builder-nav no-print" aria-label={tr ? "Sonuç bölümleri" : "Result sections"}>
-        <a href="#cutting-patterns">{t("patterns")}</a>
-        <a href="#result-proof">{tr ? "Doğrulama ve kanıt" : "Verification and proof"}</a>
-      </nav>}
       {!terminal && <Live job={job} />}
-      {plan && can("job:run") && can("material:write") &&
-        <Production key={revision} {...{ id, orgId, financial }} revision={revision} saleId={job.sale_binding?.sale_id} />}
       {infeasible && <InfeasibilityExplanation value={infeasible} />}
       {math === "UNKNOWN" && <p className="notice-warning mb-5 p-3" data-testid="unpublished-result">
         {tr ? "Doğrulanmış bir plan veya bağımsız çözümsüzlük kanıtı bulunamadı."
           : "A verified plan or an independent infeasibility proof is unavailable."}
       </p>}
-      {k && (
-        <div className="result-kpis mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-          <Kpi label={t("stock_count")} value={exactValue(k.stock_count) ? num(k.stock_count) : "—"}
-            hint={exactValue(k.total_stock_length) ? mm(k.total_stock_length) : undefined} testId="kpi-stock-count" />
-          <Kpi label={t("pieces")} value={exactValue(k.pieces) ? num(k.pieces) : "—"} testId="kpi-pieces" />
-          <Kpi label={t("utilization")} value={pct(k.utilization)} testId="kpi-utilization" />
-          <Kpi label={t("scrap")} value={exactValue(k.scrap_length) ? mm(k.scrap_length) : "—"}
-            hint={pct(k.scrap_pct)} testId="kpi-scrap" />
-          <Kpi label={t("remnant")} value={exactValue(k.reusable_remnant) ? mm(k.reusable_remnant) : "—"} testId="kpi-remnant" />
-          {financial && <Kpi label={t("cost")} testId="kpi-cost" style={wideAmount ? { gridColumn: "span 2" } : undefined}
-            hint={amount ? k.currency ?? undefined : undefined}
-            value={amount
-              ? <span className="whitespace-nowrap text-base">{amount}</span>
-              : k.pricing_status === "partial" ? (tr ? "Kısmen fiyatlandırılmış" : "Partially priced")
-              : (tr ? "Fiyat bilgisi yok" : "No pricing data")} />}
+      {k && view && (
+        <div className="result-band navy-surface">
+          <div className="result-yield">
+            <span className="yield-dial" aria-hidden="true"
+              style={{ background: `conic-gradient(#aec3d3 ${Math.max(0, Math.min(k.utilization ?? 0, 1))}turn, #ffffff26 0)` }}>
+              <ShieldCheck size={27} />
+            </span>
+            <Kpi label={t("utilization")} value={pct(k.utilization)} testId="kpi-utilization"
+              hint={tr ? "Fiziksel planın malzeme verimi" : "Material utilization of the physical plan"} />
+          </div>
+          <div className="result-kpis">
+            <Kpi label={t("stock_count")} value={exactValue(k.stock_count) ? num(k.stock_count) : "—"}
+              hint={exactValue(k.total_stock_length) ? mm(k.total_stock_length) : undefined} testId="kpi-stock-count" />
+            <Kpi label={t("pieces")} value={exactValue(k.pieces) ? num(k.pieces) : "—"} testId="kpi-pieces" />
+            <Kpi label={t("scrap")} value={exactValue(k.scrap_length) ? mm(k.scrap_length) : "—"}
+              hint={pct(k.scrap_pct)} testId="kpi-scrap" />
+            <Kpi label={t("remnant")} value={exactValue(k.reusable_remnant) ? mm(k.reusable_remnant) : "—"} testId="kpi-remnant" />
+            <Kpi label={t("patterns")} value={num(job.pattern_count)} />
+            {financial && <Kpi label={t("cost")} testId="kpi-cost" style={wideAmount ? { gridColumn: "span 2" } : undefined}
+              hint={amount ? k.currency ?? undefined : undefined}
+              value={amount ? <span className="whitespace-nowrap text-base">{amount}</span>
+                : k.pricing_status === "partial" ? (tr ? "Kısmen fiyatlandırılmış" : "Partially priced")
+                  : (tr ? "Fiyat bilgisi yok" : "No pricing data")} />}
+          </div>
         </div>
       )}
-      {plan && view && <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <div id="cutting-patterns" tabIndex={-1} className="min-w-0 space-y-5">
-          <Patterns key={revision} {...{ id, orgId, financial, revision, principal }} />
+      {plan && view && <>
+        <div className="result-states">
+          <div><span className="kpi-icon"><Clock3 size={16} aria-hidden="true" /></span>
+            <div><StatusBadge status={job.state} testId="job-phase-badge" />
+              <p>{tr ? "İş yürütme durumu" : "Job execution"}</p>
+            </div>
+          </div>
+          <div><span className="kpi-icon kpi-icon-live"><ShieldCheck size={16} aria-hidden="true" /></span>
+            <div><strong>{tr ? "Kesim planı doğrulandı" : "Cutting plan verified"}</strong>
+              <p>{tr ? "Bağımsız fiziksel kontrol" : "Independent physical verification"}</p>
+            </div>
+          </div>
+          <div><span className="kpi-icon"><Check size={16} aria-hidden="true" /></span>
+            <div><StatusBadge status={math ?? "UNKNOWN"} testId="job-status-badge" />
+              <p data-testid="result-summary">
+                {view.levels > 0 ? (tr ? "İlk " + view.levels + "/" + view.rows.length + " amaç kanıtlandı"
+                  : "First " + view.levels + "/" + view.rows.length + " objectives proven")
+                  : (tr ? "Optimumluk kanıtlanmadı" : "Optimality unproven")}
+                {view.inconsistent && <>{" · "}{tr ? "Kanıt verisi tutarsız" : "Proof data is inconsistent"}</>}
+              </p>
+            </div>
+          </div>
         </div>
-        <div id="result-proof" tabIndex={-1} className="no-print min-w-0 space-y-5">
-          {r.verification && <Verification v={r.verification} />}
-          {view.rows.length > 0 && <Proof r={r} view={view} />}
+        <nav className="section-tabs no-print" aria-label={tr ? "Sonuç bölümleri" : "Result sections"}>
+          {([
+            ["#cutting-patterns", t("patterns")],
+            ["#result-proof", tr ? "Doğrulama ve kanıt" : "Verification and proof"],
+            ["#job-input", tr ? "Girdi ve revizyon" : "Input and revision"],
+            ["#production-handoff", tr ? "Üretime aktarım" : "Production handoff"],
+          ] as const).map(([to, name]) => <Link key={to} to={to} aria-current={section === to ? "page" : undefined}>{name}</Link>)}
+        </nav>
+        <div className={section === "#cutting-patterns" ? "result-grid" : undefined}>
+          <div id="cutting-patterns" tabIndex={-1} hidden={section !== "#cutting-patterns"}>
+            <Patterns key={revision} {...{ id, orgId, financial, revision, principal }} />
+          </div>
+          <aside id="result-proof" tabIndex={-1} className="no-print proof-inspector"
+            hidden={section !== "#cutting-patterns" && section !== "#result-proof"}>
+            {view.rows.length > 0 && <Proof r={r} view={view} compact={section === "#cutting-patterns"} />}
+            {r.verification && <Verification v={r.verification} compact={section === "#cutting-patterns"} />}
+          </aside>
         </div>
-      </div>}
+        {section === "#job-input" && <div id="job-input" tabIndex={-1}>
+          <p className="result-note notice-info break-all">{revision} · {r.solution_hash}</p>
+          <JobInput job={job} {...{ orgId, financial, principal }} />
+        </div>}
+        {section === "#production-handoff" && <div id="production-handoff" tabIndex={-1}>
+          <Panel>
+            {can("job:run") && can("material:write")
+              ? <Production key={revision} {...{ id, orgId, financial }} revision={revision} saleId={job.sale_binding?.sale_id} />
+              : <Empty>{tr ? "Üretime aktarım için yetki gerekiyor." : "Permission is required to release to production."}</Empty>}
+          </Panel>
+        </div>}
+      </>}
       {r && (r.attempts?.length || r.diagnostics?.length) ? <details className="no-print mt-5">
         <summary className="text-link">{tr ? "Teknik ayrıntılar" : "Technical details"}</summary>
         {!r.infeasibility && r.diagnostics?.map((d, i) => <p key={i}>{uiLabel(lang, d)}</p>)}

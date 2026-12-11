@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { ArrowUpRight, FileText } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { Empty, QueryState } from "@/components/Common";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useI18n } from "@/lib/i18n";
@@ -36,11 +36,10 @@ export const JobsTable = ({ items, mobileTime }: { items: JobRow[] | null | unde
                     className="job-link"
                     data-testid={`job-link-${j.id}`}
                   >
-                    <span className="job-glyph"><FileText size={17} aria-hidden="true" /></span>
                     <span>{j.name}{mobileTime &&
                       <time className="job-time text-xs font-normal text-muted-foreground" dateTime={j.created_at}>{created}</time>}
                     </span>
-                    <ArrowUpRight className="job-arrow" size={14} aria-hidden="true" />
+                    <ChevronRight className="job-arrow" size={14} aria-hidden="true" />
                   </Link>
                 </td>
                 <td>

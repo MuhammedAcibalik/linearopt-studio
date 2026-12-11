@@ -174,7 +174,7 @@ function ProjectEditor({ id }: { id: string }) {
           </>
         }
       />
-      <div className="grid gap-5 xl:grid-cols-[1fr_2fr]">
+      <div className="grid items-start gap-4 xl:grid-cols-[1.7fr_1fr]">
         <Panel title={lang === "tr" ? "Proje bilgileri" : "Project information"}>
           <div className="space-y-3">
             <Field label={t("name")}>

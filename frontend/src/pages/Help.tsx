@@ -1,3 +1,5 @@
+import { Link } from "react-router";
+import { Factory, Scissors, ShieldCheck } from "lucide-react";
 import { PageHeader, Panel } from "@/components/Common";
 import { useI18n, type Lang } from "@/lib/i18n";
 
@@ -42,23 +44,27 @@ const DOC: Record<Lang, readonly (readonly [string, string])[]> = {
 
 export default function Help() {
   const { t, lang } = useI18n();
-  return (
-    <div>
-      <PageHeader title={t("nav_help")} subtitle={lang === "tr" ? "Kesim kuralları, çözücüler ve sonuç kanıtları." : "Cutting rules, solvers and result certification."} />
-      <div className="grid items-start gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
-        <Panel title={lang === "tr" ? "Konular" : "Topics"}>
-          <nav className="grid gap-1 text-sm" aria-label={t("nav_help")}>
-            {DOC[lang].map(([h], index) => <a key={h} className="text-link min-h-9 py-2" href={`#topic-${index + 1}`}>{h}</a>)}
-          </nav>
-        </Panel>
-        <div className="space-y-4">
-          {DOC[lang].map(([h, b], index) => (
-            <Panel key={h} id={`topic-${index + 1}`} title={h}>
-              <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">{b}</p>
-            </Panel>
-          ))}
-        </div>
-      </div>
+  const tr = lang === "tr";
+  return <>
+    <PageHeader title={t("nav_help")} subtitle={tr ? "Kesim kuralları, çözücüler ve sonuç kanıtları." : "Cutting rules, solvers and result certification."} />
+    <div className="mb-4 grid gap-3 sm:grid-cols-3">
+      {([
+        ["/app/optimize", Scissors, tr ? "İlk optimizasyon" : "First optimization"],
+        ["/app/jobs", ShieldCheck, tr ? "Kanıtı incele" : "Review proof"],
+        ["/app/production", Factory, tr ? "Üretim akışı" : "Production workflow"],
+      ] as const).map(([to, Icon, label]) => (
+        <Link className="panel grid gap-2 p-4 text-link" key={to} to={to}>
+          <span className="kpi-icon"><Icon size={17} aria-hidden="true" /></span>{label}
+        </Link>
+      ))}
     </div>
-  );
+    <Panel title={tr ? "Sık sorulanlar" : "Frequently asked questions"}>
+      {DOC[lang].map(([heading, description], index) => (
+        <details key={index} id={`topic-${index + 1}`} className="border-b py-3">
+          <summary className="text-link">{heading}</summary>
+          <p className="mt-2 max-w-prose text-sm text-muted-foreground">{description}</p>
+        </details>
+      ))}
+    </Panel>
+  </>;
 }

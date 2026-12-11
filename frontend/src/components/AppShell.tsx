@@ -1,17 +1,23 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { UserButton } from "@clerk/react";
 import {
   BookOpen, Boxes, ChevronRight, Factory, FolderKanban, History, LayoutDashboard,
   Menu, Scissors, Settings, ShieldCheck, Users, type LucideIcon,
 } from "lucide-react";
-import { useI18n, type I18nKey, type Lang } from "@/lib/i18n";
+import { uiLabel, useI18n, type I18nKey, type Lang } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
 import { QueryState } from "./Common";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
 type NavItem = readonly [to: string, key: I18nKey, icon: LucideIcon, end?: boolean];
 const MobileNavigation = lazy(() => import("./MobileNavigation"));
+const wideRail = () => matchMedia("(width > 1000px)");
+const subscribeRail = (update: () => void) => {
+  const media = wideRail();
+  media.addEventListener("change", update);
+  return () => media.removeEventListener("change", update);
+};
 
 const OPERATIONS: readonly NavItem[] = [
   ["/app", "nav_dashboard", LayoutDashboard, true],
@@ -19,23 +25,24 @@ const OPERATIONS: readonly NavItem[] = [
   ["/app/jobs", "nav_jobs", History],
   ["/app/projects", "nav_projects", FolderKanban],
   ["/app/materials", "nav_materials", Boxes],
+  ["/app/production", "nav_production", Factory],
 ];
 const WORKSPACE: readonly NavItem[] = [
   ["/app/team", "nav_team", Users],
   ["/app/settings", "nav_settings", Settings],
-  ["/app/help", "nav_help", BookOpen],
+
 ];
+const HELP: NavItem = ["/app/help", "nav_help", BookOpen];
 const ADMIN: NavItem = ["/app/admin", "nav_admin", ShieldCheck];
 
 export const Logo = () => (
-  <Link to="/" className="brand" data-testid="brand-logo">
+  <Link to="/" className="brand" aria-label="LinearOpt Studio" data-testid="brand-logo">
     <span className="brand-mark" aria-hidden="true">
       <svg width="23" height="23" viewBox="0 0 24 24" fill="none">
-        <path d="M3.5 8h17v8h-17z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
-        <path d="M9.25 5.75v12.5m5.5-12.5v12.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+        <path d="M3 7h18v10H3zM9 5v14m6-14v14" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round" strokeLinecap="round" />
       </svg>
     </span>
-    <span>LinearOpt <span className="brand-sub">Studio</span></span>
+    <span className="brand-name">LinearOpt <span>Studio</span></span>
   </Link>
 );
 
@@ -70,8 +77,11 @@ const WorkspaceSwitcher = ({ onOpenChange }: { onOpenChange: (open: boolean) => 
     }}>
       <SelectTrigger className="workspace-trigger" aria-label={label}
         data-testid="workspace-switcher" title={org.org.name}>
-        <Factory size={16} className="shrink-0 text-primary" aria-hidden="true" />
-        <SelectValue />
+        <span className="kpi-icon" aria-hidden="true"><Factory size={15} /></span>
+        <div className="workspace-name">
+          <SelectValue>{org.org.name}</SelectValue>
+          <small>{uiLabel(lang, org.org.plan)}</small>
+        </div>
       </SelectTrigger>
       <SelectContent align="start">
         {me.workspaces.map((w) => (
@@ -88,8 +98,8 @@ function Navigation({ mobile = false, close }: { mobile?: boolean; close?: () =>
   const { t, lang } = useI18n();
   const { me } = useWorkspace();
   const groups = [
-    { label: lang === "tr" ? "Üretim" : "Production", items: OPERATIONS },
-    { label: lang === "tr" ? "Çalışma alanı" : "Workspace", items: me?.user.platform_role === "platform_admin" ? [...WORKSPACE, ADMIN] : WORKSPACE },
+    { label: lang === "tr" ? "Operasyonlar" : "Operations", items: OPERATIONS },
+    { label: lang === "tr" ? "Yönetim" : "Management", items: me?.user.platform_role === "platform_admin" ? [...WORKSPACE, ADMIN] : WORKSPACE },
   ];
   return (
     <nav className="rail-nav" aria-label={lang === "tr" ? "Ana gezinme" : "Main navigation"}
@@ -98,7 +108,7 @@ function Navigation({ mobile = false, close }: { mobile?: boolean; close?: () =>
         <div key={label} className="rail-group">
           <p className="rail-label">{label}</p>
           {items.map(([to, key, Icon, end]) => (
-            <NavLink key={to} to={to} end={end} onClick={close} className="rail-link"
+            <NavLink key={to} to={to} end={end} onClick={close} className="rail-link" title={t(key)} aria-label={t(key)}
               data-testid={`${mobile ? "mobile-" : ""}nav-${key.replace("nav_", "")}`}>
               <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
               <span>{t(key)}</span>
@@ -106,6 +116,10 @@ function Navigation({ mobile = false, close }: { mobile?: boolean; close?: () =>
           ))}
         </div>
       ))}
+      <NavLink to={HELP[0]} onClick={close} className="rail-link rail-help" title={t(HELP[1])} aria-label={t(HELP[1])}
+        data-testid={mobile ? "mobile-nav-help" : "nav-help"}>
+        <BookOpen size={17} strokeWidth={1.8} aria-hidden="true" /><span>{t(HELP[1])}</span>
+      </NavLink>
     </nav>
   );
 }
@@ -115,6 +129,7 @@ export default function AppShell() {
   const { org, error, refresh } = useWorkspace();
   const { pathname } = useLocation();
   const [menu, setMenu] = useState(false);
+  const railSwitcher = useSyncExternalStore(subscribeRail, () => wideRail().matches);
   const shell = useRef<HTMLDivElement>(null);
   const setWorkspacePopup = useCallback((open: boolean) => {
     if (shell.current) shell.current.inert = open;
@@ -132,7 +147,7 @@ export default function AppShell() {
   }, [pathname]);
   useEffect(() => {
     if (!menu) return;
-    const desktop = matchMedia("(min-width: 1024px)");
+    const desktop = matchMedia("(width > 650px)");
     const closeOnDesktop = () => {
       if (desktop.matches) {
         menuDestination.current = true;
@@ -142,7 +157,7 @@ export default function AppShell() {
     desktop.addEventListener("change", closeOnDesktop);
     return () => desktop.removeEventListener("change", closeOnDesktop);
   }, [menu]);
-  const section = [...OPERATIONS, ...WORKSPACE, ADMIN].find(([to, , , end]) =>
+  const section = [...OPERATIONS, ...WORKSPACE, HELP, ADMIN].find(([to, , , end]) =>
     end ? pathname === to : pathname === to || pathname.startsWith(`${to}/`));
   const workspace = lang === "tr" ? "Çalışma alanı" : "Workspace";
   return (
@@ -150,6 +165,7 @@ export default function AppShell() {
       <a href="#main-content" className="skip-link">{lang === "tr" ? "Ana içeriğe geç" : "Skip to main content"}</a>
       <aside className="app-rail">
         <div className="rail-brand"><Logo /></div>
+        {railSwitcher && <WorkspaceSwitcher onOpenChange={setWorkspacePopup} />}
         <Navigation />
       </aside>
       <div className="app-column">
@@ -169,8 +185,8 @@ export default function AppShell() {
                 <Navigation mobile close={() => { menuDestination.current = true; setMenu(false); }} />
               </MobileNavigation>
             </Suspense>}
-            <WorkspaceSwitcher onOpenChange={setWorkspacePopup} />
-            {section && <span className="topbar-section"><ChevronRight size={13} aria-hidden="true" />{t(section[1])}</span>}
+            {!railSwitcher && <WorkspaceSwitcher onOpenChange={setWorkspacePopup} />}
+            {section && <span className="topbar-section">{railSwitcher && <span>{workspace}</span>}<ChevronRight size={13} aria-hidden="true" /><strong>{t(section[1])}</strong></span>}
           </div>
           <div className="topbar-account">
             <LangToggle />

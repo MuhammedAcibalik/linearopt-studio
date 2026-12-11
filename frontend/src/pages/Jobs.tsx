@@ -35,7 +35,7 @@ export default function Jobs() {
       <PageHeader title={t("nav_jobs")}
         subtitle={tr ? "İş durumunu izleyin ve tamamlanan kesim planlarını açın." : "Monitor jobs and open completed cutting plans."}
         actions={can("job:run") && <Link to="/app/optimize" className="button button-primary"><Scissors size={16} aria-hidden="true" />{t("nav_optimize")}</Link>} />
-      <Panel title={tr ? "Optimizasyon işleri" : "Optimization jobs"}
+      <Panel title={tr ? "İş arşivi" : "Job history"}
         actions={can("job:read") && <button type="button" className="button" disabled={jobs.isFetching} onClick={() => void jobs.refetch()}>
           <RefreshCw size={15} aria-hidden="true" />{tr ? "Yenile" : "Refresh"}
         </button>}>

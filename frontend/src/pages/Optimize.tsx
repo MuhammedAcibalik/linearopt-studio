@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ClipboardPaste, ListChecks, Play, Plus, Search, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ClipboardPaste, Play, Plus, Search, Trash2, X } from "lucide-react";
 import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
 import { CATALOG_PAGE_SIZE, CatalogPicker } from "@/components/CatalogPicker";
 import { PartFileInput } from "@/components/PartFileInput";
@@ -524,12 +524,14 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
   const [projectId, setProjectId] = useState(sp.get("project") || "");
   const [loadedMaterial, setLoadedMaterial] = useState<{ id: string; code: string }>();
   const [inject, setInject] = useState<Partial<Record<SolverKey, FailureInjectionKind>>>({});
+  const [step, setStep] = useState(0);
   const [paste, setPaste] = useState(false);
   const [busy, setBusy] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [issue, setIssue] = useState<{ message: string; field?: string } | null>(null);
   const pasteButton = useRef<HTMLButtonElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
+  const stepHeading = useRef<HTMLElement>(null);
   const submitting = useRef(false);
   const pendingRun = useRef<{ signature: string; key: string } | null>(null);
   const orgId = org?.org.id ?? "";
@@ -575,7 +577,7 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
   useEffect(() => {
     if (!issue) return;
     const input = issue.field ? document.querySelector<HTMLElement>(`[data-testid="${issue.field}"]`) : null;
-    (input?.matches(":disabled") ? errorRef.current : input || errorRef.current)?.focus();
+    (input && !input.matches(":disabled") ? input : errorRef.current)?.focus();
   }, [issue]);
 
   const linkedProject = useQuery({
@@ -662,7 +664,10 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
     const targetOrg = org?.org.id;
     if (submitting.current || !targetOrg || !allowed || !orderReady) return;
     const stillHere = () => getActiveOrg() === targetOrg && new URLSearchParams(window.location.search).get("sale") === saleId;
-    const fail = (message: string, field?: string) => setIssue({ message, field });
+    const fail = (message: string, field?: string) => {
+      if (field) setStep(/^(?:rule-|time-limit-|max-pieces-)/.test(field) ? 1 : 0);
+      setIssue({ message, field });
+    };
     if (projectError) return fail(projectError, "project-select");
     if (projectPending) return fail(loadingProject, "project-select");
     const time = integer(timeLimit);
@@ -825,7 +830,13 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
     "timeout",
     "invalid_output",
   ];
-  const sections = [["stock-input", "stocks"], ["part-input", "parts"], ["cut-rules", "rules"], ["priority", "objectives"], ["run-options", "execution"]] as const;
+  const steps = tr ? ["Talep ve stok", "Kurallar ve amaçlar", "Kontrol ve gönderim"]
+    : ["Demand and stock", "Rules and objectives", "Review and submit"];
+  const move = (next: number) => {
+    setStep(next);
+    stepHeading.current?.focus();
+    stepHeading.current?.scrollIntoView({ block: "nearest" });
+  };
   const error = issue && (
     <div id="optimization-error" className="query-state query-error mb-4" role="alert" tabIndex={-1} ref={errorRef}>
       {issue.message}
@@ -844,7 +855,7 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
             ? "Stok ve parçaları girin, kuralları ayarlayın, LinearOpt Solver Hub ile çözün."
             : "Enter stock and parts, set rules, solve with LinearOpt Solver Hub."
         }
-        actions={
+        actions={step === 2 && (
           <button type="button"
             onClick={() => void run()}
             disabled={busy || !allowed || !orderReady}
@@ -854,7 +865,7 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
           >
             <Play size={16} aria-hidden="true" />{busy ? (tr ? "Gönderiliyor…" : "Submitting…") : t("run")}
           </button>
-        }
+        )}
       />
       {busy && <p role="status" className="query-state mb-4">{tr ? "Optimizasyon işi oluşturuluyor…" : "Creating the optimization job…"}</p>}
       {!allowed && <p className="query-state mb-4">{tr ? "Bu rolde optimizasyon çalıştırma yetkiniz yok." : "Your role cannot submit optimization jobs."}</p>}
@@ -872,265 +883,295 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
         </button>}
       </div>}
       {error}
-      <nav className="builder-nav" aria-label={tr ? "Girdi bölümleri" : "Input sections"}>
-        {sections.map(([id, name], i) => <a key={id} href={`#${id}`}><span aria-hidden="true">{i + 1}</span>{t(name)}</a>)}
-        <a href="#input-review"><ListChecks size={16} aria-hidden="true" />{tr ? "Önizleme" : "Review"}</a>
+      <nav className="editor-steps" ref={stepHeading} tabIndex={-1} aria-label={tr ? "Optimizasyon adımları" : "Optimization steps"}>
+        {steps.map((label, i) => <button key={i} type="button" aria-current={i === step ? "step" : undefined}
+          data-testid={`editor-step-${i + 1}`} onClick={() => setStep(i)}>
+          <span aria-hidden="true">{i + 1}</span>{label}
+        </button>)}
       </nav>
       <div className="builder-grid">
-        <div className="min-w-0 space-y-4">
-          <Panel
-            title={`1 · ${t("stocks")}`}
-            id="stock-input"
-            description={tr ? "Boş adet sınırsız stoku ifade eder." : "Leave quantity blank for unlimited stock."}
-            testId="stocks-panel"
-            actions={
-              can("material:read") && (
-                <CatalogPicker<Material>
-                  id="load-material-select" title={catalogMaterial}
-                  description={tr ? "Malzeme kodu veya açıklamasıyla arayın." : "Search by material code or description."}
-                  triggerLabel={loadedMaterial ? `${catalogMaterial} · ${loadedMaterial.code}` : catalogMaterial}
-                  selectedId={loadedMaterial?.id} queryKey={["optimize-materials", orgId, financial]}
-                  disabled={busy} available={(m) => m.status === "active" && m.stock_lengths.length > 0}
-                  load={catalogLoader<MaterialListResponse>("/materials")}
-                  verifyBeforeChoosing={(listed, current) => listed.code === current.code} choose={loadMaterial}
-                  row={(m) => (
-                    <>
-                      <span className="block font-semibold">{m.code}</span>
-                      {m.description && <span className="block text-sm">{m.description}</span>}
-                      <span className="block text-xs text-muted-foreground">
-                        {m.status !== "active" ? (tr ? "Pasif malzeme" : "Inactive material") : !m.stock_lengths.length ?
-                          (tr ? "Stok boyu yok" : "No stock lengths") : stockAvailability(m.stock_lengths, num, t("unlimited"))}
-                      </span>
-                    </>
-                  )}
-                />
-              )
-            }
-          >
-            <RowsTable
-              cols={stockCols}
-              rows={stocks}
-              setRows={setStocks}
-              prefix="stock"
-              invalid={issue?.field}
-              blank={StockTableRow}
-            />
-          </Panel>
-          <Panel
-            title={`2 · ${t("parts")}`}
-            id="part-input"
-            description={tr ? "Uzunluk milimetre, adet tam sayı olarak girilir." : "Enter lengths in millimetres and quantities as whole numbers."}
-            testId="parts-panel"
-            actions={
-              !saleId && <button type="button" ref={pasteButton}
-                className={btn2}
-                onClick={() => setPaste(true)}
-                data-testid="paste-parts-btn"
-              >
-                <ClipboardPaste size={16} aria-hidden="true" />{t("paste")}
-              </button>
-            }
-          >
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <label className="builder-search">
-                <Search size={16} aria-hidden="true" />
-                <input type="search" className={inp} aria-label={tr ? "Parçaları filtrele" : "Filter parts"}
-                  placeholder={tr ? "Kod veya malzeme ara" : "Find code or material"}
-                  value={partFilter} onChange={(event) => { setPartFilter(event.target.value); setPartPage(0); }} />
-              </label>
-              {!saleId && undoParts && <button type="button" className="button" onClick={() => {
-                setParts(undoParts); setUndoParts(null); setPartFilter(""); setPartPage(0);
-              }}>{tr ? "Yapıştırmayı geri al" : "Undo paste"}</button>}
-            </div>
-            <RowsTable
-              cols={partCols}
-              rows={parts}
-              setRows={setParts}
-              page={partPage}
-              setPage={setPartPage}
-              filter={partFilter}
-              clearFilter={() => setPartFilter("")}
-              invalid={issue?.field}
-              prefix="part"
-              blank={PartTableRow}
-              readOnly={Boolean(saleId)}
-            />
-          </Panel>
-          <Panel title={`3 · ${t("rules")}`} id="cut-rules" testId="rules-panel">
-            <div className="grid grid-cols-2 gap-3">
-              {ruleKeys.map(([k, l]) => (
-                <Field key={k} label={t(l)}>
+        <div className="min-w-0">
+          <div className="space-y-4" hidden={step !== 0}>
+            <Panel title={tr ? "İş tanımı" : "Job details"}
+              description={tr ? "İşi adlandırın ve bir projeye bağlayın." : "Name the job and link it to a project."}>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label={t("job_name")}>
                   <input
                     className={inp}
-                    inputMode="decimal"
-                    value={rules[k]}
-                    onChange={(e) => setRules({ ...rules, [k]: e.target.value })}
-                    data-testid={`rule-${k}`}
-                    {...fieldState(`rule-${k}`)}
+                    value={name}
+                    maxLength={160}
+                    placeholder={tr ? "İsteğe bağlı" : "Optional"}
+                    onChange={(e) => setName(e.target.value)}
+                    data-testid="job-name-input"
                   />
                 </Field>
-              ))}
-            </div>
-            <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-              {lang === "tr"
-                ? "Parçalar arasında testere payı bırakılır. Son parça çubuğun ucuna denk gelirse ek kesim yapılmaz. Her uç kendi kesim payıyla kırpılır. Asgari artık 0 ise kalan malzeme fire sayılır."
-                : "Policy lo-cut/1.0: one kerf between parts; no final cut if the last part ends at the bar end; trims are removed with their own cuts. Min remnant 0 = remnants are not retained (counted as scrap)."}
-            </p>
-          </Panel>
-          <Panel title={`4 · ${t("objectives")}`} id="priority"
-            description={tr ? "Önce en üstteki hedef ele alınır. Sonraki hedefler önceki seviyelerin önceliğini korur." : "The top objective comes first. Each following objective respects the priorities above it."}>
-            <ObjectivesEditor value={objectives} onChange={setObjectives} />
-          </Panel>
-          <Panel title={`5 · ${t("execution")}`} id="run-options" testId="execution-panel"
-            description={tr ? `Çalışma alanı başına iş süresi üst sınırı ${num(timeMax)} saniye.` : `Jobs in this workspace have a ${num(timeMax)}-second time limit.`}>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label={t("mode")}>
-                <select
-                  className={inp}
-                  value={mode}
-                  onChange={(e) => setMode(e.target.value as OptimizationMode)}
-                  data-testid="mode-select"
-                >
-                  {["Exact", "Fast", "Adaptive", "Portfolio"].map((label) => (
-                    <option key={label} value={label.toLowerCase()}>{uiLabel(lang, label)}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label={t("time_limit")}>
-                <input
-                  className={inp}
-                  value={timeLimit}
-                  inputMode="numeric"
-                  onChange={(e) => setTimeLimit(e.target.value)}
-                  data-testid="time-limit-input"
-                  {...fieldState("time-limit-input")}
-                />
-              </Field>
-              <Field label={t("job_name")}>
-                <input
-                  className={inp}
-                  value={name}
-                  maxLength={160}
-                  placeholder={tr ? "İsteğe bağlı" : "Optional"}
-                  onChange={(e) => setName(e.target.value)}
-                  data-testid="job-name-input"
-                />
-              </Field>
-              <div className="min-w-0">
-                <span className="field-label">{t("project")}</span>
-                <div className="flex flex-wrap items-center gap-2">
-                  <CatalogPicker<Project>
-                    id="project-select" title={chooseProject}
-                    description={tr ? "Proje adına göre arayın." : "Search by project name."}
-                    triggerLabel={selectedProject ? `${selectedProject.name} · ${selectedProject.id.slice(-12)}` : (projectPending
-                      ? loadingProject : chooseProject)}
-                    selectedId={projectId} queryKey={["optimize-projects", orgId]} available={(p) => p.status === "active"}
-                    disabled={!canReadProject || busy} invalid={Boolean(projectError) || issue?.field === "project-select"}
-                    describedBy={issue?.field === "project-select" ? "optimization-error" : projectError ? "project-unavailable" : undefined}
-                    load={catalogLoader<ProjectListResponse>("/projects", "active")}
-                    choose={selectProject}
-                    row={(p) => (
+                <div className="min-w-0">
+                  <span className="field-label">{t("project")}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CatalogPicker<Project>
+                      id="project-select" title={chooseProject}
+                      description={tr ? "Proje adına göre arayın." : "Search by project name."}
+                      triggerLabel={selectedProject ? `${selectedProject.name} · ${selectedProject.id.slice(-12)}` : (projectPending
+                        ? loadingProject : chooseProject)}
+                      selectedId={projectId} queryKey={["optimize-projects", orgId]} available={(p) => p.status === "active"}
+                      disabled={!canReadProject || busy} invalid={Boolean(projectError) || issue?.field === "project-select"}
+                      describedBy={issue?.field === "project-select" ? "optimization-error" : projectError ? "project-unavailable" : undefined}
+                      load={catalogLoader<ProjectListResponse>("/projects", "active")}
+                      choose={selectProject}
+                      row={(p) => (
+                        <>
+                          <span className="block font-semibold">{p.name}</span>
+                          <span className="block text-xs text-muted-foreground">{p.description} · {p.id.slice(-12)}</span>
+                        </>
+                      )}
+                    />
+                    {projectId && <button className="button" type="button" disabled={busy} data-testid="clear-project"
+                      onClick={() => { selectProject(); document.querySelector<HTMLElement>('[data-testid="project-select"]')?.focus(); }}>
+                      {tr ? "Projeyi kaldır" : "Clear project"}
+                    </button>}
+                  </div>
+                  {projectError && <div id="project-unavailable" className="mt-2">
+                    <QueryState error={projectError} retry={linkedProject.isError && canReadProject
+                      ? () => { if (issue?.field === "project-select") setIssue(null); void linkedProject.refetch(); } : undefined} />
+                  </div>}
+                </div>
+              </div>
+            </Panel>
+            <Panel
+              title={t("stocks")}
+              id="stock-input"
+              description={tr ? "Boş adet sınırsız stoku ifade eder." : "Leave quantity blank for unlimited stock."}
+              testId="stocks-panel"
+              actions={
+                can("material:read") && (
+                  <CatalogPicker<Material>
+                    id="load-material-select" title={catalogMaterial}
+                    description={tr ? "Malzeme kodu veya açıklamasıyla arayın." : "Search by material code or description."}
+                    triggerLabel={loadedMaterial ? `${catalogMaterial} · ${loadedMaterial.code}` : catalogMaterial}
+                    selectedId={loadedMaterial?.id} queryKey={["optimize-materials", orgId, financial]}
+                    disabled={busy} available={(m) => m.status === "active" && m.stock_lengths.length > 0}
+                    load={catalogLoader<MaterialListResponse>("/materials")}
+                    verifyBeforeChoosing={(listed, current) => listed.code === current.code} choose={loadMaterial}
+                    row={(m) => (
                       <>
-                        <span className="block font-semibold">{p.name}</span>
-                        <span className="block text-xs text-muted-foreground">{p.description} · {p.id.slice(-12)}</span>
+                        <span className="block font-semibold">{m.code}</span>
+                        {m.description && <span className="block text-sm">{m.description}</span>}
+                        <span className="block text-xs text-muted-foreground">
+                          {m.status !== "active" ? (tr ? "Pasif malzeme" : "Inactive material") : !m.stock_lengths.length ?
+                            (tr ? "Stok boyu yok" : "No stock lengths") : stockAvailability(m.stock_lengths, num, t("unlimited"))}
+                        </span>
                       </>
                     )}
                   />
-                  {projectId && <button className="button" type="button" disabled={busy} data-testid="clear-project"
-                    onClick={() => { selectProject(); document.querySelector<HTMLElement>('[data-testid="project-select"]')?.focus(); }}>
-                    {tr ? "Projeyi kaldır" : "Clear project"}
-                  </button>}
-                </div>
-                {projectError && <div id="project-unavailable" className="mt-2">
-                  <QueryState error={projectError} retry={linkedProject.isError && canReadProject
-                    ? () => { if (issue?.field === "project-select") setIssue(null); void linkedProject.refetch(); } : undefined} />
-                </div>}
+                )
+              }
+            >
+              <RowsTable
+                cols={stockCols}
+                rows={stocks}
+                setRows={setStocks}
+                prefix="stock"
+                invalid={issue?.field}
+                blank={StockTableRow}
+              />
+            </Panel>
+            <Panel
+              title={t("parts")}
+              id="part-input"
+              description={tr ? "Uzunluk milimetre, adet tam sayı olarak girilir." : "Enter lengths in millimetres and quantities as whole numbers."}
+              testId="parts-panel"
+              actions={
+                !saleId && <button type="button" ref={pasteButton}
+                  className={btn2}
+                  onClick={() => setPaste(true)}
+                  data-testid="paste-parts-btn"
+                >
+                  <ClipboardPaste size={16} aria-hidden="true" />{t("paste")}
+                </button>
+              }
+            >
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <label className="builder-search">
+                  <Search size={16} aria-hidden="true" />
+                  <input type="search" className={inp} aria-label={tr ? "Parçaları filtrele" : "Filter parts"}
+                    placeholder={tr ? "Kod veya malzeme ara" : "Find code or material"}
+                    value={partFilter} onChange={(event) => { setPartFilter(event.target.value); setPartPage(0); }} />
+                </label>
+                {!saleId && undoParts && <button type="button" className="button" onClick={() => {
+                  setParts(undoParts); setUndoParts(null); setPartFilter(""); setPartPage(0);
+                }}>{tr ? "Yapıştırmayı geri al" : "Undo paste"}</button>}
               </div>
-            </div>
-            <fieldset className="mt-4">
-              <legend className="field-label">{t("solvers")}</legend>
-              {solverQuery.isError && <QueryState error={errMsg(solverQuery.error)} retry={() => void solverQuery.refetch()} />}
-              <div className="flex flex-wrap gap-3 text-sm">
-                {(meta?.solvers || [])
-                  .filter((s) => s.available)
-                  .map((s) => {
-                    const key = s.key as SolverKey;
-                    return (
-                      <label key={s.key} className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-md border bg-background px-2.5">
-                        <input
-                          type="checkbox"
-                          checked={solvers.includes(key)}
-                          onChange={(e) =>
-                            setSolvers(
-                              e.target.checked
-                                ? [...solvers, key]
-                                : solvers.filter((x) => x !== key),
-                            )
-                          }
-                          data-testid={`solver-check-${s.key}`}
-                        />
-                        {uiLabel(lang, s.name)}
-                      </label>
-                    );
-                  })}
+              <RowsTable
+                cols={partCols}
+                rows={parts}
+                setRows={setParts}
+                page={partPage}
+                setPage={setPartPage}
+                filter={partFilter}
+                clearFilter={() => setPartFilter("")}
+                invalid={issue?.field}
+                prefix="part"
+                blank={PartTableRow}
+                readOnly={Boolean(saleId)}
+              />
+            </Panel>
+          </div>
+          <div className="space-y-4" hidden={step !== 1}>
+            <Panel title={t("rules")} id="cut-rules" testId="rules-panel">
+              <div className="grid grid-cols-2 gap-3">
+                {ruleKeys.map(([k, l]) => (
+                  <Field key={k} label={t(l)}>
+                    <input
+                      className={inp}
+                      inputMode="decimal"
+                      value={rules[k]}
+                      onChange={(e) => setRules({ ...rules, [k]: e.target.value })}
+                      data-testid={`rule-${k}`}
+                      {...fieldState(`rule-${k}`)}
+                    />
+                  </Field>
+                ))}
               </div>
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
                 {lang === "tr"
-                  ? "Çözücü seçmezseniz Solver Hub iş için uyumlu çözücüleri belirler."
-                  : "Leave all solvers unchecked to let Solver Hub select compatible solvers for the job."}
+                  ? "Parçalar arasında testere payı bırakılır. Son parça çubuğun ucuna denk gelirse ek kesim yapılmaz. Her uç kendi kesim payıyla kırpılır. Asgari artık 0 ise kalan malzeme fire sayılır."
+                  : "Policy lo-cut/1.0: one kerf between parts; no final cut if the last part ends at the bar end; trims are removed with their own cuts. Min remnant 0 = remnants are not retained (counted as scrap)."}
               </p>
-            </fieldset>
-            <details className="mt-3 text-sm" open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
-              <summary className="text-link cursor-pointer py-2 text-sm">
-                {t("advanced")}
-              </summary>
-              <div className="mt-3 grid grid-cols-2 gap-3">
-                <Field label={t("max_pieces")}>
+            </Panel>
+            <Panel title={t("objectives")} id="priority"
+              description={tr ? "Önce en üstteki hedef ele alınır. Sonraki hedefler önceki seviyelerin önceliğini korur." : "The top objective comes first. Each following objective respects the priorities above it."}>
+              <ObjectivesEditor value={objectives} onChange={setObjectives} />
+            </Panel>
+            <Panel title={t("execution")} id="run-options" testId="execution-panel"
+              description={tr ? `Çalışma alanı başına iş süresi üst sınırı ${num(timeMax)} saniye.` : `Jobs in this workspace have a ${num(timeMax)}-second time limit.`}>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={t("mode")}>
+                  <select
+                    className={inp}
+                    value={mode}
+                    onChange={(e) => setMode(e.target.value as OptimizationMode)}
+                    data-testid="mode-select"
+                  >
+                    {["Exact", "Fast", "Adaptive", "Portfolio"].map((label) => (
+                      <option key={label} value={label.toLowerCase()}>{uiLabel(lang, label)}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label={t("time_limit")}>
                   <input
                     className={inp}
-                    value={maxPieces}
+                    value={timeLimit}
                     inputMode="numeric"
-                    onChange={(e) => setMaxPieces(e.target.value)}
-                    data-testid="max-pieces-input"
-                    {...fieldState("max-pieces-input")}
+                    onChange={(e) => setTimeLimit(e.target.value)}
+                    data-testid="time-limit-input"
+                    {...fieldState("time-limit-input")}
                   />
                 </Field>
               </div>
-              {meta?.failure_injection_enabled && (
-                <div className="mt-3">
-                  <div className="mb-1 text-xs font-medium text-muted-foreground">
-                    {t("failure_injection")}
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {injectSolvers.map((k) => (
-                      <select
-                        key={k}
-                        className={inp}
-                        value={inject[k] || ""}
-                        onChange={(e) => {
-                          const v = { ...inject };
-                          if (e.target.value) v[k] = e.target.value as FailureInjectionKind;
-                          else delete v[k];
-                          setInject(v);
-                        }}
-                        data-testid={`inject-${k}`}
-                        aria-label={`${t("failure_injection")} · ${k}`}
-                      >
-                        <option value="">{k}: —</option>
-                        {injectKinds.map((m) => (
-                          <option key={m} value={m}>
-                            {k}: {uiLabel(lang, m)}
-                          </option>
-                        ))}
-                      </select>
-                    ))}
-                  </div>
+              <fieldset className="mt-4">
+                <legend className="field-label">{t("solvers")}</legend>
+                {solverQuery.isError && <QueryState error={errMsg(solverQuery.error)} retry={() => void solverQuery.refetch()} />}
+                <div className="flex flex-wrap gap-3 text-sm">
+                  {(meta?.solvers || [])
+                    .filter((s) => s.available)
+                    .map((s) => {
+                      const key = s.key as SolverKey;
+                      return (
+                        <label key={s.key} className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-md border bg-background px-2.5">
+                          <input
+                            type="checkbox"
+                            checked={solvers.includes(key)}
+                            onChange={(e) =>
+                              setSolvers(
+                                e.target.checked
+                                  ? [...solvers, key]
+                                  : solvers.filter((x) => x !== key),
+                              )
+                            }
+                            data-testid={`solver-check-${s.key}`}
+                          />
+                          {uiLabel(lang, s.name)}
+                        </label>
+                      );
+                    })}
                 </div>
-              )}
-            </details>
-          </Panel>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {lang === "tr"
+                    ? "Çözücü seçmezseniz Solver Hub iş için uyumlu çözücüleri belirler."
+                    : "Leave all solvers unchecked to let Solver Hub select compatible solvers for the job."}
+                </p>
+              </fieldset>
+              <details className="mt-3 text-sm" open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
+                <summary className="text-link cursor-pointer py-2 text-sm">
+                  {t("advanced")}
+                </summary>
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  <Field label={t("max_pieces")}>
+                    <input
+                      className={inp}
+                      value={maxPieces}
+                      inputMode="numeric"
+                      onChange={(e) => setMaxPieces(e.target.value)}
+                      data-testid="max-pieces-input"
+                      {...fieldState("max-pieces-input")}
+                    />
+                  </Field>
+                </div>
+                {meta?.failure_injection_enabled && (
+                  <div className="mt-3">
+                    <div className="mb-1 text-xs font-medium text-muted-foreground">
+                      {t("failure_injection")}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {injectSolvers.map((k) => (
+                        <select
+                          key={k}
+                          className={inp}
+                          value={inject[k] || ""}
+                          onChange={(e) => {
+                            const v = { ...inject };
+                            if (e.target.value) v[k] = e.target.value as FailureInjectionKind;
+                            else delete v[k];
+                            setInject(v);
+                          }}
+                          data-testid={`inject-${k}`}
+                          aria-label={`${t("failure_injection")} · ${k}`}
+                        >
+                          <option value="">{k}: —</option>
+                          {injectKinds.map((m) => (
+                            <option key={m} value={m}>
+                              {k}: {uiLabel(lang, m)}
+                            </option>
+                          ))}
+                        </select>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </details>
+            </Panel>
+          </div>
+          {step === 2 && <Panel title={steps[2]} description={tr
+            ? "Göndermeden önce hedef sırasını, stokları ve kesim kurallarını gözden geçirin."
+            : "Review objective order, stock and cutting rules before submitting."}>
+            <h3 className="font-semibold">{t("objectives")}</h3>
+            <ol className="my-3 list-decimal space-y-1 pl-5 text-sm">
+              {objectives.map((objective) => <li key={objective}>{objLabel(objective)}</li>)}
+            </ol>
+            <p className="result-note notice-info">{tr
+              ? "Fiziksel doğrulama ve matematiksel kanıt iş tamamlandığında ayrı gösterilir."
+              : "Physical verification and mathematical proof are shown separately when the job completes."}</p>
+          </Panel>}
+          <footer className="editor-footer">
+            <button type="button" className="button" disabled={!step} onClick={() => move(step - 1)}>{tr ? "Geri" : "Back"}</button>
+            <span className="text-xs text-muted-foreground">{tr ? "Adım" : "Step"} {step + 1} / 3</span>
+            {step < 2
+              ? <button type="button" className="button button-primary" onClick={() => move(step + 1)}>{tr ? "Devam et" : "Continue"}</button>
+              : <button type="button" className="button button-primary" disabled={busy || !allowed || !orderReady}
+                aria-describedby={saleId ? "order-parts-state" : undefined} onClick={() => void run()}>{t("run")}</button>}
+          </footer>
         </div>
-        <Panel title={tr ? "Girdi önizlemesi" : "Input review"} id="input-review" className="builder-review">
+        <Panel title={tr ? "Problem özeti" : "Input review"} id="input-review" className="builder-review">
           <dl className="builder-totals">
             {selectedProject && <div><dt>{t("project")}</dt><dd>{selectedProject.name}</dd></div>}
             {loadedMaterial && <div><dt>{t("material")}</dt><dd><a className="text-link" href="#stock-input">{loadedMaterial.code}</a></dd></div>}
@@ -1151,9 +1192,6 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
           {(!stocks.length || !parts.length || !partSummary.valid) && <p className="notice-warning mt-4 rounded-md p-2 text-sm">
             {tr ? "Stok, parça ve adet alanlarını kontrol edin." : "Check the stock, part and quantity fields."}
           </p>}
-          <button className="button button-primary mt-4 w-full" type="button" disabled={busy || !allowed || !orderReady} aria-describedby={saleId ? "order-parts-state" : undefined} onClick={() => void run()}>
-            <Play size={16} aria-hidden="true" />{busy ? (tr ? "Gönderiliyor…" : "Submitting…") : t("run")}
-          </button>
         </Panel>
       </div>
       <PasteDialog open={!saleId && paste} rowCount={parts.length} onClose={() => setPaste(false)}
