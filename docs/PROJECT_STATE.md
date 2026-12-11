@@ -1,5 +1,7 @@
 # LinearOpt Studio — Proje Durumu
 
+TASK 019-UX, Atelier V3 Corporate çalışma alanı ve üç adımlı düzenleyiciyi mevcut ürün akışlarına uygular. Üretim ve stok rotası mevcut envanter sözleşmelerini kullanır. [Tasarım ve teknik kararlar](program/TASK_019_UX.md). Yerel kabul ve üretim yetkisi ayrı makbuzlara bağlıdır.
+
 TASK 019 çalışması P06-R dondurulmuş tabanı üzerinden kurumsal güvenlik, çalışma zamanı ve ticari hazırlığı geliştirir. Çerezli yazma işlemleri izinli uygulama kaynağına bağlıdır. Yerel abonelik simülasyonu plan haklarını değiştirmez. Ayrılan bellek gözlemi ve ilk doğrulanmış plan telemetrisi ayrı ölçülür. Kabul kapsamı ve dış kapılar [TASK 019 kaydında](program/TASK_019.md), sentetik iş akışı [pilot protokolünde](program/TASK_019_PILOT.md). Üretim yayın kararı dış kapıların kanıtına bağlıdır.
 
 TASK 018-P02-R sipariş bağlama sözleşmesi, doğrulanmış çözümsüzlük açıklamaları ve endüstriyel dosya girişinin kapsamı [pilot düzeltmeleri kaydında](program/TASK_018_P02_R.md). Kanıtlar aday SHA’sına göre tutulur.

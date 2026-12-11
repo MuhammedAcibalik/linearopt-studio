@@ -61,6 +61,7 @@ async function testLargeInput({ page, base, backend, terminal, report, save }) {
   };
   page.on('request', countInvalid);
   try {
+    await page.getByTestId("editor-step-3").click();
     await page.getByTestId('run-optimization-btn').click();
     await expect(page.getByText(/Row 1 · Enter a whole quantity/)).toBeVisible();
     assert.equal(invalidPosts, 0);
@@ -134,6 +135,7 @@ async function testLargeInput({ page, base, backend, terminal, report, save }) {
       sample.rendered_part_rows = await page.getByTestId('part-table').locator('tbody tr').count();
 
       await page.getByTestId('stock-0-length_mm').fill('1000');
+      await page.getByTestId("editor-step-2").click();
       for (const key of ['kerf_mm', 'head_trim_mm', 'tail_trim_mm', 'min_remnant_mm']) {
         await page.getByTestId('rule-' + key).fill('0');
       }
@@ -141,6 +143,7 @@ async function testLargeInput({ page, base, backend, terminal, report, save }) {
       report.journey_step = 'industrial_submission';
       const responsePromise = page.waitForResponse(r => r.url() === backend + '/api/jobs' && r.request().method() === 'POST');
       const started = Date.now();
+      await page.getByTestId("editor-step-3").click();
       await page.getByTestId('run-optimization-btn').click();
       const response = await responsePromise;
       sample.submission_status = response.status();

@@ -36,12 +36,13 @@ export async function checkDirectories(page, origin, evidence, capture, events) 
     const next = pager.getByRole("button", { name: "Next" });
     const previous = pager.getByRole("button", { name: "Previous" });
     const table = page.getByTestId(`${type}-table`);
-    await expect(table.locator("tbody tr")).toHaveCount(limit);
+    const records = type === "projects" ? table.getByRole("listitem") : table.locator("tbody tr");
+    await expect(records).toHaveCount(limit);
     await expect(pager.getByRole("status")).toHaveText(`1–${limit} / ${limit + 1}`);
     await expect(previous).toBeDisabled();
     await next.focus();
     await page.keyboard.press("Enter");
-    await expect(table.locator("tbody tr")).toHaveCount(1);
+    await expect(records).toHaveCount(1);
     await expect(table.getByText(lastLabel, { exact: true })).toBeVisible();
     await expect(next).toBeDisabled();
     await expect(next).toBeFocused();
@@ -54,7 +55,7 @@ export async function checkDirectories(page, origin, evidence, capture, events) 
     await expect(table.getByText(lastLabel, { exact: true })).toBeVisible();
     await expect(pager).toBeHidden();
     // A filter applied on page two must request the first matching page.
-    await expect(table.locator("tbody tr")).toHaveCount(1);
+    await expect(records).toHaveCount(1);
     if (type === "materials") {
       const updateUrl = `**/api/materials/${lastId}`;
       await page.route(updateUrl, async (route) => {
@@ -95,6 +96,7 @@ export async function checkDirectories(page, origin, evidence, capture, events) 
       const selection = page.getByTestId("project-select");
       await expect(selection).toContainText(lastLabel);
       if (capture) await page.screenshot({ path: path.join(evidence, "project-reuse-375.png") });
+      await page.getByTestId("editor-step-3").click();
       await page.getByTestId("run-optimization-btn").click();
       await expect(page.getByTestId("live-status-panel")).toBeVisible();
       assert.equal(events.at(-1).body.project_id, lastId);
@@ -103,6 +105,7 @@ export async function checkDirectories(page, origin, evidence, capture, events) 
       await page.goto(`${origin}/app/optimize?project=missing-project`);
       await expect(page.locator("#project-unavailable")).toContainText("The selected project is unavailable.");
       const before = events.length;
+      await page.getByTestId("editor-step-3").click();
       await page.getByTestId("run-optimization-btn").click();
       await expect(selection).toBeFocused();
       await expect(selection).toHaveAttribute("aria-invalid", "true");

@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import axe from "axe-core";
 
-export const widths = [320, 375, 768, 1024, 1440, 1920];
+export const widths = [320, 375, 390, 768, 1024, 1280, 1440, 1920];
 const wcagTags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const dialogTriggers = { optimize: "paste-parts-btn", projects: "new-project-btn", materials: "new-material-btn" };
 

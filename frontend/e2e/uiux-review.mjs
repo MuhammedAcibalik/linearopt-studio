@@ -38,7 +38,7 @@ const server = await createServer({
 const paths = {
   dashboard: "/app", optimize: "/app/optimize", result: "/app/jobs/j1",
   jobs: "/app/jobs", projects: "/app/projects", project: "/app/projects/p1",
-  materials: "/app/materials", team: "/app/team", settings: "/app/settings",
+  materials: "/app/materials", production: "/app/production", team: "/app/team", settings: "/app/settings",
   admin: "/app/admin", help: "/app/help", landing: "/", signin: "/sign-in", signup: "/sign-up",
 };
 const cases = [];
@@ -94,7 +94,7 @@ try {
     if (brand === defaultTheme) await expect(page.locator("html")).toHaveAttribute("data-lo-brand", brand);
     if (route === "dashboard" || route === "jobs") await expect(page.getByTestId("jobs-table")).toBeVisible();
     if (route === "result") await expect(page.getByTestId("pattern-P01")).toBeVisible();
-    const loaded = { projects: "projects-table", project: "project-history", materials: "materials-table", team: "members-table", settings: "plan-panel", admin: "admin-solver-outcomes" }[route];
+    const loaded = { projects: "projects-table", project: "project-history", materials: "materials-table", production: "production-orders", team: "members-table", settings: "plan-panel", admin: "admin-solver-outcomes" }[route];
     if (loaded) await expect(page.getByTestId(loaded)).toBeVisible();
   };
   const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : null;
@@ -145,6 +145,8 @@ try {
     await open("dashboard");
     await measure(page, "dashboard to 32 rendered patterns", async () => {
       await page.getByTestId("job-link-j1").click();
+      await expect(page.locator(".pattern-card")).toHaveCount(4);
+      await page.getByRole("combobox", { name: "Patterns per page" }).selectOption("32");
       await expect(page.getByTestId("pattern-P32")).toBeVisible();
     });
   }
@@ -158,6 +160,12 @@ try {
   const csv = await readFile(await (await downloadPending).path(), "utf8");
   assert.equal(csv.trim().split("\n").length, 37);
   await page.getByRole("button", { name: "Next patterns" }).click();
+  await expect(page.getByTestId("pattern-P33")).toBeVisible();
+  const patternSearch = page.getByRole("searchbox", { name: "Search this pattern page" });
+  await patternSearch.fill("P34");
+  await expect(page.getByTestId("pattern-P34")).toBeVisible();
+  await expect(page.getByTestId("pattern-P33")).toHaveCount(0);
+  await patternSearch.fill("");
   await expect(page.getByTestId("pattern-P33")).toBeVisible();
   cases.push("pattern_pagination_and_complete_csv");
 
@@ -179,16 +187,18 @@ try {
   }
 
   if (phase === "after" || phase === "check") {
-    assert.equal(Object.keys(paths).length, 14);
-    assert.equal(new Set(layouts.map(({ route, width }) => `${route}:${width}`)).size, 84);
-    assert.equal(layouts.length, 84);
-    assert.equal(scans.length, 28);
+    assert.equal(Object.keys(paths).length, 15);
+    const previousWidths = [320, 375, 768, 1024, 1440, 1920];
+    assert.equal(layouts.filter(({ route, width }) => route !== "production" && previousWidths.includes(width)).length, 84);
+    assert.equal(new Set(layouts.map(({ route, width }) => `${route}:${width}`)).size, 120);
+    assert.equal(layouts.length, 120);
+    assert.equal(scans.length, 30);
     assert(layouts.every(({ checks, controls, components }) => checks.geometry && controls > 0 && components > 0));
     const failures = layouts.filter((entry) => entry.issues.length);
     assert.deepEqual(failures.map(({ route, width, issues }) => ({ route, width, issues })), []);
-    assert.equal(layouts.filter(({ checks }) => checks.popover === true).length, 66);
-    assert.equal(layouts.filter(({ checks }) => checks.dialog === true).length, 42);
-    assert.equal(layouts.filter(({ checks }) => checks.zoom === true).length, 6);
+    assert.equal(layouts.filter(({ checks }) => checks.popover === true).length, 96);
+    assert.equal(layouts.filter(({ checks }) => checks.dialog === true).length, 51);
+    assert.equal(layouts.filter(({ checks }) => checks.zoom === true).length, 8);
     assert.deepEqual(scans.filter((scan) => scan.violations.length), []);
     await page.setViewportSize({ width: 1440, height: 950 });
     await open("dashboard");
@@ -222,7 +232,7 @@ try {
     await page.keyboard.press("Enter");
     await expect(page.getByRole("main")).toBeFocused();
     await page.getByTestId("nav-jobs").click();
-    await expect(page.getByText("Optimization jobs", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Optimization jobs", exact: true })).toBeVisible();
     await expect(page.getByTestId("nav-jobs")).toHaveAttribute("aria-current", "page");
     if (brand === defaultTheme) {
       await expect(page.locator("html")).toHaveAttribute("data-lo-brand", brand);
@@ -369,6 +379,8 @@ try {
     cases.push("bounded_file_preview_and_apply");
 
     await open("result");
+    await page.getByRole("link", { name: "Production handoff" }).press("Enter");
+    await expect(page.locator("#production-handoff")).toBeFocused();
     const handoff = page.getByText("Release to production", { exact: true });
     const required = { stock_code: "STOCK-X", material_code: "AL", length_units: 600000, quantity: 1, remnants: [] };
     let productionOrder = null;
@@ -540,6 +552,7 @@ try {
     await page.keyboard.press("Escape");
     const firstPart = page.getByTestId("part-0-quantity");
     await firstPart.fill("1.5");
+    await page.getByTestId("editor-step-3").click();
     await page.getByTestId("run-optimization-btn").click();
     await expect(firstPart).toBeFocused();
     await expect(firstPart).toHaveAttribute("aria-invalid", "true");
@@ -548,14 +561,18 @@ try {
     await firstPart.fill("30");
     const stockLength = page.getByTestId("stock-0-length_mm");
     await stockLength.fill("20");
+    await page.getByTestId("editor-step-2").click();
     await page.getByTestId("rule-head_trim_mm").fill("16");
+    await page.getByTestId("editor-step-3").click();
     await page.getByTestId("run-optimization-btn").click();
     await expect(stockLength).toBeFocused();
     await expect(page.getByRole("alert")).toContainText("combined trims");
     await stockLength.fill("6000");
+    await page.getByTestId("editor-step-2").click();
     await page.getByTestId("rule-head_trim_mm").fill("0");
     const timeLimit = page.getByTestId("time-limit-input");
     await timeLimit.fill("30.5");
+    await page.getByTestId("editor-step-3").click();
     await page.getByTestId("run-optimization-btn").click();
     await expect(timeLimit).toBeFocused();
     await expect(page.getByRole("alert")).toContainText("whole number");
@@ -566,6 +583,7 @@ try {
     await page.keyboard.press("Enter");
     await expect(scrap.getByRole("button", { name: /Move down/ })).toBeFocused();
     await expect(page.getByTestId("objectives-editor").getByTestId(/^objective-(stock_count|scrap_length)$/).first()).toHaveAttribute("data-testid", "objective-scrap_length");
+    await page.getByTestId("editor-step-3").click();
     await page.getByTestId("run-optimization-btn").click();
     await expect(page.getByTestId("live-status-panel")).toBeVisible();
     assert.deepEqual(events[0].body.problem.objectives, ["scrap_length", "stock_count"]);
@@ -584,11 +602,13 @@ try {
       await page.getByTestId("paste-apply").click();
       if (rowCount === 600) await page.getByTestId("job-name-input").fill("Retry fixture");
       const attempts = events.length;
+      await page.getByTestId("editor-step-3").click();
       await page.getByTestId("run-optimization-btn").click();
       await expect.poll(() => events.length).toBe(attempts + 1);
       const sent = events.at(-1);
       if (rowCount === 600) {
         await expect(page.getByRole("alert")).toContainText("Synthetic submission interrupted");
+        await page.getByTestId("editor-step-3").click();
         await page.getByTestId("run-optimization-btn").click();
       }
       await expect(page.getByTestId("live-status-panel")).toBeVisible();
@@ -603,10 +623,12 @@ try {
     cases.push("industrial_post_payload_and_idempotent_retry");
 
     await open("optimize");
+    await page.getByTestId("editor-step-2").click();
     await expect(page.getByRole("option", { name: "Exact" })).toHaveAttribute("value", "exact");
     await page.getByTestId("lang-tr").click();
     await expect(page.getByRole("option", { name: "Kesin" })).toHaveAttribute("value", "exact");
     await expect(page.getByLabel("Baş kırpma (mm)").first()).toBeVisible();
+    await page.getByTestId("editor-step-1").click();
     const turkishRows = Array.from({ length: 600 }, (_, index) =>
       `KESIM-${index + 1}\t100\t${index === 599 ? 566 : 166}`).join("\n");
     const pasteTurkishRows = async () => {
@@ -624,6 +646,7 @@ try {
       await pasteTurkishRows();
     });
     await measure(page, "tr_open_submitted_job", async () => {
+      await page.getByTestId("editor-step-3").click();
       await page.getByTestId("run-optimization-btn").click();
       await expect(page.getByTestId("live-status-panel")).toBeVisible();
       await expect(page.getByTestId("live-status-panel")).toContainText("HiGHS çalışmaya başladı");
@@ -640,10 +663,10 @@ try {
     await page.getByTestId("lang-tr").click();
     await expect(page.getByTestId("cutting-legend")).toContainText("Testere payı");
     await expect(page.getByTestId("verification-panel")).toContainText("Malzeme dengesi");
-    await expect(page.getByTestId("proof-basis")).toContainText("Sabitlenen hedefler altında koşulsuz sınırlar");
     await measure(page, "tr_open_proof_and_export", async () => {
       await page.getByRole("link", { name: "Doğrulama ve kanıt" }).press("Enter");
       await expect(page.locator("#result-proof")).toBeFocused();
+      await expect(page.getByTestId("proof-basis")).toContainText("Sabitlenen hedefler altında koşulsuz sınırlar");
       const objectives = page.getByTestId("objective-vector-panel");
       await expect(objectives).toContainText("İlk farklı hedef plan sıralamasını belirler.");
       if (phase === "after") await objectives.screenshot({ path: path.join(evidence, "objective-order-tr-320.png") });
@@ -727,7 +750,7 @@ try {
         ] },
       } } });
     });
-    await page.goto(`${origin}/app/jobs/j6`);
+    await page.goto(`${origin}/app/jobs/j6#result-proof`);
     await expect(page.getByTestId("proof-basis")).toContainText("Stock purchase bound under fixed priority");
     await expect(page.getByRole("heading", { name: "With proven objectives fixed" })).toBeVisible();
     await expect(page.getByTestId("bound-prefix")).toContainText("20.00 TRY");
@@ -810,15 +833,17 @@ try {
     await page.keyboard.press("Escape");
     await expect(menuButton).toBeFocused();
     await page.keyboard.press("Enter");
-    await page.getByRole("link", { name: "Dashboard", exact: true }).click();
+    await page.getByRole("link", { name: "Operations center", exact: true }).click();
     await expect(page.getByTestId("jobs-table")).toBeVisible();
     await page.getByTestId("workspace-switcher").click();
     await page.getByTestId("workspace-option-fixture-secondary").click();
     await expect(page.getByTestId("empty-state")).toBeVisible();
     await expect(page.getByTestId("dashboard-new-optimization")).toHaveCount(0);
     await page.goto(`${origin}/app/optimize`);
+    await page.getByTestId("editor-step-3").click();
     await expect(page.getByTestId("run-optimization-btn")).toBeDisabled();
     await expect(page.getByTestId("stock-0-unit_cost")).toHaveCount(0);
+    await page.getByTestId("editor-step-1").click();
     await page.getByTestId("lang-tr").click();
     await expect(page.locator("html")).toHaveAttribute("lang", "tr");
     if (phase === "after") await page.screenshot({ path: path.join(evidence, "optimize-tr-viewer-320.png") });
@@ -850,10 +875,28 @@ try {
     await page.setViewportSize({ width: 375, height: 950 });
     await checkDirectories(page, origin, evidence, phase === "after", events);
     cases.push("directory_pagination_stock_update_project_creation_and_reuse");
-    assert.equal(scans.length, 31);
+    assert.equal(scans.length, 33);
     await checkCatalog({ page, origin, evidence, capture: phase === "after", events, metrics, scans, cdp });
-    assert.equal(scans.length, 35);
+    assert.equal(scans.length, 37);
     cases.push("bounded_catalog_search_cancellation_selection_and_workspace_isolation");
+    await open("production");
+    await page.getByRole("link", { name: "Open plan", exact: true }).press("Enter");
+    await expect(page.locator("#production-handoff")).toBeFocused();
+    await page.getByRole("link", { name: "Input and revision" }).click();
+    await expect(page.getByRole("table", { name: "" })).toContainText("A120");
+    await page.route("**/api/jobs/j1", (route) => route.fulfill({ json: { id: "j1", org_id: "wrong-org", problem_hash: "stale" } }));
+    await page.reload();
+    await expect(page.getByRole("alert")).toContainText("The input context could not be verified.");
+    await page.unroute("**/api/jobs/j1");
+    await open("production");
+    for (const [name, label] of [["Stock lots", "Open stock intake"], ["Customers and sales", "Add customer"], ["Stock movements", "There are no records on this page."]]) {
+      await page.getByRole("link", { name, exact: true }).click();
+      await expect(page.getByText(label, { exact: true })).toBeVisible();
+      const scan = { route: name, width: page.viewportSize().width, ...await scanAccessibility(page) };
+      scans.push(scan);
+      assert.deepEqual(scan.violations, []);
+    }
+    cases.push("production_directory_and_revision_scoped_input");
     assert.deepEqual(errors, []);
     status = "PASS";
   } else {

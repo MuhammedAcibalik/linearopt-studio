@@ -178,19 +178,21 @@ async function optimize(page, options = {}) {
   await page.getByTestId('paste-parts-btn').click();
   await page.getByTestId('paste-textarea').fill((options.parts || '+FORMULA,400,2,DEFAULT').replaceAll(',', ';'));
   await page.getByTestId('paste-apply').click();
+  await page.getByTestId('job-name-input').fill('Synthetic release rehearsal');
   report.journey_step='optimization_rules_form';
+  await page.getByTestId('editor-step-2').click();
   for (const key of ['kerf_mm', 'head_trim_mm', 'tail_trim_mm', 'min_remnant_mm']) await page.getByTestId('rule-' + key).fill('0');
   const objectives = options.objectives || ['stock_count'];
   // Keep at least one objective at every intermediate UI state.
   for (const key of objectives) if (!['stock_count', 'scrap_length'].includes(key)) await page.getByTestId('objective-add').selectOption(key);
   for (const key of ['stock_count', 'scrap_length']) if (!objectives.includes(key)) await page.getByTestId('objective-remove-' + key).click();
   await page.getByTestId('time-limit-input').fill(options.time || '5');
-  await page.getByTestId('job-name-input').fill('Synthetic release rehearsal');
   if (options.invalid) {
-    await page.locator('details > summary').click();
+    await page.getByTestId('execution-panel').locator('summary').click();
     await page.getByTestId('inject-highs').selectOption('invalid_output');
     await page.getByTestId('rule-min_remnant_mm').fill('100');
   }
+  await page.getByTestId("editor-step-3").click();
   await page.getByTestId('run-optimization-btn').click();
   report.journey_step='optimization_submission';
   await page.waitForURL(/\/app\/jobs\/[a-f0-9-]+$/);

@@ -99,19 +99,20 @@ createRoot(document.getElementById("root")).render(h(QueryClientProvider,{client
         }
         if (url.searchParams.get("revision") !== result_revision) return json(409, { detail: "Missing revision" });
         if (action === "patterns") {
-          const nextPage = url.searchParams.has("cursor");
+          const offset = Number(url.searchParams.get("cursor")?.split(".")[1] ?? 0);
+          const limit = Number(url.searchParams.get("limit") ?? 32);
+          const nextPage = offset > 0;
           if (nextPage && rejectCursor) {
             rejectCursor = false;
             return json(409, { error: { message: "Synthetic stale cursor" } });
           }
           if (!nextPage) firstPageRequests++;
-          const offset = nextPage ? 32 : 0;
-          const count = nextPage ? itemCount - offset : 32;
+          const count = Math.min(limit, itemCount - offset);
           return json(200, { items: Array.from({ length: count }, (_, j) => ({
             id: `P${offset + j}`, stock: "S", stock_length: 10000, repetitions: 123456789, counts: { P: 1 },
             segments: [{ kind: "part", part: "P", start: 0, length: 10000 }],
           })), total: itemCount, offset, result_revision: negative === "pattern-revision" ? "b".repeat(24) : result_revision,
-            next_cursor: nextPage ? null : result_revision + ".32" });
+            next_cursor: offset + count < itemCount ? result_revision + "." + (offset + count) : null });
         }
         res.setHeader("Content-Type", "text/csv");
         res.end("pattern,quantity\n" + Array.from({ length: itemCount }, (_, j) => `P${j},123456789\n`).join(""));
@@ -154,6 +155,9 @@ try {
   await page.goBack();
   await page.getByRole("link", { name: "Completed fixture" }).click();
   await expect(page.getByTestId("pattern-P0")).toBeVisible();
+  assert.equal(await page.locator(".pattern-card").count(), 4);
+  await page.getByRole("combobox", { name: /Patterns per page|Sayfa başına desen/ }).selectOption("32");
+  await expect(page.getByTestId("pattern-P31")).toBeVisible();
   await page.getByRole("button", { name: /Next patterns|Sonraki desenler/ }).click();
   await expect(page.getByRole("alert")).toHaveText("Synthetic stale cursor");
   await page.getByRole("button", { name: /First patterns|First pattern page|İlk desen sayfası/ }).click();

@@ -152,11 +152,21 @@ export const SignUp = () => widget("Create account");
             res.setHeader("Content-Type", "text/csv");
             return res.end("pattern,quantity\n" + patterns.map((p) => `${p.id},${p.repetitions}`).join("\n"));
           }
-          const offset = url.searchParams.has("cursor") ? 32 : 0;
-          const next_cursor = offset + 32 < patterns.length ? result_revision + ".32" : null;
-          return json({ items: patterns.slice(offset, offset + 32), offset, total: patterns.length, next_cursor, result_revision });
+          const offset = Number(url.searchParams.get("cursor")?.split(".")[1] ?? 0);
+          const limit = Number(url.searchParams.get("limit") ?? 32);
+          const end = offset + limit;
+          const next_cursor = end < patterns.length ? result_revision + "." + end : null;
+          return json({ items: patterns.slice(offset, end), offset, total: patterns.length, next_cursor, result_revision });
         }
         switch (url.pathname) {
+          case "/api/jobs/j1": return json({ id: "j1", org_id: org.org_id, problem_hash: completedJobs.get("j1").problem_hash,
+            input: { parts: [{ code: "A120", material: "AL", length_mm: 2400, quantity: 2 }], stocks: [] } });
+          case "/api/inventory/production": return json({ revision: 2, total: Number(!viewer),
+            items: viewer ? [] : [{ id: "fixture-order", state: "approved", job_id: "j1" }] });
+          case "/api/inventory/lots":
+          case "/api/inventory/movements":
+          case "/api/inventory/sales":
+          case "/api/inventory/customers": return json({ items: [], total: 0, revision: 2 });
           case "/api/me": return json({
             user: { user_id: "u1", email: "operator@example.invalid", name: "Ada An", platform_role: "platform_admin", personal_org_id: primary },
             workspaces: orgs,

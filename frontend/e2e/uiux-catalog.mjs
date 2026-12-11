@@ -99,6 +99,7 @@ export async function checkCatalog({ page, origin, evidence, capture, events, me
   const option = (id) => dialog.getByTestId(`catalog-option-${id}`);
   const labels = { project: "Choose project", material: "Load stock from catalog" };
   const jobRun = page.getByTestId("run-optimization-btn");
+  const review = async () => { await page.getByTestId("editor-step-3").click(); };
   const audit = async (name) => {
     const scan = { route: name, width: page.viewportSize().width, ...await scanAccessibility(page) };
     scans.push(scan);
@@ -115,7 +116,9 @@ export async function checkCatalog({ page, origin, evidence, capture, events, me
   try {
     await page.setViewportSize({ width: 320, height: 720 });
     await page.goto(`${origin}/app/optimize`);
+    await review();
     await expect(jobRun).toBeEnabled();
+    await page.getByTestId("editor-step-1").click();
     assert.equal(requests.length, 0, "No catalog requests before opening a selector");
     await heap("catalog retained heap before open");
     await projectTrigger.focus();
@@ -218,6 +221,7 @@ export async function checkCatalog({ page, origin, evidence, capture, events, me
     await expect.poll(() => canceled.includes("cancel-on-close")).toBe(true);
 
     const jobCount = events.length;
+    await review();
     await jobRun.click();
     await expect(page.getByTestId("live-status-panel")).toBeVisible();
     assert.equal(lookups.filter((entry) => entry.id === "catalog-project-500").length, 1);
@@ -241,6 +245,7 @@ export async function checkCatalog({ page, origin, evidence, capture, events, me
     await audit("catalog-project-picker");
     await page.keyboard.press("Escape");
     known.delete("catalog-project-500");
+    await review();
     await jobRun.click();
     await expect(projectTrigger).toBeFocused();
     await expect(page.locator("#optimization-error")).toContainText(unavailable);
@@ -250,6 +255,7 @@ export async function checkCatalog({ page, origin, evidence, capture, events, me
     await expect(projectTrigger).toBeFocused();
     await page.goto(`${origin}/app/optimize?project=${archived.id}`);
     await expect(projectTrigger).toContainText(archived.name);
+    await review();
     await jobRun.click();
     await expect(page.locator("#optimization-error")).toContainText("Archived projects");
     assert.equal(events.length, jobCount + 1);
@@ -265,6 +271,7 @@ export async function checkCatalog({ page, origin, evidence, capture, events, me
     await expect(page.getByTestId("recent-jobs-panel")).toBeVisible();
     await page.goto(`${origin}/app/optimize?project=${archived.id}`);
     await expect(page.locator("#project-unavailable")).toContainText(unavailable);
+    await review();
     await jobRun.click();
     await expect(page.locator("#optimization-error")).toContainText(unavailable);
     assert.equal(events.length, jobCount + 1);
@@ -276,6 +283,7 @@ export async function checkCatalog({ page, origin, evidence, capture, events, me
     await option("restricted-stock").click();
     await expect(materialTrigger).toContainText("RESTRICTED-01");
     await expect(page.getByTestId("stock-0-unit_cost")).toHaveCount(0);
+    await review();
     await jobRun.click();
     await expect(page.getByTestId("live-status-panel")).toBeVisible();
     assert.equal(events.at(-1).org, secondary);

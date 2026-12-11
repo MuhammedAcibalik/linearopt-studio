@@ -3,20 +3,19 @@ import path from "node:path";
 import { expect } from "@playwright/test";
 
 const widths = [320, 375, 599, 600, 768, 1440];
-const segments = [
-  [0, 1000], [1000, 400], [1400, 125000], [126400, 400], [126800, 125000],
-  [251800, 400], [252200, 183000], [435200, 400], [435600, 45500], [481100, 400], [481500, 118500],
+const drawing = [
+  [2100, 1650, 1800, 450], [1850, 1950, 1650, 550], [1350, 1800, 1600, 1250], [2400, 1350, 1800, 450],
 ];
 const localized = {
   en: {
-    caption: "Illustrative cutting pattern Raw stock · 6,000 mm",
-    description: "Part order: A 1,250 mm, A 1,250 mm, B 1,830 mm, C 455 mm. Kerf 4 mm. Head trim 10 mm. Reusable remnant 1,185 mm.",
+    caption: "Illustrative cutting geometry",
+    description: "Four illustrative cutting patterns on 6,000 mm reference stock. Dimensions are in millimetres.",
     locale: "en-US",
     markers: ["0", "1,500", "3,000", "4,500", "6,000"],
   },
   tr: {
-    caption: "Örnek kesim deseni Ham stok · 6.000 mm",
-    description: "Parça sırası: A 1.250 mm, A 1.250 mm, B 1.830 mm, C 455 mm. Testere payı 4 mm. Baş kırpma 10 mm. Kullanılabilir artık 1.185 mm.",
+    caption: "Temsili kesim geometrisi",
+    description: "6.000 mm referans stok üzerinde dört temsili kesim deseni. Ölçüler milimetredir.",
     locale: "tr-TR",
     markers: ["0", "1.500", "3.000", "4.500", "6.000"],
   },
@@ -48,16 +47,22 @@ export async function checkTargeted({ page, origin, evidence, phase, cdp, receip
 
   await page.goto(origin);
   const figure = page.getByRole("figure");
-  const svg = page.getByTestId("cutting-bar-demo").locator("svg");
+  const svg = figure.locator("svg");
   await expect(svg).toBeVisible();
-  const geometry = await svg.locator("rect").evaluateAll((bars) => bars.map((bar) => ({
-    exact: [Number(bar.dataset.startUnits), Number(bar.dataset.lengthUnits)],
-    drawn: [Number(bar.getAttribute("x")), Number(bar.getAttribute("width"))],
-  })));
-  assert.deepEqual(geometry.map(({ exact }) => exact), segments);
-  for (const { exact, drawn } of geometry) {
-    assert(drawn.every((value, index) => Math.abs(value - exact[index] / 6000) < 1e-9));
-  }
+  const geometry = await svg.locator("[data-drawing-row]").evaluateAll(rows => rows.map(row =>
+    [...row.querySelectorAll("rect")].map(rect => ({ x: Number(rect.getAttribute("x")), width: Number(rect.getAttribute("width")) }))));
+  assert.equal(geometry.length, 4);
+  geometry.forEach(([outline, ...parts], index) => {
+    assert.deepEqual(outline, { x: 49, width: 432 });
+    let offset = 49;
+    for (const [i, length] of drawing[index].entries()) {
+      const width = length / 6000 * 432;
+      assert(Math.abs(parts[i].x - offset - .5) < 1e-9);
+      assert(Math.abs(parts[i].width - width + 1) < 1e-9);
+      offset += width;
+    }
+    assert(Math.abs(offset - 481) < 1e-9);
+  });
 
   for (const [lang, { caption, description, markers }] of Object.entries(localized)) {
     await switchLanguage(lang);
@@ -70,49 +75,42 @@ export async function checkTargeted({ page, origin, evidence, phase, cdp, receip
       entry.native = { name: nodes[0].name?.value ?? "", description: nodes[0].description?.value ?? "" };
     }
     receipt.figure.push(entry);
-    if (before) {
-      await expect(figure).toHaveAccessibleName("");
-      await expect(figure).toHaveAccessibleDescription("");
-      assert.match(tree, /img .*6[.,]000 mm/);
-      assert(!tree.includes("1,250 mm") && !tree.includes("1.250 mm"));
-    } else {
-      await expect(figure).toHaveAccessibleName(caption);
-      await expect(figure).toHaveAccessibleDescription(description);
-      await expect(figure.locator(":scope > figcaption")).toHaveCount(1);
-      await expect(figure.getByRole("img")).toHaveCount(0);
-      await expect(figure.locator("a[href], button, input, [tabindex]")).toHaveCount(0);
-      assert(tree.includes(caption));
-      if (entry.native) assert.deepEqual(entry.native, { name: caption, description });
+    await expect(figure).toHaveAccessibleName(caption);
+    await expect(figure).toHaveAccessibleDescription(description);
+    await expect(figure.locator(":scope > figcaption")).toHaveCount(1);
+    await expect(figure.getByRole("img")).toHaveCount(0);
+    await expect(figure.locator("a[href], button, input, [tabindex]")).toHaveCount(0);
+    assert(tree.includes(caption));
+    if (entry.native) {
+      assert.equal(entry.native.name.toLocaleUpperCase(lang), caption.toLocaleUpperCase(lang));
+      assert.equal(entry.native.description, description);
     }
-    const ruler = figure.locator(".tnum[aria-hidden=true]").first();
-    await expect(ruler.locator("span")).toHaveCount(5);
-    if (!before) await expect(ruler.locator("span")).toHaveText(markers);
+    const marks = svg.locator("[data-drawing-tick] text");
+    await expect(marks).toHaveText(markers);
 
     for (const width of widths) {
       await resize(width);
-      const measured = await ruler.evaluate((element) => {
-        const bar = element.closest("figure").querySelector("svg.pattern-svg").getBoundingClientRect();
-        const marks = [...element.children].map((node, i) => {
+      const measured = await marks.evaluateAll(nodes => {
+        const svg = nodes[0].ownerSVGElement;
+        const bounds = svg.getBoundingClientRect();
+        const matrix = svg.getScreenCTM();
+        const ticks = nodes.map((node, i) => {
           const box = node.getBoundingClientRect();
-          const actual = i === 0 ? box.left : i === 4 ? box.right : box.left + box.width / 2;
-          const expected = bar.left + bar.width * i / 4;
-          return { text: node.textContent, left: box.left, right: box.right, actual, expected, error: actual - expected };
+          const expected = new DOMPoint(49 + 108 * i, 221).matrixTransform(matrix).x;
+          return { text: node.textContent, left: box.left, right: box.right, error: box.left + box.width / 2 - expected };
         });
-        return { bar: { left: bar.left, right: bar.right }, marks };
+        return { left: bounds.left, right: bounds.right, ticks };
       });
       receipt.ruler.push({ lang, width, ...measured });
-      if (before) {
-        assert(measured.marks.some(({ error }) => Math.abs(error) > 1));
-      } else {
-        assert(measured.marks.every(({ error }) => Math.abs(error) <= 1), JSON.stringify({ lang, width, measured }));
-        assert(measured.marks.every(({ left, right }, i) =>
-          left >= measured.bar.left - 1 && right <= measured.bar.right + 1 &&
-          (i === 0 || left >= measured.marks[i - 1].right)), "Ruler labels must fit without overlapping");
-      }
+      assert(measured.ticks.every(({ error }) => Math.abs(error) <= 1), JSON.stringify({ lang, width, measured }));
+      assert(measured.ticks.every(({ left, right }, i) =>
+        left >= measured.left - 1 && right <= measured.right + 1 &&
+        (i === 0 || left >= measured.ticks[i - 1].right)), "Ruler labels must fit without overlapping");
       await noOverflow();
       await screenshot("landing", lang, width);
     }
   }
+
 
   const jobsRoute = "**/api/jobs?*";
   const withDuplicates = async (route) => {
