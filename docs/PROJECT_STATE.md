@@ -1,5 +1,7 @@
 # LinearOpt Studio — Proje Durumu
 
+TASK 021 kapsamında `k-021-v1` yalnızca yerel araştırma seçeneğidir. 250.000 parçada stok ve fire kanıtlandı, desen aralığı 518–645. Yeni saklı seride 16/28 bağımsız optimum elde edildi. Kalite ve tarihsel alt sınır kayıpları nedeniyle varsayılan motor korunuyor, üretim NO-GO ve TASK 020 ertelendi. [Karar ve kanıt dizini](program/TASK_021.md)
+
 TASK 019-UX-R, proje geçmişinin yerleşimini kapsayıcı genişliğine bağlar. Sonuç çalışma alanı sunucuda tam plan araması ve sayfalı iş girdisi sunar. [Teknik kararlar ve doğrulama kapsamı](program/TASK_019_UX_R.md)
 
 TASK 019-UX, Atelier V3 Corporate çalışma alanı ve üç adımlı düzenleyiciyi mevcut ürün akışlarına uygular. Üretim ve stok rotası mevcut envanter sözleşmelerini kullanır. [Tasarım ve teknik kararlar](program/TASK_019_UX.md). Yerel kabul ve üretim yetkisi ayrı makbuzlara bağlıdır.
