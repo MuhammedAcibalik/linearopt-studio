@@ -46,7 +46,8 @@
       "codex/task-019-r-release-qualification": false,
       "codex/task-019-ux-atelier-v3": false,
       "codex/task-019-ux-r-final-polish": false,
-      "codex/task-021-mathematical-core-proof-intelligence": false
+      "codex/task-021-mathematical-core-proof-intelligence": false,
+      "codex/task-021-r-mathematical-stabilization": false
     }
   },
   "rewrites": [
