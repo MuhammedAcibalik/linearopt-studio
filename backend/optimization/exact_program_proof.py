@@ -32,15 +32,33 @@ def enrich(cp, certificates, accepted, key, assessment, deadline, is_cancelled, 
             i = assessment["levels_proven"]
             objective = cp["objectives"][i]
             before = cp["objectives"][:i]
-            if objective not in ("scrap_length", "reusable_remnant") or "total_stock_length" not in before:
-                break
-            if (cp["rules"]["rmin"] and "stock_count" not in before
-                    and not (objective == "reusable_remnant" and "scrap_length" in before)):
-                break
-            if any(c["format"] == rs.RESIDUAL_FORMAT and c["objective"] == objective for c in certificates):
-                break
             proposal = {"format": rs.RESIDUAL_FORMAT, "canonical_hash": cp["hash"],
                         "prefix": list(key[:i]), "objective": objective}
+            if demand_cover and objective == "distinct_patterns" and "stock_count" in before:
+                from .solver_process import EXACT_021R_RESEARCH_MODE, exact_research_mode
+
+                if exact_research_mode() != EXACT_021R_RESEARCH_MODE:
+                    break
+                stocks = cp["stocks"]
+                if len(stocks) == 1 and before[0] == "stock_count":
+                    if sum(p["w"] * p["d"] for p in cp["parts"]) != stocks[0]["C"] * key[0]:
+                        break
+                    parameter = stocks[0]["C"] // 2
+                elif (len(stocks) > 1 and before[:2] == ["material_cost", "stock_count"]
+                      and all(s["avail"] for s in stocks) and len({s["cost"] for s in stocks}) == len(stocks)
+                      and len({s["material"] for s in stocks}) == 1):
+                    parameter = max(s["avail"] for s in stocks)
+                    if parameter < 2:
+                        break
+                else:
+                    break
+                proposal.update(format=rs.FACE_FORMAT, parameter=parameter)
+            elif (objective not in ("scrap_length", "reusable_remnant") or "total_stock_length" not in before
+                  or (cp["rules"]["rmin"] and "stock_count" not in before
+                      and not (objective == "reusable_remnant" and "scrap_length" in before))):
+                break
+            if any(c["format"] == proposal["format"] and c["objective"] == objective for c in certificates):
+                break
             previous = [assessment["unconditional_bounds"].get(objective)]
             previous.extend(r["lower"] for r in assessment.get("conditional_bounds", [])
                             if r["objective"] == objective and r["prefix"] == list(key[:i]))

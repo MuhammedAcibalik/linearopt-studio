@@ -15,7 +15,8 @@ from .patterns import PatternLimit, enumerate_patterns
 from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE,
                              EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE, EXACT_P04R_RESEARCH_MODE,
                              EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE, EXACT_P06R_RESEARCH_MODE,
-                             EXACT_021_RESEARCH_MODE, UNIFIED_RESEARCH_MODES, INDUSTRIAL_RESEARCH_MODES, AFFINE_RESEARCH_MODES,
+                             EXACT_021_RESEARCH_MODE, EXACT_021R_RESEARCH_MODE, UNIFIED_RESEARCH_MODES,
+                             INDUSTRIAL_RESEARCH_MODES, AFFINE_RESEARCH_MODES,
                              exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
                              linux_metrics, own_metrics, private_json, signal_name)
 
@@ -73,18 +74,23 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
         mod = importlib.import_module(module)
         version = mod.version() if hasattr(mod, "version") else version
         deterministic_cg = key == "cg" and mod.deterministic_search(cp)
-        if (research or deterministic_cg) and solver_deadline is not None:
+        strict = exact_research_mode() == EXACT_021R_RESEARCH_MODE
+        if (research or deterministic_cg or strict) and solver_deadline is not None:
             budget = min(budget, max(0, solver_deadline - time.monotonic()))
         solving = time.monotonic()
-        options = {"requested_time_limit": requested_time_limit} if deterministic_cg else {}
+        options = {"requested_time_limit": requested_time_limit} if deterministic_cg or (strict and key == "cg") else {}
         if key == "cg" and quality_primal:
             options["quality_primal"] = True
         if key == "cg" and purchase_features:
             options["purchase_features"] = purchase_features
         if key == "exact" and research and legacy_fallback:
             options["legacy_fallback"] = True
-        res = mod.solve(cp, budget, incumbent, **options)
-        solve_s = round(time.monotonic() - solving, 6)
+        if strict and budget <= 0:
+            res = {"status": "unknown", "stop_reason": "nominal_budget_exhausted"}
+        else:
+            res = mod.solve(cp, budget, incumbent, **options)
+        solved = time.monotonic()
+        solve_s = round(solved - solving, 6)
         if inject == "invalid_output" and res.get("plan"):
             if isinstance(res["plan"], sparse_plan.SparsePlan):
                 res["plan"] = res["plan"].dense()
@@ -121,6 +127,9 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
         diagnostics["reason"] = res.get("stop_reason") or "solver_returned"
         if diagnostics["reason"] == "search_memory_error":
             diagnostics.update(exception="MemoryError", reason=exception_reason("MemoryError", diagnostics))
+        if strict:
+            diagnostics.update(child_start=started, solve_start=solving, solve_end=solved,
+                               search_deadline=solver_deadline, effective_solver_budget_s=budget)
         diagnostics["search"] = {k: res[k] for k in (
             "nodes", "max_search_depth", "search_depth_limit", "patterns_generated", "pattern_generation_s",
             "memo_entries", "memo_limit", "bound_cache_hits", "bound_cache_misses",
@@ -230,6 +239,7 @@ def inspect_evidence(cp, solver, payload):
 
 
 def _complete(cp, res, started, status, best=None, proof=None, *, deadline=None, is_cancelled=None):
+    clock = res.get("timings", {}).get("runtime_021r")
     if is_cancelled and is_cancelled():
         status, best, proof = "CANCELLED", None, None
     if status == "CANCELLED":
@@ -262,6 +272,16 @@ def _complete(cp, res, started, status, best=None, proof=None, *, deadline=None,
     if proof:
         for record in proof.get("level_records", []):
             record["proven_by_s"] = res["timings"].get("prefix_proven_by_s", {}).get(str(proof["level_records"].index(record)), res["timings"]["total_s"])
+    if clock is not None:
+        end = time.monotonic()
+        if "seed_start" in clock:
+            clock.setdefault("seed_end", verify_started)
+        if status == "CANCELLED":
+            clock.setdefault("cancel_observed", verify_started)
+            clock["cancel_end"] = end
+        clock.update(replay_start=verify_started, replay_end=end, end=end, outcome=res["status"],
+                     nominal_excess_s=max(0., end - clock["nominal_end"]),
+                     hard_violation=end > clock["hard_end"])
     return res
 
 
@@ -312,6 +332,9 @@ def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=No
     proof_started = time.monotonic()
     timings = res.setdefault("timings", {})
     timings["selection_final_s"] = round(proof_started - selection_started, 6)
+    clock = timings.get("runtime_021r")
+    if clock is not None:
+        clock.update(proof_start=proof_started, proof_deadline=deadline - .65)
     proof = certification.certify(cp, best["key"] if best else None, duals, initial=initial,
                                   deadline=deadline - 0.65 if deadline is not None else None,
                                   is_cancelled=is_cancelled, timings=timings, purchase_witness=purchase_witness,
@@ -323,6 +346,8 @@ def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=No
         if proof_rank(retained_proof[1]) > proof_rank(proof):
             proof = retained_proof[1]
     timings["certification_s"] = round(time.monotonic() - proof_started, 4)
+    if clock is not None:
+        clock["proof_end"] = time.monotonic()
     if is_cancelled and is_cancelled():
         return _complete(cp, res, started, "CANCELLED")
     if not best:
@@ -424,6 +449,14 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
            "fallback_activated": False, "timings": {}}
 
     deadline = deadline if deadline is not None else t0 + time_limit + 11
+    research_mode = exact_research_mode()
+    use_021r = research_mode == EXACT_021R_RESEARCH_MODE
+    limit = min(time_limit, 10) if mode == "fast" else time_limit
+    search_end = min(t0 + limit, deadline - .65)
+    clock = {}
+    if use_021r:
+        clock.update(start=t0, nominal_end=t0 + limit, search_end=search_end, hard_end=deadline)
+        res["timings"]["runtime_021r"] = clock
     if is_cancelled():
         return _complete(cp, res, t0, "CANCELLED")
     initial = certification.initial_proof(cp, timings=res["timings"], deadline=deadline, is_cancelled=is_cancelled)
@@ -443,11 +476,9 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         res["diagnostics"] = diags
 
     candidates = []
-    limit = min(time_limit, 10) if mode == "fast" else time_limit
-    research_mode = exact_research_mode()
     use_exact_research = research_mode is not None
     use_unified = research_mode in UNIFIED_RESEARCH_MODES
-    use_021 = research_mode == EXACT_021_RESEARCH_MODE
+    use_021 = use_021r or research_mode == EXACT_021_RESEARCH_MODE
     use_p06r = use_021 or research_mode == EXACT_P06R_RESEARCH_MODE
     p06r = (P06R_FEATURES if p06r_features is None else P06R_FEATURES & frozenset(p06r_features)) if (use_p06r and not requested and not inject) else frozenset()
     use_p06 = use_p06r or research_mode == EXACT_P06_RESEARCH_MODE
@@ -461,6 +492,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         allowed = PURCHASE_FEATURES
         if use_p06r and "q2_master" in p06r:
             allowed = PURCHASE_FEATURES | MASTER_R3_FEATURES | frozenset(("warm_cols", "p06r_alloc"))
+            if use_021r:
+                allowed = allowed | {"stable_purchase"}
         purchase = allowed if purchase_features is None else allowed & purchase_features
     use_p04 = use_p04r or research_mode == EXACT_P04_RESEARCH_MODE
     use_p03 = use_p04 or research_mode == EXACT_P03_RESEARCH_MODE
@@ -476,6 +509,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         features = exact_p04.FEATURES if research_features is None else exact_p04.FEATURES & research_features
     use_u_proof = research_mode in AFFINE_RESEARCH_MODES
     industrial_primal = research_mode in INDUSTRIAL_RESEARCH_MODES
+    if use_021r:
+        clock["seed_start"] = time.monotonic()
     early_candidate = None
     if "anytime" in features and not is_cancelled():
         early_started = time.monotonic()
@@ -491,6 +526,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                 on_event({"stage": "INCUMBENT", "message": "Verified unit-cost incumbent", "objective": list(key)})
             res["timings"]["p04_purchase_seed_s"] = round(time.monotonic() - early_started, 6)
     construct_budget = min(5, time_limit)
+    if use_021r:
+        construct_budget = min(construct_budget, search_end - t0)
     # The older constructive pass can spend almost the full short budget on
     # high-diversity jobs. Give the opt-in solver a share of the same deadline.
     if use_exact_research and not unsupported_requirements(cp, "exact"):
@@ -514,8 +551,11 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             else:
                 from . import exact_balanced_fill
 
-                inc = exact_balanced_fill.propose(cp, min(end, started + 1.0), is_cancelled, fill_stats)
+                inc = exact_balanced_fill.propose(cp, min(end, started + 1.0), is_cancelled, fill_stats,
+                                                  **({"partition": True} if use_021r else {}))
                 res["timings"]["balanced_fill_s"] = time.monotonic() - started
+            if use_021r:
+                clock.update(fill_start=started, fill_end=time.monotonic(), fill_deadline=end)
             if is_cancelled():
                 return _complete(cp, res, t0, "CANCELLED")
         if inc is None and industrial_primal and len(cp["parts"]) >= 600:
@@ -550,9 +590,10 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     improve_started = time.monotonic()
     # Stock-only repricing runs after primal verification. A slow first
     # incumbent must not silently consume all of this cheap improvement slot.
-    stock_deadline = min(t0 + time_limit, improve_started + min(.25, time_limit * .1))
+    stock_deadline = min(search_end if use_021r else t0 + time_limit, improve_started + min(.25, time_limit * .1))
     improved = (None if isinstance(inc, sparse_plan.SparsePlan) else
-                primal.improve(cp, inc, min(t0 + time_limit * .1, improve_started + 1.0), stock_deadline))
+                primal.improve(cp, inc, min(t0 + time_limit * .1, improve_started + 1.0,
+                                            search_end if use_021r else t0 + time_limit), stock_deadline))
     if improved is not None and improved != inc:
         pub, rep, key = _evaluate(cp, improved)
         if key is not None and (not candidates or key < min(c["key"] for c in candidates)):
@@ -622,7 +663,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             on_event({"stage": "VERIFYING", "message": "Checking the independently proven incumbent"})
             return _complete(cp, res, t0, "GLOBAL_OPTIMAL", best, proof, deadline=deadline, is_cancelled=is_cancelled)
     q1_plan = None
-    if "q1_primal" in p06r and not (use_021 and isinstance(inc, sparse_plan.SparsePlan)) and not is_cancelled():
+    skip_sparse = use_021 and not use_021r and isinstance(inc, sparse_plan.SparsePlan)
+    if "q1_primal" in p06r and not skip_sparse and not is_cancelled():
         from . import exact_p06r_primal
 
         q1_started = time.monotonic()
@@ -676,8 +718,14 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     lp_hints = {}
     proof_pending = False
     proof_requeue_budget = len(chosen)
-    solver_deadline = time.monotonic() + budget
-    hard_deadline = solver_deadline + 8
+    solver_deadline = search_end if use_021r else time.monotonic() + budget
+    if (use_021r and "q3_support" in p06r and inc_key and 64 <= len(cp["parts"]) <= 600
+            and limit >= 3 and "distinct_patterns" in objs):
+        # Reserve within the search window for the existing checked Q3 pass.
+        solver_deadline -= min(.45, limit * .1)
+    hard_deadline = min(deadline - .65, solver_deadline + 8) if use_021r else solver_deadline + 8
+    if use_021r:
+        clock.update(seed_end=time.monotonic(), solver_end=solver_deadline, supervisor_end=hard_deadline)
     exact_observation = Path(workspace) / "exact-observation.json" if workspace else None
 
     def record_exact(o):
@@ -691,14 +739,14 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     def launch(key, directory):
         inj = inject.get(key) if inject.get(key) in INJECTIONS else None
         mailbox = SolverMailbox(Path(directory) / f"{key}.json")
-        clamp_budget = (key == "exact" and use_exact_research) or (key == "cg" and use_unified)
+        clamp_budget = use_021r or (key == "exact" and use_exact_research) or (key == "cg" and use_unified)
         kwargs = {"solver_deadline": min(solver_deadline, t0 + limit)} if clamp_budget else {}
         if key == "cg" and use_unified:
             kwargs["requested_time_limit"] = limit
         if key == "cg" and "primal" in quality:
             kwargs["quality_primal"] = True
         if key == "cg" and purchase:
-            kwargs["purchase_features"] = purchase
+            kwargs["purchase_features"] = purchase - {"stable_purchase"} if use_021r and limit > 8 else purchase
         if key == "exact" and adaptive and adaptive["exact_fallback"] == "work_bounded":
             kwargs["legacy_fallback"] = True
         short_mat_purchase = (use_p06r and limit <= 8 and objs[0] == "material_cost" and len(objs) > 1
@@ -716,6 +764,10 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             elif (not industrial_primal or key != "cg") and not (use_p03 and key == "exact") and not (
                     "sparse" in features and key == "ortools"):
                 solver_incumbent = solver_incumbent.dense()
+        if use_021r and time.monotonic() >= solver_deadline:
+            pending.remove(key)
+            record(key, *collect(key))
+            return
         p = ctx.Process(target=_child, args=(key, cp, max(.01, solver_deadline - time.monotonic()),
                                              solver_incumbent,
                                              inj, mailbox, None, os.getpid()), kwargs=kwargs, daemon=True)
@@ -737,6 +789,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                 spawn_s=round(time.monotonic() - launched[key], 6),
                 incumbent_transport=("sparse" if isinstance(solver_incumbent, sparse_plan.SparsePlan)
                                      else "none" if solver_incumbent is None else "dense"))
+        if use_021r:
+            observations[key].update(launch_start=launched[key], launch_end=time.monotonic())
         if key == "exact":
             record_exact(observations[key])
         on_event({"stage": "RUNNING", "solver": key, "message": f"{SOLVERS[key]['name']} started"})
@@ -770,6 +824,9 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         write_started = o.pop("mailbox_write_started_ns", None)
         o["mailbox_bytes"] = wire_bytes
         o["mailbox_read_s"] = (read_finished - read_started) / 1e9
+        if use_021r:
+            o.update(ipc_start=write_started / 1e9 if type(write_started) is int else None,
+                     ipc_end=read_finished / 1e9)
         if use_p04:
             o["reply_offset_s"] = round(read_finished / 1e9 - t0, 6)
         if type(write_started) is int and 0 <= write_started <= read_started:
@@ -833,6 +890,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                 candidate, ys = None, {}
             if use_p04 and key in observations:
                 observations[key]["independent_candidate_check_s"] = round(time.monotonic() - checked_at, 6)
+                if use_021r:
+                    observations[key].update(admission_start=checked_at, admission_end=time.monotonic())
             if ys:
                 duals[key] = ys
                 if proof_work is not None and isinstance(att.get("lp_bound"), dict):
@@ -893,6 +952,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             while pending:
                 now = time.monotonic()
                 if is_cancelled():
+                    if use_021r:
+                        clock["cancel_observed"] = now
                     cancelled, forced = True, "cancelled"
                     break
                 if now >= hard_deadline:
@@ -953,6 +1014,9 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                     elif forced != "cancelled":
                         record(key, "stopped" if forced == "proof_race" else "timeout", {"reason": forced})
             res["timings"]["solver_cleanup_s"] = round(time.monotonic() - cleanup_started, 4)
+            if use_021r:
+                clock.update(portfolio_start=wait_started, cleanup_start=cleanup_started,
+                             cleanup_end=time.monotonic(), stop=forced or "drained")
 
     if cancelled:
         res["diagnostics"].append("Cancelled by user")
@@ -979,6 +1043,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                         if (((use_unified and limit >= 5 and len(cp["parts"]) >= 256)
                              or (use_q3 and limit >= 2 and len(cp["parts"]) >= 64))
                             and residual_objectives.intersection(objs)) else None)
+        if use_021r and residual_end is not None:
+            residual_end = min(residual_end, search_end)
         result = finalize(cp, candidates, res, duals, t0, is_cancelled=is_cancelled, deadline=deadline, initial=initial,
                           purchase_witness=purchase_witness, affine_conditions=conditions, unified=use_unified,
                           residual_end=residual_end, retained_proof=retained_proof,

@@ -73,6 +73,11 @@ def main():
         physical_s = time.monotonic() - physical_started
         certification.verify_live_result(payload["canonical"], result, timings=replay, deadline=deadline,
                                          reserve_s=0.65, is_cancelled=is_cancelled)
+        trace = result.get("timings", {}).get("runtime_021r")
+        if trace is not None:
+            trace.update(execution_start=payload.get("execution_created_s", entered), child_ready=entered,
+                         execution_deadline=deadline, execution_verify_start=physical_started,
+                         execution_verify_end=time.monotonic())
         if "execution_created_s" in payload:
             result["timings"]["execution_child"] = {
                 "startup_s": max(0, entered - payload["execution_created_s"]),

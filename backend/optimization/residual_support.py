@@ -13,6 +13,7 @@ RESIDUAL_FORMAT = "residual-prefix/v1"
 SUPPORT_FORMAT = "support-cover/v1"
 DEMAND_COVER_FORMAT = "support-cover/v2"
 SUPPORT_COUNT_FORMAT = "support-count-prefix/v1"
+FACE_FORMAT = "support-face/v1"
 MAX_CELLS = 250_000
 MAX_WORD_WORK = 1_000_000
 MAX_DIVISOR_TRIALS = 4096
@@ -314,6 +315,109 @@ def support_count_lower(cp, bars, checkpoint=lambda: None):
     return bound
 
 
+def _half_sums(widths, checkpoint):
+    sums = [0]
+    for width in widths:
+        checkpoint()
+        sums += [s + width for s in sums]
+    return sums
+
+
+def _intercept(widths, capacity, filler, price, checkpoint):
+    """Upper bound on singleton volume minus price per occupied bin.
+
+    Half sums retain duplicates: equal-width original codes are distinct.
+    Larger classes relax to continuous volume, never truncate reachability.
+    """
+    volume = sum(widths)
+    if len(widths) > 24:
+        full, tail = divmod(volume, capacity)
+        return full * (capacity - price) + max(0, tail - price)
+    mid = len(widths) // 2
+    left = _half_sums(widths[:mid], checkpoint)
+    right = sorted(_half_sums(widths[mid:], checkpoint))
+    counts = Counter(right)
+    full = min(volume // capacity, sum(counts[capacity - x] for x in left))
+
+    def reachable(limit):
+        if limit >= volume:
+            return volume
+        best = 0
+        for i, x in enumerate(left):
+            if not i % 256:
+                checkpoint()
+            if x <= limit:
+                best = max(best, x + right[bisect_right(right, limit - x) - 1])
+        return best
+
+    partial = reachable(capacity - filler)
+    best = 0
+    for bins in range(1, len(widths) + 1):
+        checkpoint()
+        upper = reachable(min(bins, full) * capacity + max(0, bins - full) * partial)
+        best = max(best, upper - bins * price)
+        if upper == volume or partial <= price and bins >= full and best >= full * (capacity - price):
+            break
+    return best
+
+
+def _face_lower(cp, fixed, parameter, checkpoint):
+    """Implication only. The caller authenticates every prior fixation."""
+    parts, stocks = cp["parts"], cp["stocks"]
+    bars = fixed.get("stock_count")
+    _require(type(parameter) is int and bars and 0 < bars <= sum(p["d"] for p in parts))
+    _require(len(parts) <= 2000 and 1 <= len(stocks) <= 200)
+    _require(len({p["material"] for p in parts + stocks}) == 1)
+    demand = sum(p["w"] * p["d"] for p in parts)
+    if len(stocks) == 1:
+        stock = stocks[0]
+        capacity = stock["C"]
+        _require(cp["objectives"][0] == "stock_count" and parameter == capacity // 2)
+        _require(demand == bars * capacity and (stock["avail"] is None or stock["avail"] >= bars))
+        _require(fixed.get("total_stock_length", bars * stock["L"]) == bars * stock["L"])
+        classes = defaultdict(list)
+        for part in parts:
+            classes[part["d"]].append(part["w"])
+        intercept, filler = 0, capacity
+        for q in sorted(classes, reverse=True):
+            checkpoint()
+            intercept += _intercept(classes[q], capacity, filler, parameter, checkpoint)
+            filler = min(filler, min(classes[q]))
+        return _ceil(2 * sum(p["w"] for p in parts) - intercept, capacity + parameter)
+
+    # Equality with the cheapest B units forces all purchases, independently
+    # of geometry. Reject ties and open quotas in this certificate version.
+    _require(cp["objectives"][:2] == ["material_cost", "stock_count"])
+    _require(all(s["avail"] is not None and s["avail"] > 0 for s in stocks))
+    _require(parameter == max(s["avail"] for s in stocks) and parameter > 1)
+    _require(len({s["cost"] for s in stocks}) == len(stocks))
+    remaining, cost, length, free, used = bars, 0, 0, 0, 0
+    multiples = []
+    for stock in sorted(stocks, key=lambda s: s["cost"]):
+        checkpoint()
+        n = min(remaining, stock["avail"])
+        if not n:
+            break
+        remaining -= n
+        used += 1
+        cost += stock["cost"] * n
+        length += stock["L"] * n
+        if n % parameter:
+            free += n * stock["C"]
+        else:
+            multiples.append(n * stock["C"])
+    _require(remaining == 0 and cost == fixed.get("material_cost") and fixed.get("total_stock_length", length) == length)
+    _require(demand <= free + sum(multiples))
+    residue = sum((p["d"] % parameter) * p["w"] for p in parts)
+    for volume in sorted(multiples, reverse=True):
+        checkpoint()
+        if free >= residue:
+            break
+        used += 1
+        free += volume
+    return used
+
+
 def check(cp, certificate, checkpoint):
     """Canonical snapshot and hash validation are performed by certifier."""
     _require(certificate["canonical_hash"] == cp["hash"])
@@ -324,14 +428,18 @@ def check(cp, certificate, checkpoint):
         _require(set(certificate) == {"format", "canonical_hash", "objective"})
         _require(certificate["objective"] == "distinct_patterns" and "distinct_patterns" in cp["objectives"])
         return {"distinct_patterns": max(support_lower(cp, checkpoint), demand_cover_lower(cp, checkpoint))}
-    _require(certificate["format"] in (RESIDUAL_FORMAT, SUPPORT_COUNT_FORMAT))
-    _require(set(certificate) == {"format", "canonical_hash", "prefix", "objective"})
+    _require(certificate["format"] in (RESIDUAL_FORMAT, SUPPORT_COUNT_FORMAT, FACE_FORMAT))
+    face = certificate["format"] == FACE_FORMAT
+    _require(set(certificate) == {"format", "canonical_hash", "prefix", "objective"} | ({"parameter"} if face else set()))
     prefix, objective = certificate["prefix"], certificate["objective"]
     objs = cp["objectives"]
     _require(type(prefix) is list and 1 <= len(prefix) < len(objs) and objective == objs[len(prefix)])
     fixed = dict(zip(objs, prefix))
     _require(all(type(v) is int and v.bit_length() <= 128 and
                  (v <= 0 if o == "reusable_remnant" else v >= 0) for o, v in fixed.items()))
+    if face:
+        _require(objective == "distinct_patterns")
+        return _face_lower(cp, fixed, certificate["parameter"], checkpoint)
     if certificate["format"] == SUPPORT_COUNT_FORMAT:
         _require(objective == "distinct_patterns" and "stock_count" in fixed)
         return support_count_lower(cp, fixed["stock_count"], checkpoint)

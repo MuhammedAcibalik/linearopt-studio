@@ -109,6 +109,12 @@ def propose(cp, incumbent, deadline, *, stats=None):
     if time.monotonic() >= end:
         return incumbent
 
+    # Keep the sparse original in the Hub. Bridge only an already eligible,
+    # small seed, or run the recipes independently of it.
+    from .sparse_plan import SparsePlan
+
+    if isinstance(incumbent, SparsePlan):
+        incumbent = incumbent.dense() if len(incumbent.rows) * len(parts) <= 500_000 else None
     best_plan = incumbent
     best_key = None
     best_src = "incumbent"

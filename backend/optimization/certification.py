@@ -475,7 +475,7 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
     bound on every completion. Strictly decreasing demand makes this induction
     finite. A root None is accepted only if all completions are impossible.
     """
-    conditional = isinstance(certificate, dict) and certificate.get("format") in ("stock-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1", "residual-prefix/v1", "support-count-prefix/v1")
+    conditional = isinstance(certificate, dict) and certificate.get("format") in ("stock-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1", "residual-prefix/v1", "support-count-prefix/v1", "support-face/v1")
     control = _check_conditional if conditional else _check_work
 
     def checkpoint():
@@ -514,7 +514,7 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
 
             limit = deadline if deadline is not None else time.monotonic() + CONDITIONAL_SECONDS
             return check(cp, certificate, lambda: _check_conditional(limit, is_cancelled))
-        if kind in ("residual-prefix/v1", "support-cover/v1", "support-cover/v2", "support-count-prefix/v1"):
+        if kind in ("residual-prefix/v1", "support-cover/v1", "support-cover/v2", "support-count-prefix/v1", "support-face/v1"):
             from .residual_support import check
 
             limit = deadline if deadline is not None else time.monotonic() + CONDITIONAL_SECONDS
@@ -703,7 +703,7 @@ def _assess_checked(cp, checked, key):
             if o == "total_stock_length" and cp["rules"]["rmin"] == 0:
                 v = value - sum(p["l"] * p["d"] for p in cp["parts"])
                 lower["scrap_length"] = max(lower.get("scrap_length", v), v)
-        elif kind in ("stock-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1", "residual-prefix/v1", "support-count-prefix/v1"):
+        elif kind in ("stock-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1", "residual-prefix/v1", "support-count-prefix/v1", "support-face/v1"):
             prefix = certificate["prefix"]
             i = len(prefix)
             _require(key is not None and prefix == list(key[:i]))
@@ -712,7 +712,8 @@ def _assess_checked(cp, checked, key):
                           "purchase-prefix/v1": "fixed_purchase_objective_relaxation",
                           "affine-purchase-prefix/v1": "affine_fixed_cost_inventory",
                           "residual-prefix/v1": "residual_fixed_face",
-                          "support-count-prefix/v1": "support_fixed_stock_count"}[kind]
+                          "support-count-prefix/v1": "support_fixed_stock_count",
+                          "support-face/v1": "support_fixed_face"}[kind]
                 conditional[i] = value, method
     _require(not impossible or key is None)
     relaxation = tuple(lower.get(o) for o in cp["objectives"])
@@ -1012,6 +1013,11 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
             use_separated = separated and objective == primary
             token = (objective, use_separated, integer_pricing, tuple(profits)) if proof_memory is not None else None
             certificate = proof_memory.priced(token) if proof_memory is not None else None
+            trace = None
+            if timings is not None and "runtime_021r" in timings:
+                trace = dict(start=time.monotonic(), objective=objective, cached=certificate is not None,
+                             profits_sha256=sha256(json.dumps(profits).encode()).hexdigest())
+                timings["runtime_021r"].setdefault("pricing", []).append(trace)
             try:
                 if certificate is None:
                     certificate = _farley_candidate(cp, objective, profits, use_separated, integer_pricing,
@@ -1019,16 +1025,22 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
                     if proof_memory is not None and certificate is not None:
                         generated[token] = certificate
             except (ValidationInterrupted, MemoryError) as exc:
+                if trace is not None:
+                    trace.update(end=time.monotonic(), stop=type(exc).__name__)
                 interrupted = True
                 rejected.append("integer_pricing_interrupted" if integer_pricing else "legacy_pricing_interrupted")
                 rejected.append(str(exc) if isinstance(exc, ValidationInterrupted) else "certificate_memory_limit")
                 return True
+            if trace is not None:
+                trace.update(end=time.monotonic(), stop="dominated_or_duplicate" if certificate else "no_witness")
             if certificate is None:
                 return False
             # Keep one slot for the independently enumerated certificate.
             if (stricter_than is None or certificate["value"] > stricter_than) and (
                     proof_memory is None or certificate not in certificates):
                 certificates.append(certificate)
+                if trace is not None:
+                    trace["stop"] = "submitted_for_replay"
             return True
 
         def _pricing_stopped():

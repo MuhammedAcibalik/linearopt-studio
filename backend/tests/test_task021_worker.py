@@ -17,7 +17,7 @@ def test_task021_worker_rollback_and_revision(api, store):
     try:
         with httpx.Client(base_url=url, timeout=12) as client:
             seen = []
-            for engine in (sp.EXACT_021_RESEARCH_MODE, sp.EXACT_P06R_RESEARCH_MODE):
+            for engine in (sp.EXACT_021R_RESEARCH_MODE, sp.EXACT_021_RESEARCH_MODE, sp.EXACT_P06R_RESEARCH_MODE):
                 headers = {**api.headers(), "Idempotency-Key": str(uuid4())}
                 body = dict(problem=problem(), mode="exact", time_limit_s=4, solvers=["exact"])
                 job = client.post("/api/jobs", json=body, headers=headers)
@@ -38,7 +38,12 @@ def test_task021_worker_rollback_and_revision(api, store):
                 revision = status["result_revision"]
                 assert revision and result["verification"]["valid"]
                 assert client.get(path, headers=api.headers("foreign", "B")).status_code == 404
-                if engine == sp.EXACT_021_RESEARCH_MODE:
+                if engine == sp.EXACT_021R_RESEARCH_MODE:
+                    clock = result["timings"]["runtime_021r"]
+                    worker_clock = doc["execution_metrics"]["runtime_021r"]
+                    assert clock["execution_deadline"] == worker_clock["worker_deadline"]
+                    assert clock["execution_verify_end"] <= worker_clock["cleanup_end"] <= worker_clock["publication_start"]
+                if engine in (sp.EXACT_021_RESEARCH_MODE, sp.EXACT_021R_RESEARCH_MODE):
                     assert result["status"] == "GLOBAL_OPTIMAL"
                     assert result["strategy"]["balanced_fill"]["joins"] == 1
                     assert result["certification"]["levels_proven"] == 3

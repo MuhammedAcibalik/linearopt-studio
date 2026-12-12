@@ -65,7 +65,75 @@ def _matches(parts, remaining, capacity, slots, width, tick):
                     raise Stop("storage_limit")
 
 
-def propose(cp, deadline, is_cancelled, stats):
+def _partition(parts, ids, capacity, slots, tick):
+    """Try an exact cover of one repetition class. All matches stay private.
+
+    Split a sorted subset at its middle index. The order test removes both
+    overlaps and duplicate splits. Grow the index one cardinality at a time.
+    """
+    if len(ids) > 128:
+        return None
+    bars = sum(parts[i]["w"] for i in ids) // capacity
+    if not 1 <= bars <= len(ids) <= bars * slots:
+        return None
+    if bars == 1:
+        return [tuple(ids)]
+    weights = [parts[i]["w"] for i in ids]
+    reach = min(slots, len(ids) - bars + 1, MAX_BUNDLE + 2)
+    available = (1 << len(ids)) - 1
+    offers = [[] for _ in ids]
+    entries = 0
+
+    def cover(left, count):
+        tick()
+        if not left:
+            return [] if not count else None
+        if not count or left.bit_count() > count * reach:
+            return None
+        pos = min((i for i in range(len(ids)) if left >> i & 1), key=lambda i: len(offers[i]))
+        for mask in offers[pos]:
+            tick()
+            if mask & left == mask:
+                tail = cover(left ^ mask, count - 1)
+                if tail is not None:
+                    tail.append(tuple(ids[i] for i in range(len(ids)) if mask >> i & 1))
+                    return tail
+        return None
+
+    # Prefer the average cardinality, then allow mixed loads. This is a
+    # heuristic order, never a restriction on the canonical feasible set.
+    for size in sorted(range(1, reach + 1), key=lambda j: abs(j * bars - len(ids))):
+        half = size // 2
+        if comb(len(ids), half) + entries > MAX_SUBSETS:
+            continue
+        index = defaultdict(list)
+        for subset in combinations(range(len(ids)), half):
+            tick()
+            load = sum(weights[i] for i in subset)
+            if load < capacity:
+                index[capacity - load].append(subset)
+        held = comb(len(ids), half)
+        for suffix in combinations(range(len(ids)), size - half):
+            tick()
+            for prefix in index.get(sum(weights[i] for i in suffix), ()):
+                tick()
+                if prefix and prefix[-1] >= suffix[0]:
+                    continue
+                if held + entries + size > MAX_SUBSETS:
+                    raise Stop("storage_limit")
+                mask = sum(1 << i for i in prefix + suffix)
+                for i in prefix + suffix:
+                    offers[i].append(mask)
+                entries += size
+        del index
+        if all(offers):
+            found = cover(available, bars)
+            if found:
+                return found
+    return None
+
+
+def propose(cp, deadline, is_cancelled, stats, *, partition=False):
     """Return only complete decoded plans. The Hub still verifies geometry."""
     parts = cp["parts"]
     if len(cp["stocks"]) != 1 or not parts or cp["objectives"][0] != "stock_count":
@@ -98,6 +166,18 @@ def propose(cp, deadline, is_cancelled, stats):
     try:
         if is_cancelled():
             raise Stop("cancelled")
+        if partition:
+            classes = defaultdict(list)
+            for i, part in enumerate(parts):
+                tick()
+                classes[part["d"]].append(i)
+            if all(sum(parts[i]["w"] for i in ids) % capacity == 0 for ids in classes.values()):
+                stats["route"] = "class_partition"
+                for demand, ids in sorted(classes.items(), key=lambda item: len(item[1])):
+                    found = _partition(parts, ids, capacity, slots, tick)
+                    if found:
+                        for subset in found:
+                            take(subset, demand)
         for size in range(1, min(MAX_BUNDLE, slots) + 1):
             tick()
             for load, demand, ids in _bundles(parts, remaining, capacity, size, tick):

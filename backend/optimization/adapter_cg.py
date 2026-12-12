@@ -41,11 +41,11 @@ def _price(cp, y, s_idx, fast_search, checkpoint=None):
     return z / DUAL_SCALE, exact, a
 
 
-def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapshots=None):
+def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapshots=None, quotas=False):
     """Incremental restricted LP: append columns and retain the simplex basis.
 
-    Availability is deliberately relaxed here (safe for dual proposals). Exact
-    availability and demand are enforced in primal recovery and by the verifier.
+    The ordinary LP relaxes availability. Short purchase searches may keep
+    quota rows when a covering seed exists. Both duals are only proposals.
     LP convergence is never an integer proof, including on a timeout.
     """
     import highspy
@@ -92,8 +92,17 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
     empty_i, empty_v = np.array([], dtype=np.int32), np.array([], dtype=np.float64)
     for p in parts:
         h.addRow(p["d"], highspy.kHighsInf, 0, empty_i, empty_v)
+    quota_rows = {}
+    if quotas:
+        for j, stock in enumerate(stocks):
+            if stock["avail"] not in (None, 0):
+                quota_rows[j] = len(parts) + len(quota_rows)
+                h.addRow(0, stock["avail"], 0, empty_i, empty_v)
+        stats["quota_rows"] = len(quota_rows)
 
     def append(stock, entries):
+        if stock in quota_rows:
+            entries = [*entries, (quota_rows[stock], 1)]
         indices, values = zip(*entries) if entries else ((), ())
         h.addCol(costs[stock], 0, highspy.kHighsInf, len(indices),
                  np.array(indices, dtype=np.int32), np.array(values, dtype=np.float64))
@@ -122,7 +131,8 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
         sol = h.getSolution()
         if h.getModelStatus() != highspy.HighsModelStatus.kOptimal or not sol.value_valid or not sol.dual_valid:
             break
-        y, x, obj = list(sol.row_dual), list(sol.col_value), h.getInfo().objective_function_value
+        dual = list(sol.row_dual)
+        y, x, obj = dual[:len(parts)], list(sol.col_value), h.getInfo().objective_function_value
         stats["lp_solves"] += 1
         if snapshots is not None:
             snapshots.append((len(cols), x))
@@ -146,9 +156,10 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
                 continue
             entries = [(i, c) for i, c in enumerate(col) if c]
             margin = max(1, costs[s_idx]) * 1e-9
-            gain = fsum(y[i] * c for i, c in entries) - costs[s_idx]
+            penalty = -dual[quota_rows[s_idx]] if s_idx in quota_rows else 0
+            gain = fsum(y[i] * c for i, c in entries) - costs[s_idx] - penalty
             if gain <= margin:
-                if upper - costs[s_idx] > margin:
+                if upper - costs[s_idx] - penalty > margin:
                     stats["envelope_only"] = stats.get("envelope_only", 0) + 1
                 continue
             column = (s_idx, col)
@@ -253,7 +264,8 @@ def _master_start(cp, cols, plan, deadline):
     return values
 
 
-def _restricted_ip(cp, kind, cols, time_limit, stats=None, *, recovery_end=None, warm_start=None, transition=None):
+def _restricted_ip(cp, kind, cols, time_limit, stats=None, *, recovery_end=None, warm_start=None, transition=None,
+                   node_limit=128):
     """Price-and-branch: integer master over generated columns (heuristic incumbent, no proof claimed)."""
     import highspy
     import numpy as np
@@ -282,7 +294,7 @@ def _restricted_ip(cp, kind, cols, time_limit, stats=None, *, recovery_end=None,
         h.setOptionValue("output_flag", False)
         h.setOptionValue("threads", 1)
         if recovery_end is not None:
-            h.setOptionValue("mip_max_nodes", 128)
+            h.setOptionValue("mip_max_nodes", node_limit)
         row_lower = np.array([p["d"] for p in parts] + [0] * len(finite), dtype=np.float64)
         row_upper = np.array([highspy.kHighsInf] * len(parts) + [stocks[i]["avail"] for i in finite_stocks], dtype=np.float64)
         if h.addRows(len(row_lower), row_lower, row_upper, 0, np.empty(0, dtype=np.int32),
@@ -355,6 +367,9 @@ def _restricted_ip(cp, kind, cols, time_limit, stats=None, *, recovery_end=None,
     if stats is not None:
         if observer is not None:
             stats["warm_start_native_confirmed"] = observer.confirmed
+        if "primary_pool" in stats or "component" in stats:
+            stats["master_stop"] = h.modelStatusToString(h.getModelStatus())
+            stats.update(solve_start=solving, solve_end=time.monotonic(), cutoff=deadline)
         stats["integer_solve_s"] = round(time.monotonic() - solving, 4)
         if recovery_end is not None:
             stats["integer_nodes"] = int(h.getInfo().mip_node_count)
@@ -554,6 +569,55 @@ def _recover(cp, kind, cols, snapshots, ledger, deadline, time_limit, stats, *, 
                  retained_recovery=ledger.source)
 
 
+def _material_master(cp, cols, seeds, end, stats):
+    """Independent material components have disjoint demands and stock quotas.
+
+    Use only complete, checked components, keeping the best full objective
+    key within each. The assembled plan still goes through the usual ledger.
+    """
+    from .canonical import objective_key
+    from .exact_master_r3 import missing_warm_columns
+
+    materials = sorted({p["material"] for p in cp["parts"]})
+    output, logs = [], []
+    for pos, material in enumerate(materials):
+        now = time.monotonic()
+        if now >= end:
+            return None
+        cutoff = now + (end - now) / (len(materials) - pos)
+        ids = {i for i, s in enumerate(cp["stocks"]) if s["material"] == material}
+        sub = {**cp, "parts": [p if p["material"] == material else {**p, "d": 0} for p in cp["parts"]]}
+        sub.pop("hash", None)
+        pool = [c for c in cols if c[0] in ids]
+        incumbent = key = None
+
+        def offer(rows):
+            nonlocal incumbent, key
+            if rows:
+                checked = exact_plan_guard.check(sub, rows, end)
+                if checked:
+                    cost = objective_key(cp["objectives"], checked.values)
+                    if key is None or cost < key:
+                        incumbent, key = checked.plan, cost
+
+        for plan in seeds:
+            if plan:
+                offer([row for row in plan if row[0] in ids])
+        if incumbent:
+            pool.extend(missing_warm_columns(sub, pool, incumbent, cutoff))
+        detail = {"component": pos, "columns": len(pool), "node_limit": 128 // len(materials)}
+        local = _restricted_ip(sub, "material_cost", pool, cutoff - time.monotonic() - .01, detail,
+                               recovery_end=cutoff, warm_start=incumbent, node_limit=128 // len(materials))
+        offer(local)
+        logs.append(detail)
+        if incumbent is None:
+            return None
+        output.extend(incumbent)
+    stats.update(components=logs, master_allocation="disjoint_materials",
+                 integer_nodes=sum(m.get("integer_nodes", 0) for m in logs))
+    return output
+
+
 def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False, purchase_features=()):
     from .canonical import objective_key
     from .physical import objective_values
@@ -576,6 +640,11 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False,
         # longer solves. R2 acts on bounded wide recovery or short purchase.
         purchase_features = ()
     purchase_master = "master" in purchase_features and short_purchase
+    stable = purchase_master and "stable_purchase" in purchase_features and not deterministic
+    quotas = stable and incumbent is not None and any(
+        s["avail"] not in (None, 0) and s["material"] == u["material"]
+        and u["avail"] is None and s["cost"] * u["C"] < u["cost"] * s["C"]
+        for s in cp["stocks"] for u in cp["stocks"])
     if deterministic or purchase_master:
         snapshots = deque(maxlen=3)
     if deterministic or "ledger" in purchase_features:
@@ -598,15 +667,33 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False,
         if deterministic:
             # Protect recovery before spending the remaining budget on secondary duals.
             deadline = min(finish, t0 + time_limit * (.40 if n == 0 else .69 + .42 * n / len(kinds)))
+        rounds = work_rounds
+        if stable:
+            # Protect the primary dual and integer recovery before secondary
+            # pricing. Do not commit a partially priced round to the pool.
+            if n == 0:
+                deadline = t0 + .42 * time_limit
+                rounds = min(MAX_ITER, 2 * len(cp["parts"]))
+            elif time.monotonic() + .02 >= deadline:
+                continue
         try:
-            y, x, obj, cols = _cg(cp, kind, deadline, stats, pool, work_rounds=work_rounds,
-                                  snapshots=snapshots if n == 0 else None)
+            y, x, obj, cols = _cg(cp, kind, deadline, stats, pool, work_rounds=rounds,
+                                  snapshots=snapshots if n == 0 else None, quotas=quotas and n == 0)
         except MemoryError:
             if ledger is None:
                 raise
             break
         if y is None:
             break
+        if stable and n == 0:
+            import hashlib
+
+            stats["primary_pool"] = {
+                "start": t0, "end": time.monotonic(), "deadline": deadline,
+                "round_limit": rounds, "solves": stats["lp_solves"], "columns": len(cols),
+                "order_sha256": hashlib.sha256(repr(cols).encode()).hexdigest(),
+                "dual_sha256": hashlib.sha256(repr(y).encode()).hexdigest(),
+            }
         duals[kind], lp[kind] = y, obj
         pool = cols
         if n == 0 and deterministic:
@@ -622,7 +709,9 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False,
             now = time.monotonic()
             stats["rounding_s"] = round(now - rounding, 4)
             master_budget = t0 + time_limit * .95 / len(kinds) - now
-            if short_purchase:
+            if stable:
+                master_budget = t0 + .80 * time_limit - now
+            elif short_purchase:
                 # Use part of the next pricing slot to stabilize the short
                 # cost-first master so root/early nodes finish within budget.
                 extra_frac = .55 if "p06r_alloc" in purchase_features else .30
@@ -656,7 +745,13 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False,
                                  if len(seeds) > 1 else (seeds[0] if seeds else None))
                 else:
                     warm_seed = rounded or plan
-                if master_features:
+                if stable and len({p["material"] for p in cp["parts"]}) <= 8:
+                    earlier = integer = None
+                    try:
+                        integer = _material_master(cp, cols, (plan, rounded), t0 + .80 * time_limit, stats)
+                    except (exact_plan_guard.PlanStop, MemoryError):
+                        stats["component_interrupted"] = True
+                elif master_features:
                     earlier, integer = _allocated_purchase_master(cp, kind, cols, snapshots, x, master_budget,
                                                                   warm_seed, stats, master_features)
                 else:
@@ -823,10 +918,10 @@ def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None, quality_
         options["quality_primal"] = True
     if purchase_features:
         from .solver_process import (EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE, EXACT_P06R_RESEARCH_MODE,
-                                     EXACT_021_RESEARCH_MODE, exact_research_mode)
+                                     EXACT_021_RESEARCH_MODE, EXACT_021R_RESEARCH_MODE, exact_research_mode)
 
         if exact_research_mode() in (EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE,
-                                      EXACT_P06R_RESEARCH_MODE, EXACT_021_RESEARCH_MODE):
+                                      EXACT_P06R_RESEARCH_MODE, EXACT_021_RESEARCH_MODE, EXACT_021R_RESEARCH_MODE):
             options["purchase_features"] = purchase_features
     # Retained remnants make scrap pattern-dependent. The restricted master
     # prices only additive bar costs, so keep the original columns in this case.

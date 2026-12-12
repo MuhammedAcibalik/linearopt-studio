@@ -11,6 +11,7 @@ from pymongo.errors import PyMongoError
 
 from execution_process import EXECUTION_GRACE_S, Execution, arm_subreaper
 from job_store import JobStore
+from optimization.solver_process import EXACT_021R_RESEARCH_MODE, exact_research_mode
 from worker_resources import ResourcePool, capacity, execution_budget
 import containment
 import telemetry
@@ -54,6 +55,7 @@ class Worker:
     async def supervise(self, claim, budget, stop=None):
         from worker_resources import process_info
         supervision_started = time.monotonic()
+        trace = {"worker_start": supervision_started} if exact_research_mode() == EXACT_021R_RESEARCH_MODE else None
         execution = None
         outcome = None
         published_result = False
@@ -83,7 +85,11 @@ class Worker:
                              await self.io(self.pool.register, key, execution.process.pid)
                 if not registered:
                     failure = "resource_registration_lost"
-                deadline = time.monotonic() + claim["time_limit_s"] + EXECUTION_GRACE_S
+                origin = time.monotonic()
+                if trace is not None:
+                    origin = getattr(execution, "started", origin)
+                    trace["worker_deadline"] = origin + claim["time_limit_s"] + EXECUTION_GRACE_S
+                deadline = origin + claim["time_limit_s"] + EXECUTION_GRACE_S
                 heartbeat_interval = min(0.25, self.store.lease_ms / 4000)
                 watchdog_s = options["watchdog_s"]
                 heartbeat_at = 0.0
@@ -98,6 +104,8 @@ class Worker:
                     hb_started = time.monotonic()
                     if not await self.io(self.store.heartbeat, claim):
                         if isinstance(execution, Execution):
+                            if trace is not None:
+                                trace["cancel_request"] = time.monotonic()
                             execution.request_cancel()
                         failure = "ownership_lost"
                         return False
@@ -160,6 +168,8 @@ class Worker:
                         telemetry.increment("execution_timeout")
                         break
                     if execution.process.poll() is not None:
+                        if trace is not None:
+                            trace["observed_exit"] = time.monotonic()
                         # Drain the final verification event before terminal publication.
                         if await drain_events() and failure is None:
                             if execution.process.returncode:
@@ -196,7 +206,12 @@ class Worker:
             if sample_task is not None:
                 await asyncio.gather(sample_task, return_exceptions=True)
             if execution:
+                if trace is not None:
+                    trace["cleanup_start"] = time.monotonic()
                 metrics = await self.io(execution.stop)
+                if trace is not None:
+                    trace.update(cleanup_end=time.monotonic(), reason=failure or "exited")
+                    metrics["runtime_021r"] = trace
                 metrics["worker_rss_bytes"] = ((await self.io(process_info, os.getpid())) or {}).get("rss", 0)
                 metrics["cgroup_memory_peak_bytes"] = cgroup_peak
                 self.metrics["orphan_processes"] += metrics["orphans_remaining"]
@@ -234,7 +249,11 @@ class Worker:
                     elif outcome and outcome.get("result", {}).get("status") in {
                             "GLOBAL_OPTIMAL", "FEASIBLE_NOT_PROVEN", "PROVEN_INFEASIBLE", "UNKNOWN", "FAILED", "CANCELLED"}:
                         persist_started = time.monotonic()
+                        if trace is not None:
+                            trace["publication_start"] = persist_started
                         published_result = await self.io(self.store.finish, claim, outcome["result"], metrics)
+                        if trace is not None:
+                            trace["publication_end"] = time.monotonic()
                         if published_result:
                             telemetry.safe_event("job_result_persisted", duration_ms=round((time.monotonic() - persist_started) * 1000))
                         if not published_result:
@@ -264,6 +283,9 @@ class Worker:
                 # Server-clock lease recovery and the durable admission sweeper repair it.
                 self.metrics["lease_renewal_failure"] += 1
             finally:
+                if trace is not None:
+                    self.last_research_timing = {**trace, "published": bool(published_result),
+                                                 "cancelled": cancelled, "end": time.monotonic()}
                 self.active.pop(key, None)
                 self.metrics["running"] -= 1
                 self.metrics["processed"] += 1
