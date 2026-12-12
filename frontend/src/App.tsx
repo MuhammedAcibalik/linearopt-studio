@@ -28,13 +28,13 @@ const authAppearance = {
     cardBox: { maxWidth: "100%" },
     card: { padding: "var(--auth-card-gutter)", gap: "clamp(14px, 2.4svh, 22px)" },
     header: { alignItems: "stretch" },
-    headerTitle: { textAlign: "start", lineHeight: 1.25 },
+    headerTitle: { textAlign: "start", fontSize: "clamp(1.25rem, 1rem + .32vw, 1.5rem)", lineHeight: 1.25 },
     headerSubtitle: { textAlign: "start", lineHeight: 1.5 },
-    formFieldInput: { fontSize: "1rem", minHeight: "var(--control-height)" },
+    formFieldInput: { fontSize: "1rem", minHeight: "var(--auth-control-height)" },
     formFieldErrorText: { overflowWrap: "anywhere" },
     identityPreviewText: { whiteSpace: "normal", overflowWrap: "anywhere" },
-    formButtonPrimary: { minHeight: "var(--control-height)" },
-    socialButtonsBlockButton: { minHeight: "var(--control-height)" },
+    formButtonPrimary: { minHeight: "var(--auth-control-height)" },
+    socialButtonsBlockButton: { minHeight: "var(--auth-control-height)" },
   },
 } satisfies NonNullable<ComponentProps<typeof SignIn>["appearance"]>;
 

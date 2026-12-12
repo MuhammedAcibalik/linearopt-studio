@@ -204,18 +204,21 @@
   min-height: 100svh; max-width: 136rem; margin-inline: auto; padding: clamp(12px, 1.25vw, 24px);
 }
 .auth-form {
-  --auth-card-gutter: clamp(16px, 3vw, 28px);
-  display: grid; grid-template-rows: auto 1fr; gap: clamp(18px, 4svh, 42px);
-  width: min(100%, 31rem); min-width: 0; margin-inline: auto; align-self: center;
-  padding: clamp(16px, 3svh, 34px) clamp(16px, 2.2vw, 25px);
+  --auth-card-gutter: clamp(16px, 2.2vw, 36px);
+  --auth-control-height: clamp(var(--control-height), 1.85vw, 48px);
+  display: grid; grid-template-rows: auto 1fr; gap: clamp(18px, 3.4svh, 36px);
+  width: min(calc(100% - 2rem), clamp(28rem, 18rem + 11vw, 36rem));
+  min-width: 0; margin-inline: auto; align-self: center;
+  padding-block: clamp(16px, 3svh, 34px);
 }
 .auth-header, .landing-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .auth-info { min-width: 0; align-self: center; }
-.auth-info > h1 { font-size: clamp(1.8rem, 1.35rem + 1.25vw, 2.65rem); line-height: 1.12; letter-spacing: -.04em; font-weight: 600; margin-top: 10px; }
+.auth-info > h1 { font-size: clamp(1.8rem, 1.3rem + 1.2vw, 3.25rem); line-height: 1.12; letter-spacing: -.04em; font-weight: 600; margin-top: 10px; text-wrap: balance; }
+.auth-info > .page-subtitle { font-size: clamp(.875rem, .78rem + .2vw, 1rem); }
 .auth-widget { min-width: 0; margin-top: clamp(14px, 2.8svh, 24px); }
 .auth-widget > * { max-width: 100%; min-width: 0; }
-.auth-side { display: flex; flex-direction: column; justify-content: center; min-width: 0; border-radius: 18px; padding: 50px 9%; }
-.auth-story { width: min(100%, 44rem); margin-inline: auto; }
+.auth-side { display: flex; flex-direction: column; justify-content: center; min-width: 0; border-radius: 18px; padding: clamp(22px, 5svh, 50px) 9%; }
+.auth-story { width: min(100%, clamp(44rem, 34vw, 52rem)); margin-inline: auto; }
 .auth-side h2 { font-size: clamp(37px, 3.6vw, 54px); line-height: 1.13; max-width: 15ch; letter-spacing: -2px; font-weight: 570; margin-block: 20px; }
 .auth-side .material-drawing { margin-top: 42px; }
 @media (width <= 800px) {
