@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, type ComponentProps, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { Show, SignIn, SignUp } from "@clerk/react";
 import AppShell, { LangToggle, Logo } from "@/components/AppShell";
@@ -23,6 +23,21 @@ const Settings = lazy(() => import("@/pages/Settings"));
 const Admin = lazy(() => import("@/pages/Admin"));
 const Help = lazy(() => import("@/pages/Help"));
 
+const authAppearance = {
+  elements: {
+    cardBox: { maxWidth: "100%" },
+    card: { padding: "var(--auth-card-gutter)", gap: "clamp(14px, 2.4svh, 22px)" },
+    header: { alignItems: "stretch" },
+    headerTitle: { textAlign: "start", lineHeight: 1.25 },
+    headerSubtitle: { textAlign: "start", lineHeight: 1.5 },
+    formFieldInput: { fontSize: "1rem", minHeight: "var(--control-height)" },
+    formFieldErrorText: { overflowWrap: "anywhere" },
+    identityPreviewText: { whiteSpace: "normal", overflowWrap: "anywhere" },
+    formButtonPrimary: { minHeight: "var(--control-height)" },
+    socialButtonsBlockButton: { minHeight: "var(--control-height)" },
+  },
+} satisfies NonNullable<ComponentProps<typeof SignIn>["appearance"]>;
+
 const AuthLayout = ({ children, signUp = false }: { children: ReactNode; signUp?: boolean }) => {
   const { t, lang } = useI18n();
   return (
@@ -37,10 +52,12 @@ const AuthLayout = ({ children, signUp = false }: { children: ReactNode; signUp?
         </section>
       </main>
       <aside className="auth-side navy-surface">
-        <p className="page-kicker">LinearOpt / Atelier V3</p>
-        <h2>{lang === "tr" ? "Matematiği görün. Kararı siz verin." : "See the mathematics. Make the decision."}</h2>
-        <p>{t("hero_sub")}</p>
-        <MaterialDrawing />
+        <div className="auth-story">
+          <p className="page-kicker">LinearOpt / Atelier V3</p>
+          <h2>{lang === "tr" ? "Matematiği görün. Kararı siz verin." : "See the mathematics. Make the decision."}</h2>
+          <p>{t("hero_sub")}</p>
+          <MaterialDrawing />
+        </div>
       </aside>
     </div>
   );
@@ -69,7 +86,7 @@ function App() {
                 path="/sign-in/*"
                 element={
                   <AuthLayout>
-                    <SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp />
+                    <SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp appearance={authAppearance} />
                   </AuthLayout>
                 }
               />
@@ -77,7 +94,7 @@ function App() {
                 path="/sign-up/*"
                 element={
                   <AuthLayout signUp>
-                    <SignUp routing="path" path="/sign-up" signInUrl="/sign-in" />
+                    <SignUp routing="path" path="/sign-up" signInUrl="/sign-in" appearance={authAppearance} />
                   </AuthLayout>
                 }
               />
