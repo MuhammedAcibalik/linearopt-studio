@@ -1218,14 +1218,26 @@ def verify_result(cp, result, *, timings=None, deadline=None, is_cancelled=None,
         _require(integer(proof.get("levels_proven")) and proof["levels_proven"] == assessment["levels_proven"])
         guarantee = "independent_infeasibility" if assessment["infeasible"] else "independent_global" if key is not None and assessment["levels_proven"] == len(cp["objectives"]) else "independent_prefix" if assessment["levels_proven"] else "unproven"
         _require(proof.get("guarantee") == guarantee)
+        # A legacy envelope can omit provenance. Never accept a contradictory
+        # duplicate of a fact or method derived by the independent reader.
+        methods = assessment.get("level_methods", [assessment["method"]] * assessment["levels_proven"])
+        if "infeasible" in proof:
+            _require(proof["infeasible"] is assessment["infeasible"])
+        if "method" in proof:
+            _require(proof["method"] == assessment["method"])
+        if "level_methods" in proof:
+            _require(proof["level_methods"] == methods)
+        if "proof_basis" in result:
+            _require(result["proof_basis"] == (assessment["method"] or guarantee))
         if key is not None:
             _require(all(type(v.get("proven")) is bool and v["proven"] == (i < assessment["levels_proven"]) for i, v in enumerate(result["objective_vector"])))
             _require(len(proof.get("level_records", [])) == assessment["levels_proven"])
             for i, record in enumerate(proof["level_records"]):
                 _require(record["objective"] == cp["objectives"][i] and integer(record["normalized_value"]) and record["normalized_value"] == key[i])
                 _require(record["conditioned_on"] == [{"objective": o, "normalized_value": key[j]} for j, o in enumerate(cp["objectives"][:i])])
-                if "level_methods" in assessment:
-                    _require(record["method"] == assessment["level_methods"][i])
+                _require(all(integer(item["normalized_value"]) for item in record["conditioned_on"]))
+                if "method" in record or "level_methods" in assessment:
+                    _require(record.get("method") == methods[i])
             _require(all(integer((result.get("kpis") or {}).get(o)) and result["kpis"][o] == report["objective_values"][o] for o in OBJECTIVES))
             if result.get("bounds"):
                 _require(integer(result["bounds"]["lower"]) and integer(result["bounds"]["upper"]))

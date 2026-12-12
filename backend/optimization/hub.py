@@ -503,11 +503,19 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         inc = None
         construct_deadline = t0 + construct_budget
         if use_021 and not inject and (not requested or "exact" in requested) and not is_cancelled():
-            from . import exact_balanced_fill
+            end = min(construct_deadline, deadline - .65, started + limit * .20)
+            if early_candidate is not None:
+                from . import exact_residual_fill
 
-            end = min(construct_deadline, deadline - .65, started + min(1.0, limit * .20))
-            inc = exact_balanced_fill.propose(cp, end, is_cancelled, fill_stats)
-            res["timings"]["balanced_fill_s"] = time.monotonic() - started
+                fill_stats["route"] = "fixed_purchase"
+                inc = exact_residual_fill.propose(cp, early_candidate["plan"], min(end, started + 2.5),
+                                                  is_cancelled, fill_stats)
+                res["timings"]["residual_fill_s"] = time.monotonic() - started
+            else:
+                from . import exact_balanced_fill
+
+                inc = exact_balanced_fill.propose(cp, min(end, started + 1.0), is_cancelled, fill_stats)
+                res["timings"]["balanced_fill_s"] = time.monotonic() - started
             if is_cancelled():
                 return _complete(cp, res, t0, "CANCELLED")
         if inc is None and industrial_primal and len(cp["parts"]) >= 600:

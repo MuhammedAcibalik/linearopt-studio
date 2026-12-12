@@ -30,6 +30,45 @@ def witness(cp):
     return dict(format="support-cover/v2", canonical_hash=cp["hash"], objective="distinct_patterns")
 
 
+def test_fixed_purchase_repack_preserves_original_codes_and_stock():
+    from optimization import exact_residual_fill as repair, sparse_plan
+
+    raw = dict(stocks=[dict(code="S", length_mm=99, unit_cost=2, quantity=2),
+                       dict(code="unused", length_mm=500, unit_cost=30)],
+               parts=[dict(code="a", length_mm=49, quantity=2), dict(code="b", length_mm=39, quantity=2)],
+               rules=dict(kerf_mm=1, min_remnant_mm=15),
+               constraints=[dict(type="max_pieces_per_pattern", value=2)],
+               objectives=["material_cost", "stock_count", "total_stock_length", "scrap_length",
+                           "reusable_remnant", "distinct_patterns"])
+    cp = canonical(raw)
+    index = next(i for i, s in enumerate(cp["stocks"]) if s["code"] == "S")
+    seed = sparse_plan.decode(cp, sparse_plan.payload(cp, [(index, ((0, 1), (1, 1)), 2)]))
+    before = hub._evaluate(cp, seed)[2]
+    stats = {}
+    plan = repair.propose(cp, seed, monotonic() + 1, lambda: False, stats)
+    _, report, key = hub._evaluate(cp, plan)
+    assert stats["stop"] == "complete" and report["valid"]
+    assert key == (400, 2, 19800, 300, -1900, 2) and key < before
+    assert repair.propose(cp, seed, 0, lambda: False, stats) is None and stats["stop"] == "deadline"
+    assert repair.propose(cp, seed, monotonic() + 1, lambda: True, stats) is None and stats["stop"] == "cancelled"
+    assert hub._evaluate(cp, seed)[2] == before
+
+
+def test_incomplete_repack_has_no_authority(monkeypatch):
+    from optimization import exact_residual_fill as repair, sparse_plan
+
+    cp = canonical(dict(stocks=[dict(code="S", length_mm=100, quantity=16)],
+                        parts=[dict(code="a", length_mm=49, quantity=32)],
+                        rules=dict(min_remnant_mm=10), objectives=["stock_count", "scrap_length"]))
+    seed = sparse_plan.decode(cp, sparse_plan.payload(cp, [(0, ((0, 2),), 16)]))
+    assert hub._evaluate(cp, seed)[1]["valid"]
+    assert repair.propose(cp, seed, monotonic() + 1, lambda: False, {}) is None
+    monkeypatch.setattr(repair, "MAX_POOL", 1)
+    stats = {}
+    assert repair.propose(cp, seed, monotonic() + 1, lambda: False, stats) is None
+    assert stats["stop"] == "pool_limit"
+
+
 def test_balanced_transport_original_codes_and_caps():
     cp = canonical(problem())
     stats = {}
@@ -104,6 +143,11 @@ def test_support_and_hash_replay_fail_closed(monkeypatch):
     for path, value in [(("solution_hash",), "f"*64), (("problem_hash",), "0"*64),
                         (("certification", "levels_proven"), 2), (("status",), "PROVEN_INFEASIBLE"),
                         (("certification", "primary_lower"), 9), (("certification", "unconditional_bounds"), {}),
+                        (("certification", "infeasible"), True), (("certification", "infeasible"), 0),
+                        (("certification", "method"), "substituted"), (("proof_basis",), "substituted"),
+                        (("certification", "level_methods"), ["substituted"]),
+                        (("certification", "level_records", 0, "method"), "substituted"),
+                        (("certification", "level_records", 1, "conditioned_on", 0, "normalized_value"), 8.0),
                         (("plan", "patterns", 0, "repetitions"), True)]:
         other = copy.deepcopy(r)
         target = other
@@ -116,6 +160,11 @@ def test_support_and_hash_replay_fail_closed(monkeypatch):
         cert.evaluate_certificates(cp, r["certification"]["certificates"], (9, 6400, 3))
     monkeypatch.delenv(sp.EXACT_RESEARCH_ENV)
     assert cert.verify_result(cp, r)
+    legacy = copy.deepcopy(r)
+    legacy.pop("proof_basis")
+    for field in ("method", "level_methods", "infeasible"):
+        legacy["certification"].pop(field, None)
+    assert cert.verify_result(cp, legacy)
     assert cert.check_certificate(cp, {"format": "support-cover/v1", "canonical_hash": cp["hash"]})
 
 
