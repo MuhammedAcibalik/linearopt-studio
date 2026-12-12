@@ -11,6 +11,7 @@ from math import gcd, isqrt
 
 RESIDUAL_FORMAT = "residual-prefix/v1"
 SUPPORT_FORMAT = "support-cover/v1"
+DEMAND_COVER_FORMAT = "support-cover/v2"
 SUPPORT_COUNT_FORMAT = "support-count-prefix/v1"
 MAX_CELLS = 250_000
 MAX_WORD_WORK = 1_000_000
@@ -224,6 +225,38 @@ def support_lower(cp, checkpoint=lambda: None):
     return total
 
 
+def demand_cover_lower(cp, checkpoint=lambda: None):
+    """Charge the width of every code occurring twice in distinct support.
+
+    For P signatures and capacity C, excess over one copy per code is at
+    most P*C - sum(widths). Codes occurring once must share a signature
+    only with other singletons of the same demand (its repetition count).
+    Assign P bins to demand classes to maximize their singleton volume:
+    take all full C chunks first, then the largest remainders. All volume
+    left over must occur at least twice. This relaxation ignores quotas,
+    cardinality and unused capacity, always in the optimistic direction.
+    """
+    total = 0
+    for parts, stocks in _groups(cp, checkpoint):
+        capacity = max(s["C"] for s in stocks)
+        volumes = Counter()
+        for part in parts:
+            volumes[part["d"]] += part["w"]
+        full = sum(v // capacity for v in volumes.values())
+        tails = sorted((v % capacity for v in volumes.values()), reverse=True)
+        missing = sum(tails)
+        excess = -missing
+        total += full
+        for tail in tails:
+            checkpoint()
+            if missing <= excess:
+                break
+            missing -= tail
+            excess += capacity
+            total += 1
+    return total
+
+
 def support_count_lower(cp, bars, checkpoint=lambda: None):
     """Bound distinct signatures on a fixed purchased-bar count.
 
@@ -287,6 +320,10 @@ def check(cp, certificate, checkpoint):
     if certificate["format"] == SUPPORT_FORMAT:
         _require(set(certificate) == {"format", "canonical_hash"} and "distinct_patterns" in cp["objectives"])
         return {"distinct_patterns": support_lower(cp, checkpoint)}
+    if certificate["format"] == DEMAND_COVER_FORMAT:
+        _require(set(certificate) == {"format", "canonical_hash", "objective"})
+        _require(certificate["objective"] == "distinct_patterns" and "distinct_patterns" in cp["objectives"])
+        return {"distinct_patterns": max(support_lower(cp, checkpoint), demand_cover_lower(cp, checkpoint))}
     _require(certificate["format"] in (RESIDUAL_FORMAT, SUPPORT_COUNT_FORMAT))
     _require(set(certificate) == {"format", "canonical_hash", "prefix", "objective"})
     prefix, objective = certificate["prefix"], certificate["objective"]

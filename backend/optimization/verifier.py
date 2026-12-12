@@ -1,14 +1,13 @@
 """Independent plan verifier. Deliberately does NOT import physical.py: it re-derives every rule from the
 canonical snapshot and walks the published segment geometry."""
-from collections import Counter
+from collections import Counter, deque
 
 VERIFIER_VERSION = "lo-verifier/1.1"
 
 
-def _check_bar(cp, stock, segs, errors, tag):
+def _check_bar(cp, stock, segs, errors, tag, parts):
     r = cp["rules"]
     k, h, t, rmin = r["k"], r["h"], r["t"], r["rmin"]
-    parts = {p["code"]: p for p in cp["parts"]}
     pos = 0
     for sg in segs:
         if not isinstance(sg, dict) or type(sg.get("start")) is not int or sg.get("start") != pos or type(sg.get("length")) is not int or sg["length"] <= 0:
@@ -18,12 +17,12 @@ def _check_bar(cp, stock, segs, errors, tag):
     if pos != stock["L"]:
         errors.append(f"{tag}: material balance violated ({pos} != {stock['L']})")
         return None
-    seq = list(segs)
+    seq = deque(segs)
 
     def take(kind, length=None):
         if not seq or seq[0]["kind"] != kind or (length is not None and seq[0]["length"] != length):
             return None
-        return seq.pop(0)
+        return seq.popleft()
 
     def take_last(kind, length):
         if not seq or seq[-1]["kind"] != kind or seq[-1]["length"] != length:
@@ -41,7 +40,7 @@ def _check_bar(cp, stock, segs, errors, tag):
         errors.append(f"{tag}: bar contains no part")
         return None
     while seq and seq[0]["kind"] == "part":
-        p = seq.pop(0)
+        p = seq.popleft()
         spec = parts.get(p.get("part"))
         if not spec or spec["l"] != p["length"]:
             errors.append(f"{tag}: unknown part or wrong part length")
@@ -54,7 +53,7 @@ def _check_bar(cp, stock, segs, errors, tag):
             if seq[0]["length"] != k:
                 errors.append(f"{tag}: separation kerf != {k}")
                 return None
-            seq.pop(0)
+            seq.popleft()
         elif k == 0 and seq and seq[0]["kind"] == "part":
             continue
         else:
@@ -65,7 +64,7 @@ def _check_bar(cp, stock, segs, errors, tag):
             if seq[0]["kind"] != "kerf" or seq[0]["length"] != min(k, tail_len):
                 errors.append(f"{tag}: final separation cut wrong")
                 return None
-            seq.pop(0)
+            seq.popleft()
         rest = sum(s["length"] for s in seq)
         if rest:
             if len(seq) != 1:
@@ -85,6 +84,7 @@ def _check_bar(cp, stock, segs, errors, tag):
 def _verify_plan(cp, plan) -> dict:
     errors = []
     stocks = {s["code"]: s for s in cp["stocks"]}
+    parts = {p["code"]: p for p in cp["parts"]}
     produced, used = Counter(), Counter()
     vals = {"stock_count": 0, "material_cost": 0, "total_stock_length": 0, "scrap_length": 0,
             "reusable_remnant": 0, "distinct_patterns": 0}
@@ -97,7 +97,7 @@ def _verify_plan(cp, plan) -> dict:
             errors.append(f"{tag}: invalid stock or repetitions")
             continue
         segs = pat.get("segments", [])
-        got = _check_bar(cp, st, segs, errors, tag)
+        got = _check_bar(cp, st, segs, errors, tag, parts)
         if got is None:
             continue
         if "counts" in pat and (not isinstance(pat["counts"], dict) or any(type(v) is not int or v <= 0 for v in pat["counts"].values()) or pat["counts"] != dict(got)):
@@ -133,7 +133,7 @@ def _verify_plan(cp, plan) -> dict:
     for p in cp["parts"]:
         if produced[p["code"]] != p["d"]:
             errors.append(f"demand for {p['code']}: produced {produced[p['code']]} != required {p['d']}")
-    extra = set(produced) - {p["code"] for p in cp["parts"]}
+    extra = set(produced) - parts.keys()
     if extra:
         errors.append(f"unrequested parts produced: {sorted(extra)}")
     for code, n in used.items():

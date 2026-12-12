@@ -2,6 +2,10 @@
 
 Implementation: `backend/optimization/canonical.py`, `physical.py`; independent checks in `verifier.py`.
 
+TASK 021 adds an opt-in code-demand support bound and a bounded primal constructor.
+See [the v2 theorem, schema, resource limits and replay contract](program/TASK_021_MATH.md).
+The v1 reader, physical semantics and default solver selection are preserved.
+
 ## Precision
 All lengths are converted to exact integers in units of 0.01 mm (`SCALE=100`). Inputs with finer precision are rejected (`INVALID_INPUT`). Costs are integer cents. No floating point participates in feasibility.
 

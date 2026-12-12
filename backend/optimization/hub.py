@@ -15,7 +15,7 @@ from .patterns import PatternLimit, enumerate_patterns
 from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE,
                              EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE, EXACT_P04R_RESEARCH_MODE,
                              EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE, EXACT_P06R_RESEARCH_MODE,
-                             UNIFIED_RESEARCH_MODES, INDUSTRIAL_RESEARCH_MODES, AFFINE_RESEARCH_MODES,
+                             EXACT_021_RESEARCH_MODE, UNIFIED_RESEARCH_MODES, INDUSTRIAL_RESEARCH_MODES, AFFINE_RESEARCH_MODES,
                              exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
                              linux_metrics, own_metrics, private_json, signal_name)
 
@@ -298,7 +298,8 @@ def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_suppo
 
 def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=None, *, deadline=None, initial=None,
              purchase_witness=None, affine_conditions=(), unified=False, residual_end=None, retained_proof=None,
-             proof_memory=None, stable_ties=False, protect_support=False, parity_support=False, adaptive_moves=False):
+             proof_memory=None, stable_ties=False, protect_support=False, parity_support=False, adaptive_moves=False,
+             demand_cover=False):
     """Shared production/test aggregation: only independently checked evidence has proof authority."""
     started = started or time.monotonic()
     selection_started = time.monotonic()
@@ -314,7 +315,8 @@ def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=No
     proof = certification.certify(cp, best["key"] if best else None, duals, initial=initial,
                                   deadline=deadline - 0.65 if deadline is not None else None,
                                   is_cancelled=is_cancelled, timings=timings, purchase_witness=purchase_witness,
-                                  affine_conditions=affine_conditions, unified=unified, proof_memory=proof_memory)
+                                  affine_conditions=affine_conditions, unified=unified, proof_memory=proof_memory,
+                                  demand_cover=demand_cover)
     if proof_memory is None and retained_proof is not None and best and retained_proof[0] == best["key"]:
         from .exact_p04 import proof_rank
 
@@ -445,12 +447,14 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     research_mode = exact_research_mode()
     use_exact_research = research_mode is not None
     use_unified = research_mode in UNIFIED_RESEARCH_MODES
-    use_p06r = research_mode == EXACT_P06R_RESEARCH_MODE
+    use_021 = research_mode == EXACT_021_RESEARCH_MODE
+    use_p06r = use_021 or research_mode == EXACT_P06R_RESEARCH_MODE
     p06r = (P06R_FEATURES if p06r_features is None else P06R_FEATURES & frozenset(p06r_features)) if (use_p06r and not requested and not inject) else frozenset()
-    use_p06 = research_mode in (EXACT_P06_RESEARCH_MODE, EXACT_P06R_RESEARCH_MODE)
-    use_p04r = research_mode in (EXACT_P04R_RESEARCH_MODE, EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE, EXACT_P06R_RESEARCH_MODE)
+    use_p06 = use_p06r or research_mode == EXACT_P06_RESEARCH_MODE
+    use_purchase = use_p06 or research_mode == EXACT_P04R2_RESEARCH_MODE
+    use_p04r = use_purchase or research_mode == EXACT_P04R_RESEARCH_MODE
     purchase = frozenset()
-    if research_mode in (EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE, EXACT_P06R_RESEARCH_MODE) and not requested and not inject and objs[0] == "material_cost":
+    if use_purchase and not requested and not inject and objs[0] == "material_cost":
         from .exact_master_r3 import FEATURES as MASTER_R3_FEATURES
         from .exact_purchase_r2 import FEATURES as PURCHASE_FEATURES
 
@@ -491,13 +495,22 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     # high-diversity jobs. Give the opt-in solver a share of the same deadline.
     if use_exact_research and not unsupported_requirements(cp, "exact"):
         construct_budget = min(construct_budget, limit * RESEARCH_CONSTRUCT_FRACTION)
+    fill_stats = {}
     if industrial_primal or research_mode == EXACT_S_RESEARCH_MODE:
         from . import exact_s_primal
 
         started = time.monotonic()
         inc = None
         construct_deadline = t0 + construct_budget
-        if industrial_primal and len(cp["parts"]) >= 600:
+        if use_021 and not inject and (not requested or "exact" in requested) and not is_cancelled():
+            from . import exact_balanced_fill
+
+            end = min(construct_deadline, deadline - .65, started + min(1.0, limit * .20))
+            inc = exact_balanced_fill.propose(cp, end, is_cancelled, fill_stats)
+            res["timings"]["balanced_fill_s"] = time.monotonic() - started
+            if is_cancelled():
+                return _complete(cp, res, t0, "CANCELLED")
+        if inc is None and industrial_primal and len(cp["parts"]) >= 600:
             from . import exact_t_sparse
 
             sparse_started = time.monotonic()
@@ -550,6 +563,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     res["timings"]["selection_s"] = round(time.monotonic() - select_started, 4)
     res["strategy"] = {"selected": chosen, "incompatible": incompatible, "rationale": rationale,
                        "unavailable": [{"solver": k, "reason": r} for k, r in UNAVAILABLE.items()]}
+    if use_021:
+        res["strategy"]["balanced_fill"] = fill_stats
     lattice_proof = None
     if use_p03:
         from .exact_p03 import classify
@@ -583,7 +598,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                 return proof
         return None
 
-    if candidates and not inject and not requested and not is_cancelled():
+    if candidates and not inject and (not requested or fill_stats.get("stop") == "complete") and not is_cancelled():
         probe_started = time.monotonic()
         best = _best_candidate(candidates, "tie" in quality)
         proof = lattice_proof or (proof_probe(best["key"]) if proof_on_improvement else None)
@@ -599,7 +614,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             on_event({"stage": "VERIFYING", "message": "Checking the independently proven incumbent"})
             return _complete(cp, res, t0, "GLOBAL_OPTIMAL", best, proof, deadline=deadline, is_cancelled=is_cancelled)
     q1_plan = None
-    if "q1_primal" in p06r and not is_cancelled():
+    if "q1_primal" in p06r and not (use_021 and isinstance(inc, sparse_plan.SparsePlan)) and not is_cancelled():
         from . import exact_p06r_primal
 
         q1_started = time.monotonic()
@@ -961,7 +976,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                           residual_end=residual_end, retained_proof=retained_proof,
                           proof_memory=proof_work.memory if proof_work else None,
                           stable_ties="tie" in quality, protect_support="primal" in quality,
-                          parity_support=use_q3, adaptive_moves=use_q3)
+                          parity_support=use_q3, adaptive_moves=use_q3, demand_cover=use_021)
     if proof_work is not None:
         result["strategy"]["p04r_proof"] = proof_work.output()
         if use_p06:

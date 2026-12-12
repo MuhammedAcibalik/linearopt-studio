@@ -6,13 +6,13 @@ Keep U's accepted receipts and add only strictly stronger evidence.
 from . import certification, residual_support as rs
 
 
-def enrich(cp, certificates, accepted, key, assessment, deadline, is_cancelled):
+def enrich(cp, certificates, accepted, key, assessment, deadline, is_cancelled, *, demand_cover=False):
     if key is None or assessment["infeasible"]:
         return assessment, None
 
     def try_add(proposal, old, current):
         value = certification.check_certificate(cp, proposal, deadline, is_cancelled)
-        lower = value["distinct_patterns"] if proposal["format"] == rs.SUPPORT_FORMAT else value
+        lower = value["distinct_patterns"] if isinstance(value, dict) else value
         if old is not None and lower <= old:
             return current, False
         checked = certification._assess_checked(cp, [*accepted, (proposal, value)], key)
@@ -21,9 +21,12 @@ def enrich(cp, certificates, accepted, key, assessment, deadline, is_cancelled):
         return checked, True
 
     try:
+        cover = rs.DEMAND_COVER_FORMAT if demand_cover else rs.SUPPORT_FORMAT
         if ("distinct_patterns" in cp["objectives"] and len(certificates) < 16
-                and not any(c["format"] == rs.SUPPORT_FORMAT for c in certificates)):
-            proposal = {"format": rs.SUPPORT_FORMAT, "canonical_hash": cp["hash"]}
+                and not any(c["format"] == cover for c in certificates)):
+            proposal = {"format": cover, "canonical_hash": cp["hash"]}
+            if demand_cover:
+                proposal["objective"] = "distinct_patterns"
             assessment, _ = try_add(proposal, assessment["unconditional_bounds"].get("distinct_patterns"), assessment)
         while assessment["levels_proven"] < len(key) and len(certificates) < 16:
             i = assessment["levels_proven"]

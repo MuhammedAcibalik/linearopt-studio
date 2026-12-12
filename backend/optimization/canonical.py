@@ -69,15 +69,22 @@ class ProblemIn(BaseModel):
     currency: str = Field(default="TRY", min_length=3, max_length=3)
 
 
+def _hundredths(v: Decimal) -> Decimal:
+    # Multiplication under the ambient Decimal precision can silently round
+    # away a very small, but nonzero, fractional cent or length.
+    sign, digits, exponent = Decimal(v).as_tuple()
+    return Decimal((sign, digits, exponent + 2))
+
+
 def _units(v: Decimal, field: str) -> int:
-    q = Decimal(v) * SCALE
+    q = _hundredths(v)
     if q != q.to_integral_value():
         raise InvalidInput(f"{field}: precision finer than 0.01 mm is not supported", [field])
     return int(q)
 
 
 def _cents(v: Decimal, field: str) -> int:
-    q = Decimal(v) * 100
+    q = _hundredths(v)
     if q != q.to_integral_value():
         raise InvalidInput(f"{field}: more than 2 decimals", [field])
     return int(q)

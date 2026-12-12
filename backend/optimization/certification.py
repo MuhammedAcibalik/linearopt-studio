@@ -514,7 +514,7 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
 
             limit = deadline if deadline is not None else time.monotonic() + CONDITIONAL_SECONDS
             return check(cp, certificate, lambda: _check_conditional(limit, is_cancelled))
-        if kind in ("residual-prefix/v1", "support-cover/v1", "support-count-prefix/v1"):
+        if kind in ("residual-prefix/v1", "support-cover/v1", "support-cover/v2", "support-count-prefix/v1"):
             from .residual_support import check
 
             limit = deadline if deadline is not None else time.monotonic() + CONDITIONAL_SECONDS
@@ -693,7 +693,8 @@ def _assess_checked(cp, checked, key):
         elif kind == "bellman/v1":
             vectors.append(tuple(value))
         elif kind in ("relaxation/v1", "relaxation/v2", "stock-lattice/v1", "affine-purchase/v1",
-                      "support-cover/v1", "price-penalty/v1", "branch-price-primary/v1", "branch-price-primary/v2"):
+                      "support-cover/v1", "support-cover/v2", "price-penalty/v1",
+                      "branch-price-primary/v1", "branch-price-primary/v2"):
             for o, v in value.items():
                 lower[o] = max(lower.get(o, v), v)
         elif kind in FARLEY_FORMATS:
@@ -954,7 +955,7 @@ def early_stock_proof(cp, initial, key, deadline, is_cancelled):
 
 def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *, timings=None,
             deadline=None, initial=None, purchase_witness=None, affine_conditions=(), unified=False,
-            proof_memory=None):
+            proof_memory=None, demand_cover=False):
     proof = dict(initial if initial is not None else initial_proof(cp, deadline=deadline, is_cancelled=is_cancelled))
     certificates = list(proof["certificates"])
     proof["certificates"] = certificates
@@ -1122,7 +1123,8 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
     if unified and key is not None and _conditional_active():
         from .exact_program_proof import enrich
 
-        assessment, error = enrich(cp, certificates, accepted, key, assessment, conditional_deadline, is_cancelled)
+        assessment, error = enrich(cp, certificates, accepted, key, assessment, conditional_deadline, is_cancelled,
+                                   demand_cover=demand_cover)
         if error:
             rejected.append(error)
     before_extend = len(certificates)
@@ -1136,7 +1138,8 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
         try:
             accepted = []
             assessment = evaluate_certificates(cp, certificates, key, conditional_deadline, is_cancelled, accepted=accepted)
-            assessment, error = enrich(cp, certificates, accepted, key, assessment, conditional_deadline, is_cancelled)
+            assessment, error = enrich(cp, certificates, accepted, key, assessment, conditional_deadline, is_cancelled,
+                                       demand_cover=demand_cover)
             if error:
                 rejected.append(error)
         except (Uncertified, MemoryError) as exc:
@@ -1144,6 +1147,21 @@ def certify(cp, key=None, duals=None, enumerate_small=True, is_cancelled=None, *
     if proof_memory is not None:
         proof_memory.accept(accepted, generated.items())
     return _finish_proof(cp, proof, key, assessment, rejected)
+
+
+def _published_hash(cp, plan):
+    """Reconstruct the legacy digest from verified segments, never the solver's counts."""
+    from collections import Counter
+    from .sparse_plan import SparsePlan, ordering
+
+    indices = {part["code"]: i for i, part in enumerate(cp["parts"])}
+    stocks = {stock["code"]: i for i, stock in enumerate(cp["stocks"])}
+    rows = []
+    for pattern in plan["patterns"]:
+        counts = Counter(indices[s["part"]] for s in pattern["segments"] if s["kind"] == "part")
+        rows.append((stocks[pattern["stock"]], tuple(sorted(counts.items())), pattern["repetitions"]))
+    rows.sort(key=lambda r: (ordering(r), r[2]))
+    return SparsePlan(len(indices), tuple(rows)).solution_hash()
 
 
 def verify_result(cp, result, *, timings=None, deadline=None, is_cancelled=None, accepted=None):
@@ -1164,6 +1182,8 @@ def verify_result(cp, result, *, timings=None, deadline=None, is_cancelled=None,
     if result.get("plan") is not None:
         report = verify_plan(cp, result["plan"])
         _require(report["valid"])
+        if "solution_hash" in result:
+            _require(result["solution_hash"] == _published_hash(cp, result["plan"]))
         key = objective_key(cp["objectives"], report["objective_values"])
         vector = result.get("objective_vector", [])
         _require(len(vector) == len(cp["objectives"]))
@@ -1184,6 +1204,13 @@ def verify_result(cp, result, *, timings=None, deadline=None, is_cancelled=None,
         _require(isinstance(proof, dict) and proof.get("version") in ("lo-certifier/1.0", VERSION))
         _require(isinstance(proof.get("certificates"), list) and 1 <= len(proof["certificates"]) <= 16)
         assessment = evaluate_certificates(cp, proof["certificates"], key, deadline, is_cancelled, accepted=accepted)
+        if "unconditional_bounds" in proof:
+            bounds = proof["unconditional_bounds"]
+            _require(isinstance(bounds, dict) and all(integer(v) for v in bounds.values()))
+            _require(bounds == assessment["unconditional_bounds"])
+        if "primary_lower" in proof:
+            lower = proof["primary_lower"]
+            _require((lower is None or integer(lower)) and lower == assessment["primary_lower"])
         reported = proof.get("conditional_bounds", [])
         _require(isinstance(reported, list) and all(isinstance(r, dict) and integer(r.get("lower"))
                  and isinstance(r.get("prefix"), list) and all(integer(v) for v in r["prefix"]) for r in reported))

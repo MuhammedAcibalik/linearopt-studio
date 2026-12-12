@@ -40,8 +40,6 @@ def _bar_bounds(cp, incumbent=None, *, verified_values=None):
 
 
 def solve(cp, time_limit, incumbent=None):
-    from ortools.sat.python import cp_model
-
     t0 = time.monotonic()
     objs = cp["objectives"]
     if any(o not in SUPPORTED_OBJECTIVES for o in objs) or set(cp["constraints"]) - SUPPORTED_CONSTRAINTS:
@@ -52,6 +50,10 @@ def solve(cp, time_limit, incumbent=None):
         return {"status": "incompatible", "reason": "coefficients exceed safe integer range of the CP-SAT model"}
     if sum(nb) > MAX_BARS:
         return {"status": "incompatible", "reason": f"bar-indexed model too large ({sum(nb)} > {MAX_BARS} bars)"}
+    # Reject unsupported models without loading the native solver. Admitted
+    # models still run in the Hub's isolated process and pay import time.
+    from ortools.sat.python import cp_model
+
     if isinstance(incumbent, sparse_plan.SparsePlan):
         incumbent = incumbent.dense()
     parts, stocks = cp["parts"], cp["stocks"]
