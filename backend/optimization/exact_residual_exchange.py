@@ -18,12 +18,16 @@ MAX_SPARSE_CELLS = 1_250_000
 
 
 def _consolidate(rows, widths, budget, is_cancelled, *, parity_index=False, stats=None, adaptive_moves=False,
-                 preserve_remnant=None):
+                 preserve_remnant=None, work_limited=False):
     """Replace two signatures by their feasible integer midpoint at identical stock."""
     changed = False
     moves = 0
     stop = "move_limit"
     move_cap = ADAPTIVE_MAX_MOVES if (parity_index and adaptive_moves) else MAX_MOVES
+    # Strict improvement bounds the number of passes by the original
+    # support. A shared work ledger still limits all scans and exchanges.
+    if work_limited and parity_index and adaptive_moves:
+        move_cap = len(rows)
     for _ in range(move_cap):
         improvement = 0
         best = None
@@ -83,7 +87,8 @@ def _consolidate(rows, widths, budget, is_cancelled, *, parity_index=False, stat
     return changed
 
 
-def refine_large(cp, plan, objective, budget, is_cancelled, *, parity_index=False, stats=None, adaptive_moves=False):
+def refine_large(cp, plan, objective, budget, is_cancelled, *, parity_index=False, stats=None, adaptive_moves=False,
+                 work_limited=False):
     """Improve a residual or support objective without changing stock purchases."""
     width = len(cp["parts"])
     source = plan.rows if isinstance(plan, SparsePlan) else plan
@@ -113,7 +118,7 @@ def refine_large(cp, plan, objective, budget, is_cancelled, *, parity_index=Fals
                             and mid_m["scrap"] * 2 == left_m["scrap"] + right_m["scrap"])
 
         changed = _consolidate(rows, widths, budget, is_cancelled, parity_index=parity_index, stats=stats,
-                               adaptive_moves=adaptive_moves, preserve_remnant=preserve_remnant)
+                               adaptive_moves=adaptive_moves, preserve_remnant=preserve_remnant, work_limited=work_limited)
     else:
         changed = _redistribute_remnants(cp, rows, widths, budget, is_cancelled) if cp["rules"]["rmin"] else False
     if changed and len(rows) <= MAX_SPARSE_ROWS and not is_cancelled():

@@ -11,7 +11,7 @@ from pymongo.errors import PyMongoError
 
 from execution_process import EXECUTION_GRACE_S, Execution, arm_subreaper
 from job_store import JobStore
-from optimization.solver_process import EXACT_021R_RESEARCH_MODE, exact_research_mode
+from optimization.solver_process import TIMED_RESEARCH_MODES, exact_research_mode
 from worker_resources import ResourcePool, capacity, execution_budget
 import containment
 import telemetry
@@ -55,7 +55,7 @@ class Worker:
     async def supervise(self, claim, budget, stop=None):
         from worker_resources import process_info
         supervision_started = time.monotonic()
-        trace = {"worker_start": supervision_started} if exact_research_mode() == EXACT_021R_RESEARCH_MODE else None
+        trace = {"worker_start": supervision_started} if exact_research_mode() in TIMED_RESEARCH_MODES else None
         execution = None
         outcome = None
         published_result = False

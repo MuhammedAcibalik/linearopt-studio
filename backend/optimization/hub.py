@@ -15,7 +15,8 @@ from .patterns import PatternLimit, enumerate_patterns
 from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE,
                              EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE, EXACT_P04R_RESEARCH_MODE,
                              EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE, EXACT_P06R_RESEARCH_MODE,
-                             EXACT_021_RESEARCH_MODE, EXACT_021R_RESEARCH_MODE, UNIFIED_RESEARCH_MODES,
+                             EXACT_021_RESEARCH_MODE, EXACT_021R2_RESEARCH_MODE, TIMED_RESEARCH_MODES,
+                             UNIFIED_RESEARCH_MODES,
                              INDUSTRIAL_RESEARCH_MODES, AFFINE_RESEARCH_MODES,
                              exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
                              linux_metrics, own_metrics, private_json, signal_name)
@@ -74,7 +75,7 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
         mod = importlib.import_module(module)
         version = mod.version() if hasattr(mod, "version") else version
         deterministic_cg = key == "cg" and mod.deterministic_search(cp)
-        strict = exact_research_mode() == EXACT_021R_RESEARCH_MODE
+        strict = exact_research_mode() in TIMED_RESEARCH_MODES
         if (research or deterministic_cg or strict) and solver_deadline is not None:
             budget = min(budget, max(0, solver_deadline - time.monotonic()))
         solving = time.monotonic()
@@ -285,9 +286,10 @@ def _complete(cp, res, started, status, best=None, proof=None, *, deadline=None,
     return res
 
 
-def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_support=False, parity_support=False, adaptive_moves=False):
+def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_support=False, parity_support=False,
+                     adaptive_moves=False, stats=None):
     """Spend bounded time on the first independently unproven residual or support goal."""
-    proven = proof["levels_proven"]
+    proven = proof["levels_proven"] if proof is not None else 0
     level = proven
     if protect_support and proven < len(cp["objectives"]) and "distinct_patterns" in cp["objectives"]:
         level = max(proven, cp["objectives"].index("distinct_patterns"))
@@ -304,10 +306,15 @@ def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_suppo
     phase = Budget(min(search_end - .09, now + .20), 200_000)
     try:
         plan = refine_large(cp, best["plan"], cp["objectives"][level], phase, is_cancelled,
-                            parity_index=parity_support, adaptive_moves=adaptive_moves)
+                            parity_index=parity_support, adaptive_moves=adaptive_moves, stats=stats,
+                            work_limited=proof is None)
         if plan is not None and time.monotonic() < search_end and not is_cancelled():
             pub, report, key = _evaluate(cp, plan)
             if key is not None and key[:level] == best["key"][:level] and key[level] < best["key"][level]:
+                if proof is None:
+                    if time.monotonic() < search_end and not is_cancelled():
+                        return {**best, "plan": plan, "published": pub, "report": report, "key": key}, None
+                    return best, None
                 replay = certification.replay_on_primal(cp, proof, key, search_end, is_cancelled)
                 if replay["levels_proven"] >= proven:
                     return {**best, "plan": plan, "published": pub, "report": report, "key": key}, replay
@@ -319,7 +326,7 @@ def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_suppo
 def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=None, *, deadline=None, initial=None,
              purchase_witness=None, affine_conditions=(), unified=False, residual_end=None, retained_proof=None,
              proof_memory=None, stable_ties=False, protect_support=False, parity_support=False, adaptive_moves=False,
-             demand_cover=False):
+             demand_cover=False, search_first=False):
     """Shared production/test aggregation: only independently checked evidence has proof authority."""
     started = started or time.monotonic()
     selection_started = time.monotonic()
@@ -329,10 +336,31 @@ def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=No
         n = candidate.get("reported_levels", 0)
         if n and best and candidate["key"][:n] != best["key"][:n]:
             res["diagnostics"].append(candidate["solver"] + ": solver proof claim contradicted by a verified candidate")
-    proof_started = time.monotonic()
     timings = res.setdefault("timings", {})
-    timings["selection_final_s"] = round(proof_started - selection_started, 6)
+    timings["selection_final_s"] = round(time.monotonic() - selection_started, 6)
     clock = timings.get("runtime_021r")
+
+    def refine(candidate, witness):
+        start = time.monotonic()
+        stats = {"start": start, "deadline": residual_end} if search_first else None
+        selected, checked = _refine_residual(cp, candidate, witness, residual_end, is_cancelled,
+                                            protect_support=protect_support, parity_support=parity_support,
+                                            adaptive_moves=adaptive_moves, stats=stats)
+        end = time.monotonic()
+        if stats is not None and clock is not None:
+            clock["q3"] = dict(stats, end=end, before_proof=witness is None)
+        if selected is not candidate:
+            timings["best_incumbent_s"] = round(end - started, 4)
+        timings["industrial_residual_s"] = round(end - start, 6)
+        res["strategy"]["industrial_residual_improved"] = selected is not candidate
+        return selected, checked
+
+    # Search within the nominal window. Certify only the final verified key.
+    before_proof = (search_first and best is not None and residual_end is not None
+                    and protect_support and "distinct_patterns" in cp["objectives"][1:])
+    if before_proof:
+        best, _ = refine(best, None)
+    proof_started = time.monotonic()
     if clock is not None:
         clock.update(proof_start=proof_started, proof_deadline=deadline - .65)
     proof = certification.certify(cp, best["key"] if best else None, duals, initial=initial,
@@ -354,15 +382,8 @@ def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=No
         failed = bool(res["attempts"]) and all(a["outcome"] in ("crashed", "error", "timeout", "ipc_error", "resource_limited") for a in res["attempts"])
         return _complete(cp, res, started, "PROVEN_INFEASIBLE" if proof["infeasible"] else "FAILED" if failed else "UNKNOWN",
                          proof=proof, deadline=deadline, is_cancelled=is_cancelled)
-    if residual_end is not None:
-        refined_at = time.monotonic()
-        original = best
-        best, proof = _refine_residual(cp, best, proof, residual_end, is_cancelled, protect_support=protect_support,
-                                       parity_support=parity_support, adaptive_moves=adaptive_moves)
-        if best is not original:
-            timings["best_incumbent_s"] = round(time.monotonic() - started, 4)
-        timings["industrial_residual_s"] = round(time.monotonic() - refined_at, 6)
-        res["strategy"]["industrial_residual_improved"] = best is not original
+    if residual_end is not None and not before_proof:
+        best, proof = refine(best, proof)
     external = [a for a in res["attempts"] if a["solver"] not in ("exact", "cg")]
     res["fallback_activated"] = best["solver"] == "exact" and bool(external) and all(a["outcome"] in ("crashed", "error", "timeout", "ipc_error", "resource_limited", "unknown", "incompatible") or a.get("verified") is False for a in external)
     return _complete(cp, res, started, "FEASIBLE_NOT_PROVEN", best, proof,
@@ -450,7 +471,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
 
     deadline = deadline if deadline is not None else t0 + time_limit + 11
     research_mode = exact_research_mode()
-    use_021r = research_mode == EXACT_021R_RESEARCH_MODE
+    use_021r = research_mode in TIMED_RESEARCH_MODES
+    use_r2 = research_mode == EXACT_021R2_RESEARCH_MODE
     limit = min(time_limit, 10) if mode == "fast" else time_limit
     search_end = min(t0 + limit, deadline - .65)
     clock = {}
@@ -552,7 +574,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                 from . import exact_balanced_fill
 
                 inc = exact_balanced_fill.propose(cp, min(end, started + 1.0), is_cancelled, fill_stats,
-                                                  **({"partition": True} if use_021r else {}))
+                                                  partition=use_021r, flexible=use_r2)
                 res["timings"]["balanced_fill_s"] = time.monotonic() - started
             if use_021r:
                 clock.update(fill_start=started, fill_end=time.monotonic(), fill_deadline=end)
@@ -669,7 +691,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
 
         q1_started = time.monotonic()
         q1_stats = {}
-        q1_plan = exact_p06r_primal.propose(cp, inc, min(t0 + limit, deadline - .65), stats=q1_stats)
+        q1_plan = exact_p06r_primal.propose(cp, inc, min(t0 + limit, deadline - .65), stats=q1_stats,
+                                           prefer_flow=use_r2 and "reusable_remnant" in objs)
         res["strategy"]["p06r_q1"] = q1_stats
         res["timings"]["p06r_q1_s"] = round(time.monotonic() - q1_started, 6)
         if q1_plan is not None and q1_plan is not inc and not is_cancelled():
@@ -719,7 +742,16 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     proof_pending = False
     proof_requeue_budget = len(chosen)
     solver_deadline = search_end if use_021r else time.monotonic() + budget
-    if (use_021r and "q3_support" in p06r and inc_key and 64 <= len(cp["parts"]) <= 600
+    reserve = 64 <= len(cp["parts"]) <= 600
+    if use_r2 and inc_key and "q3_support" in p06r and "distinct_patterns" in objs:
+        from .exact_residual_exchange import MAX_SPARSE_CELLS, MAX_SPARSE_ROWS
+
+        rows = len(inc.rows if isinstance(inc, sparse_plan.SparsePlan) else inc)
+        cells = rows * len(cp["parts"])
+        reserve = (64 <= len(cp["parts"]) and 192 <= rows <= MAX_SPARSE_ROWS
+                   and cells <= MAX_SPARSE_CELLS and objs[0] != "distinct_patterns")
+        clock.update(q3_seed_rows=rows, q3_cells=cells, q3_reserved=reserve and limit >= 3)
+    if (use_021r and "q3_support" in p06r and inc_key and reserve
             and limit >= 3 and "distinct_patterns" in objs):
         # Reserve within the search window for the existing checked Q3 pass.
         solver_deadline -= min(.45, limit * .1)
@@ -746,7 +778,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         if key == "cg" and "primal" in quality:
             kwargs["quality_primal"] = True
         if key == "cg" and purchase:
-            kwargs["purchase_features"] = purchase - {"stable_purchase"} if use_021r and limit > 8 else purchase
+            kwargs["purchase_features"] = purchase - {"stable_purchase"} if use_021r and limit > (10 if use_r2 else 8) else purchase
         if key == "exact" and adaptive and adaptive["exact_fallback"] == "work_bounded":
             kwargs["legacy_fallback"] = True
         short_mat_purchase = (use_p06r and limit <= 8 and objs[0] == "material_cost" and len(objs) > 1
@@ -1050,7 +1082,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                           residual_end=residual_end, retained_proof=retained_proof,
                           proof_memory=proof_work.memory if proof_work else None,
                           stable_ties="tie" in quality, protect_support="primal" in quality,
-                          parity_support=use_q3, adaptive_moves=use_q3, demand_cover=use_021)
+                          parity_support=use_q3, adaptive_moves=use_q3, demand_cover=use_021, search_first=use_r2 and use_q3)
     if proof_work is not None:
         result["strategy"]["p04r_proof"] = proof_work.output()
         if use_p06:

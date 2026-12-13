@@ -1,4 +1,4 @@
-"""Sparse full-bar proposals for saturated, high-multiplicity demand.
+"""Sparse bar proposals for high-multiplicity demand.
 
 A bundle contains distinct codes with the same outstanding demand. Two
 bundles of equal load are interchangeable on a bar. Transport equal totals
@@ -65,7 +65,47 @@ def _matches(parts, remaining, capacity, slots, width, tick):
                     raise Stop("storage_limit")
 
 
-def _partition(parts, ids, capacity, slots, tick):
+def _reachable_rows(weights, capacity, slack, reach, tick):
+    """Enumerate distinct-code rows once, pruning by reachable suffix loads.
+
+    A class using b bars leaves b*C-sum(w) slack in total. No single row
+    can have more slack. With zero slack a suffix bit test is exact.
+    Bound the temporary bit index separately from stored row incidences.
+    """
+    n = len(weights)
+    suffix = [0] * (n + 1)
+    possible = []
+    if not slack:
+        width = capacity // 8 + 1
+        if (n + 3) * width > 64 * MAX_SUBSETS:
+            raise Stop("storage_limit")
+        possible = [None] * (n + 1)
+        bits, keep = 1, (1 << (capacity + 1)) - 1
+    for i in reversed(range(n)):
+        tick()
+        suffix[i] = suffix[i + 1] + weights[i]
+        if possible:
+            if weights[i] <= capacity:
+                bits |= (bits << weights[i]) & keep
+            possible[i] = bits.to_bytes(width, "little")
+
+    def extend(i, left, mask, count):
+        tick()
+        if i == n or count == reach or left < weights[-1] or left > slack + suffix[i]:
+            return
+        if possible and not possible[i][left >> 3] & (1 << (left & 7)):
+            return
+        if weights[i] <= left:
+            added = mask | (1 << i)
+            if left - weights[i] <= slack:
+                yield added
+            yield from extend(i + 1, left - weights[i], added, count + 1)
+        yield from extend(i + 1, left, mask, count)
+
+    yield from extend(0, capacity, 0, 0)
+
+
+def _partition(parts, ids, capacity, slots, tick, *, target=None, stats=None):
     """Try an exact cover of one repetition class. All matches stay private.
 
     Split a sorted subset at its middle index. The order test removes both
@@ -73,11 +113,12 @@ def _partition(parts, ids, capacity, slots, tick):
     """
     if len(ids) > 128:
         return None
-    bars = sum(parts[i]["w"] for i in ids) // capacity
+    total = sum(parts[i]["w"] for i in ids)
+    bars = target or total // capacity
     if not 1 <= bars <= len(ids) <= bars * slots:
         return None
     if bars == 1:
-        return [tuple(ids)]
+        return [tuple(ids)] if total <= capacity else None
     weights = [parts[i]["w"] for i in ids]
     reach = min(slots, len(ids) - bars + 1, MAX_BUNDLE + 2)
     available = (1 << len(ids)) - 1
@@ -99,6 +140,19 @@ def _partition(parts, ids, capacity, slots, tick):
                     tail.append(tuple(ids[i] for i in range(len(ids)) if mask >> i & 1))
                     return tail
         return None
+
+    if target is not None:
+        for mask in _reachable_rows(weights, capacity, bars * capacity - total, reach, tick):
+            bits = mask
+            entries += mask.bit_count()
+            if entries > MAX_SUBSETS:
+                raise Stop("storage_limit")
+            while bits:
+                bit = bits & -bits
+                offers[bit.bit_length() - 1].append(mask)
+                bits ^= bit
+        stats["index_peak"] = max(stats.get("index_peak", 0), entries)
+        return cover(available, bars) if all(offers) else None
 
     # Prefer the average cardinality, then allow mixed loads. This is a
     # heuristic order, never a restriction on the canonical feasible set.
@@ -133,7 +187,7 @@ def _partition(parts, ids, capacity, slots, tick):
     return None
 
 
-def propose(cp, deadline, is_cancelled, stats, *, partition=False):
+def propose(cp, deadline, is_cancelled, stats, *, partition=False, flexible=False):
     """Return only complete decoded plans. The Hub still verifies geometry."""
     parts = cp["parts"]
     if len(cp["stocks"]) != 1 or not parts or cp["objectives"][0] != "stock_count":
@@ -144,9 +198,11 @@ def propose(cp, deadline, is_cancelled, stats, *, partition=False):
     slots = min(cp["constraints"].get("max_pieces_per_pattern", pieces),
                 capacity // min(p["w"] for p in parts))
     bars, slack = divmod(sum(p["d"] * p["w"] for p in parts), capacity)
-    if (slack or bars * slots < pieces or (stock["avail"] is not None and stock["avail"] < bars)
+    finite = partition and flexible and stock["avail"] is not None
+    if (not slots or (slack and not finite) or (not finite and bars * slots < pieces)
+            or (stock["avail"] is not None and stock["avail"] < bars + bool(slack))
             or any(p["material"] != stock["material"] for p in parts)
-            or capacity % gcd(*(p["w"] for p in parts))):
+            or (not finite and capacity % gcd(*(p["w"] for p in parts)))):
         return None
     budget = Budget(deadline, MAX_WORK)
     remaining = set(range(len(parts)))
@@ -171,7 +227,31 @@ def propose(cp, deadline, is_cancelled, stats, *, partition=False):
             for i, part in enumerate(parts):
                 tick()
                 classes[part["d"]].append(i)
-            if all(sum(parts[i]["w"] for i in ids) % capacity == 0 for ids in classes.values()):
+            targets = {q: max((len(ids) + slots - 1) // slots,
+                              (sum(parts[i]["w"] for i in ids) + capacity - 1) // capacity)
+                       for q, ids in classes.items()} if flexible else {}
+            reserved = sum(q * b for q, b in targets.items())
+            if (flexible and max(map(len, classes.values())) <= 128
+                    and (reserved == bars and not slack or finite and reserved <= stock["avail"])):
+                stats.update(route="class_cover", bars=reserved, classes=len(classes), class_work=[])
+                free = stock["avail"] if finite else reserved
+                for demand, ids in sorted(classes.items(), key=lambda item: len(item[1])):
+                    ids.sort(key=lambda i: -parts[i]["w"])
+                    before = budget.work
+                    count = targets[demand]
+                    reserved -= count * demand
+                    try:
+                        found = _partition(parts, ids, capacity, slots, tick, target=count, stats=stats)
+                    finally:
+                        stats["class_work"].append([len(ids), count, budget.work - before])
+                    if not found or free - len(found) * demand < reserved:
+                        return None
+                    free -= len(found) * demand
+                    for subset in found:
+                        take(subset, demand)
+            elif slack:
+                return None
+            elif all(sum(parts[i]["w"] for i in ids) % capacity == 0 for ids in classes.values()):
                 stats["route"] = "class_partition"
                 for demand, ids in sorted(classes.items(), key=lambda item: len(item[1])):
                     found = _partition(parts, ids, capacity, slots, tick)

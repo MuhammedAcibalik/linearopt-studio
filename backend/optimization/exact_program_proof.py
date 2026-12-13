@@ -35,9 +35,9 @@ def enrich(cp, certificates, accepted, key, assessment, deadline, is_cancelled, 
             proposal = {"format": rs.RESIDUAL_FORMAT, "canonical_hash": cp["hash"],
                         "prefix": list(key[:i]), "objective": objective}
             if demand_cover and objective == "distinct_patterns" and "stock_count" in before:
-                from .solver_process import EXACT_021R_RESEARCH_MODE, exact_research_mode
+                from .solver_process import TIMED_RESEARCH_MODES, exact_research_mode
 
-                if exact_research_mode() != EXACT_021R_RESEARCH_MODE:
+                if exact_research_mode() not in TIMED_RESEARCH_MODES:
                     break
                 stocks = cp["stocks"]
                 if len(stocks) == 1 and before[0] == "stock_count":

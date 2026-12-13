@@ -98,7 +98,7 @@ def _greedy_bars(cp, strategy, stock_policy, deadline):
     return plan
 
 
-def propose(cp, incumbent, deadline, *, stats=None):
+def propose(cp, incumbent, deadline, *, stats=None, prefer_flow=False):
     """Run bounded constructive variants + exact integer stock reassignment, returning best checked plan."""
     t0 = time.monotonic()
     parts, stocks = cp["parts"], cp["stocks"]
@@ -151,6 +151,8 @@ def propose(cp, incumbent, deadline, *, stats=None):
             ("BFD", "unit_ratio"),
             ("BFD", "long_cheap"),
         )
+        if prefer_flow:
+            recipes = (recipes[3], *recipes[:3], recipes[4])
     elif first_obj == "total_stock_length":
         recipes = (("FFD", "default"), ("BFD", "default"), ("BFD", "long_cheap"))
     else:

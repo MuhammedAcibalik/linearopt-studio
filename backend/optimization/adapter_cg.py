@@ -41,7 +41,42 @@ def _price(cp, y, s_idx, fast_search, checkpoint=None):
     return z / DUAL_SCALE, exact, a
 
 
-def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapshots=None, quotas=False):
+def _batch_columns(widths, capacity, dual, seen, deadline):
+    """Price several dense prefixes with an optimal two-item completion.
+
+    Only used when no single bar can exceed an individual part demand.
+    Positive reduced gains are suggestions for the LP, never a bound.
+    """
+    from bisect import bisect_right
+
+    order = sorted(range(len(widths)), key=widths.__getitem__)
+    sizes, best = [], []
+    for i in order:
+        sizes.append(widths[i])
+        best.append(i if not best or dual[i] > dual[best[-1]] else best[-1])
+    for i in sorted(order, key=lambda i: -dual[i] / widths[i])[:24]:
+        if time.monotonic() >= deadline:
+            return
+        gain, choice = 1.000000001, None
+        for count in range(1, min(9, (capacity - 2 * sizes[0]) // widths[i]) + 1):
+            left = capacity - count * widths[i]
+            for j in order:
+                if 2 * widths[j] > left:
+                    break
+                k = best[bisect_right(sizes, left - widths[j]) - 1]
+                value = count * dual[i] + dual[j] + dual[k]
+                if value > gain:
+                    gain, choice = value, (count, j, k)
+        if choice:
+            count, j, k = choice
+            entries = Counter({i: count})
+            entries.update((j, k))
+            column = (0, tuple(entries.get(idx, 0) for idx in range(len(widths))))
+            if column not in seen:
+                yield column, list(entries.items())
+
+
+def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapshots=None, quotas=False, fast_pool=False):
     """Incremental restricted LP: append columns and retain the simplex basis.
 
     The ordinary LP relaxes availability. Short purchase searches may keep
@@ -118,6 +153,10 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
             raise Stop("pricing_deadline")
 
     options = {"checkpoint": checkpoint} if work_rounds is not None else {}
+    if fast_pool:
+        widths = [p["w"] for p in parts]
+        fast_pool = (64 <= len(parts) <= 512 and all(p["material"] == stocks[0]["material"]
+                     and p["d"] >= stocks[0]["C"] // p["w"] for p in parts))
     for _ in range(work_rounds or MAX_ITER):
         remaining = deadline - time.monotonic()
         if remaining <= 0.001:
@@ -136,6 +175,16 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
         stats["lp_solves"] += 1
         if snapshots is not None:
             snapshots.append((len(cols), x))
+        if fast_pool:
+            added = 0
+            for col, entries in _batch_columns(widths, stocks[0]["C"], y, seen, deadline):
+                append(0, entries)
+                seen.add(col)
+                cols.append(col)
+                added += 1
+            if added:
+                stats["batch_columns"] = stats.get("batch_columns", 0) + added
+                continue
         pending = []
         complete = True
         for s_idx, stock in enumerate(stocks):
@@ -631,7 +680,10 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False,
     duals, lp, plan = {}, {}, incumbent
     ledger = snapshots = None
     deterministic = work_rounds is not None
-    short_purchase = (quality_primal and time_limit <= 8 and kinds[0] == "material_cost" and len(kinds) > 1
+    from .solver_process import EXACT_021R2_RESEARCH_MODE, exact_research_mode
+
+    integrated = exact_research_mode() == EXACT_021R2_RESEARCH_MODE
+    short_purchase = (quality_primal and time_limit <= (10 if integrated else 8) and kinds[0] == "material_cost" and len(kinds) > 1
                       and len({p["material"] for p in cp["parts"]}) > 1
                       and any(s["avail"] not in (None, 0) for s in cp["stocks"]))
     finish = t0 + time_limit * .98
@@ -672,13 +724,15 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False,
             # Protect the primary dual and integer recovery before secondary
             # pricing. Do not commit a partially priced round to the pool.
             if n == 0:
-                deadline = t0 + .42 * time_limit
+                deadline = t0 + (.48 if integrated and not quotas else .42) * time_limit
                 rounds = min(MAX_ITER, 2 * len(cp["parts"]))
             elif time.monotonic() + .02 >= deadline:
                 continue
         try:
             y, x, obj, cols = _cg(cp, kind, deadline, stats, pool, work_rounds=rounds,
-                                  snapshots=snapshots if n == 0 else None, quotas=quotas and n == 0)
+                                  snapshots=snapshots if n == 0 else None, quotas=quotas and n == 0,
+                                  fast_pool=integrated and equivalent_length and time_limit <= 5
+                                  and len(cp["stocks"]) == 1 and cp["stocks"][0]["avail"] is None)
         except MemoryError:
             if ledger is None:
                 raise
@@ -918,10 +972,10 @@ def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None, quality_
         options["quality_primal"] = True
     if purchase_features:
         from .solver_process import (EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE, EXACT_P06R_RESEARCH_MODE,
-                                     EXACT_021_RESEARCH_MODE, EXACT_021R_RESEARCH_MODE, exact_research_mode)
+                                     EXACT_021_RESEARCH_MODE, TIMED_RESEARCH_MODES, exact_research_mode)
 
         if exact_research_mode() in (EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE,
-                                      EXACT_P06R_RESEARCH_MODE, EXACT_021_RESEARCH_MODE, EXACT_021R_RESEARCH_MODE):
+                                      EXACT_P06R_RESEARCH_MODE, EXACT_021_RESEARCH_MODE, *TIMED_RESEARCH_MODES):
             options["purchase_features"] = purchase_features
     # Retained remnants make scrap pattern-dependent. The restricted master
     # prices only additive bar costs, so keep the original columns in this case.
