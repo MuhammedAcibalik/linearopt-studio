@@ -18,7 +18,7 @@ MAX_SPARSE_CELLS = 1_250_000
 
 
 def _consolidate(rows, widths, budget, is_cancelled, *, parity_index=False, stats=None, adaptive_moves=False,
-                 preserve_remnant=None, work_limited=False):
+                 preserve_remnant=None, work_limited=False, weighted=False):
     """Replace two signatures by their feasible integer midpoint at identical stock."""
     changed = False
     moves = 0
@@ -82,13 +82,43 @@ def _consolidate(rows, widths, budget, is_cancelled, *, parity_index=False, stat
         moves += 1
         if exhausted:
             break
+    if weighted and stop == "neighborhood_complete" and preserve_remnant is None:
+        # The same convexity argument applies to unequal repetitions if
+        # every weighted count is integral. Consume both rows atomically.
+        groups = {}
+        try:
+            for left in sorted(rows):
+                stock, counts = left
+                peers = groups.setdefault(stock, [])
+                for right in peers:
+                    budget.tick(1 + len(counts) + len(right[1]))
+                    if is_cancelled():
+                        return False
+                    a, b = rows[left], rows[right]
+                    if not b or a == b:
+                        continue
+                    total = {i: a * n for i, n in counts}
+                    for i, n in right[1]:
+                        total[i] = total.get(i, 0) + b * n
+                    if any(v % (a + b) for v in total.values()):
+                        continue
+                    middle = stock, tuple(sorted((i, v // (a + b)) for i, v in total.items()))
+                    rows[middle] += a + b
+                    del rows[left], rows[right]
+                    moves += 1
+                    changed = True
+                    break
+                else:
+                    peers.append(left)
+        except Stop as error:
+            stop = str(error)
     if stats is not None:
         stats.update(work=budget.work, moves=moves, stop=stop, move_cap=move_cap)
     return changed
 
 
 def refine_large(cp, plan, objective, budget, is_cancelled, *, parity_index=False, stats=None, adaptive_moves=False,
-                 work_limited=False):
+                 work_limited=False, weighted=False):
     """Improve a residual or support objective without changing stock purchases."""
     width = len(cp["parts"])
     source = plan.rows if isinstance(plan, SparsePlan) else plan
@@ -118,7 +148,8 @@ def refine_large(cp, plan, objective, budget, is_cancelled, *, parity_index=Fals
                             and mid_m["scrap"] * 2 == left_m["scrap"] + right_m["scrap"])
 
         changed = _consolidate(rows, widths, budget, is_cancelled, parity_index=parity_index, stats=stats,
-                               adaptive_moves=adaptive_moves, preserve_remnant=preserve_remnant, work_limited=work_limited)
+                               adaptive_moves=adaptive_moves, preserve_remnant=preserve_remnant, work_limited=work_limited,
+                               weighted=weighted)
     else:
         changed = _redistribute_remnants(cp, rows, widths, budget, is_cancelled) if cp["rules"]["rmin"] else False
     if changed and len(rows) <= MAX_SPARSE_ROWS and not is_cancelled():

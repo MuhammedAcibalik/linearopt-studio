@@ -15,7 +15,7 @@ from .patterns import PatternLimit, enumerate_patterns
 from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE,
                              EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE, EXACT_P04R_RESEARCH_MODE,
                              EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE, EXACT_P06R_RESEARCH_MODE,
-                             EXACT_021_RESEARCH_MODE, EXACT_021R2_RESEARCH_MODE, TIMED_RESEARCH_MODES,
+                             EXACT_021_RESEARCH_MODE, EXACT_021R2_RESEARCH_MODE, EXACT_021R3_RESEARCH_MODE, TIMED_RESEARCH_MODES,
                              UNIFIED_RESEARCH_MODES,
                              INDUSTRIAL_RESEARCH_MODES, AFFINE_RESEARCH_MODES,
                              exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
@@ -84,6 +84,14 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
             options["quality_primal"] = True
         if key == "cg" and purchase_features:
             options["purchase_features"] = purchase_features
+            if exact_research_mode() == EXACT_021R3_RESEARCH_MODE:
+                saved = SolverMailbox(mailbox.path.with_suffix(".checkpoint"))
+
+                def checkpoint(rows):
+                    wire = [(j, tuple((i, n) for i, n in enumerate(a) if n), q) for j, a, q in rows]
+                    saved.put(("cg", "checkpoint", sparse_plan.payload(cp, wire)))
+
+                options["checkpoint"] = checkpoint
         if key == "exact" and research and legacy_fallback:
             options["legacy_fallback"] = True
         if strict and budget <= 0:
@@ -143,7 +151,8 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
             diagnostics["effective_solver_budget_s"] = round(budget, 6)
         if serialization_s is not None:
             diagnostics["plan_encoding_s"] = serialization_s
-        res.update(version=version, peak_rss_mb=round(diagnostics["peak_rss_bytes"] / MIB, 1),
+        res.update(version=version, peak_rss_mb=(round(diagnostics["peak_rss_bytes"] / MIB, 1)
+                                                if diagnostics.get("peak_rss_bytes") is not None else None),
                    cpu_s=diagnostics["cpu_s"], process_observation=diagnostics)
         report = (key, "ok", res)
     try:
@@ -199,6 +208,17 @@ def _evaluate(cp, plan):
         rep["errors"].append("objective recomputation mismatch between generator and verifier")
     key = objective_key(cp["objectives"], rep["objective_values"]) if rep["valid"] else None
     return pub, rep, key
+
+
+def _recover_checkpoint(cp, mailbox):
+    """Read one atomic, job-private primal. Never trust child bounds or objectives."""
+    try:
+        solver, kind, body = SolverMailbox(mailbox.path.with_suffix(".checkpoint")).read()
+        if solver == "cg" and kind == "checkpoint":
+            return sparse_plan.decode(cp, body)
+    except (OSError, ValueError, TypeError, MemoryError):
+        pass
+    return None
 
 
 def inspect_evidence(cp, solver, payload):
@@ -307,7 +327,8 @@ def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_suppo
     try:
         plan = refine_large(cp, best["plan"], cp["objectives"][level], phase, is_cancelled,
                             parity_index=parity_support, adaptive_moves=adaptive_moves, stats=stats,
-                            work_limited=proof is None)
+                            work_limited=proof is None,
+                            weighted=proof is None and exact_research_mode() == EXACT_021R3_RESEARCH_MODE)
         if plan is not None and time.monotonic() < search_end and not is_cancelled():
             pub, report, key = _evaluate(cp, plan)
             if key is not None and key[:level] == best["key"][:level] and key[level] < best["key"][level]:
@@ -321,6 +342,15 @@ def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_suppo
     except (Stop, certification.Uncertified, MemoryError, ValueError):
         pass
     return best, proof
+
+
+def _check_proven_prefix(key, retained):
+    """A strictly better feasible prefix contradicts a checked optimum."""
+    if retained is not None and key is not None:
+        prior, proof = retained
+        levels = proof["levels_proven"]
+        if tuple(key[:levels]) < tuple(prior[:levels]):
+            raise certification.Uncertified("verified_primal_contradicts_proven_prefix")
 
 
 def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=None, *, deadline=None, initial=None,
@@ -360,6 +390,8 @@ def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=No
                     and protect_support and "distinct_patterns" in cp["objectives"][1:])
     if before_proof:
         best, _ = refine(best, None)
+    if search_first and best:
+        _check_proven_prefix(best["key"], retained_proof)
     proof_started = time.monotonic()
     if clock is not None:
         clock.update(proof_start=proof_started, proof_deadline=deadline - .65)
@@ -472,7 +504,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     deadline = deadline if deadline is not None else t0 + time_limit + 11
     research_mode = exact_research_mode()
     use_021r = research_mode in TIMED_RESEARCH_MODES
-    use_r2 = research_mode == EXACT_021R2_RESEARCH_MODE
+    use_r3 = research_mode == EXACT_021R3_RESEARCH_MODE
+    use_r2 = use_r3 or research_mode == EXACT_021R2_RESEARCH_MODE
     limit = min(time_limit, 10) if mode == "fast" else time_limit
     search_end = min(t0 + limit, deadline - .65)
     clock = {}
@@ -574,7 +607,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                 from . import exact_balanced_fill
 
                 inc = exact_balanced_fill.propose(cp, min(end, started + 1.0), is_cancelled, fill_stats,
-                                                  partition=use_021r, flexible=use_r2)
+                                                  partition=use_021r, flexible=use_r2, adaptive=use_r3)
                 res["timings"]["balanced_fill_s"] = time.monotonic() - started
             if use_021r:
                 clock.update(fill_start=started, fill_end=time.monotonic(), fill_deadline=end)
@@ -692,7 +725,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         q1_started = time.monotonic()
         q1_stats = {}
         q1_plan = exact_p06r_primal.propose(cp, inc, min(t0 + limit, deadline - .65), stats=q1_stats,
-                                           prefer_flow=use_r2 and "reusable_remnant" in objs)
+                                           prefer_flow=use_r2 and "reusable_remnant" in objs,
+                                           purchase_first=use_r3 and "distinct_patterns" in objs)
         res["strategy"]["p06r_q1"] = q1_stats
         res["timings"]["p06r_q1_s"] = round(time.monotonic() - q1_started, 6)
         if q1_plan is not None and q1_plan is not inc and not is_cancelled():
@@ -784,6 +818,11 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         short_mat_purchase = (use_p06r and limit <= 8 and objs[0] == "material_cost" and len(objs) > 1
                               and len({p["material"] for p in cp["parts"]}) > 1
                               and any(s["avail"] not in (None, 0) for s in cp["stocks"]))
+        if use_r3:
+            from .adapter_cg import short_purchase
+
+            short_mat_purchase = short_purchase(cp, limit)
+            clock.update(short_purchase=short_mat_purchase, requested_limit_s=limit)
         solver_incumbent = original_seed if (
             (early_candidate is not None and inc is early_candidate["plan"])
             or (short_mat_purchase and q1_plan is not None and inc is q1_plan)
@@ -815,6 +854,9 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                              "reason": "running", "exit_code": None, "signal": None,
                              "verified_incumbent_retained": inc is not None}
         observations[key].update(linux_metrics(p.pid))
+        parent = linux_metrics(os.getpid())
+        observations[key].update(parent_pid=os.getpid(), parent_start_ticks=parent.get("start_ticks"),
+                                 parent_hwm_bytes=parent.get("peak_rss_bytes"), parent_rss_bytes=parent.get("rss_bytes"))
         if use_p04:
             observations[key].update(
                 launch_offset_s=round(launched[key] - t0, 6),
@@ -909,6 +951,13 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
 
     def record(key, outcome, payload):
         nonlocal full_proof, inc, inc_key, proved_candidate, proof_pending
+        if (use_r3 and key == "cg" and key in mailboxes and outcome not in ("cancelled", "stopped")
+                and (outcome != "ok" or payload.get("plan") is None or payload.get("restore_interrupted"))
+                and time.monotonic() < deadline - .65 and not is_cancelled()):
+            saved = _recover_checkpoint(cp, mailboxes[key])
+            if saved:
+                observations[key]["checkpoint_after"] = outcome
+                outcome, payload = "ok", {"status": "feasible", "plan": saved}
         if outcome != "ok":
             att = {"solver": key, "name": SOLVERS[key]["name"], "outcome": outcome, "error": payload["reason"]}
         else:
@@ -932,6 +981,10 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                 candidates.append(candidate)
                 improved = inc_key is None or candidate["key"] < inc_key
                 if improved:
+                    if use_r3:
+                        _check_proven_prefix(candidate["key"], retained_proof)
+                        if proved_candidate:
+                            _check_proven_prefix(candidate["key"], (proved_candidate[0]["key"], proved_candidate[1]))
                     inc, inc_key = candidate["plan"], candidate["key"]
                     res["timings"]["best_incumbent_s"] = round(time.monotonic() - t0, 4)
                     on_event({"stage": "INCUMBENT", "solver": key, "message": "Improved independently verified plan",

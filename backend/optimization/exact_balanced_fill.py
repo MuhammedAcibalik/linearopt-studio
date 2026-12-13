@@ -6,6 +6,7 @@ across complementary loads without expanding any repetitions. This is a
 restricted primal search. Failure has no proof authority.
 """
 from collections import defaultdict
+from hashlib import sha256
 from itertools import combinations
 from math import comb, gcd
 from time import monotonic
@@ -105,7 +106,7 @@ def _reachable_rows(weights, capacity, slack, reach, tick):
     yield from extend(0, capacity, 0, 0)
 
 
-def _partition(parts, ids, capacity, slots, tick, *, target=None, stats=None):
+def _partition(parts, ids, capacity, slots, tick, *, target=None, stats=None, fixed=False):
     """Try an exact cover of one repetition class. All matches stay private.
 
     Split a sorted subset at its middle index. The order test removes both
@@ -156,20 +157,24 @@ def _partition(parts, ids, capacity, slots, tick, *, target=None, stats=None):
 
     # Prefer the average cardinality, then allow mixed loads. This is a
     # heuristic order, never a restriction on the canonical feasible set.
-    for size in sorted(range(1, reach + 1), key=lambda j: abs(j * bars - len(ids))):
+    # With all slots occupied the cardinality is forced. The split order
+    # leaves at least 'half' indices before every admissible suffix.
+    sizes = [slots] if fixed else sorted(range(1, reach + 1), key=lambda j: abs(j * bars - len(ids)))
+    weight = weights.__getitem__
+    for size in sizes:
         half = size // 2
         if comb(len(ids), half) + entries > MAX_SUBSETS:
             continue
         index = defaultdict(list)
-        for subset in combinations(range(len(ids)), half):
+        for subset in combinations(range(len(ids) - size + half if fixed else len(ids)), half):
             tick()
-            load = sum(weights[i] for i in subset)
+            load = sum(map(weight, subset))
             if load < capacity:
                 index[capacity - load].append(subset)
         held = comb(len(ids), half)
-        for suffix in combinations(range(len(ids)), size - half):
+        for suffix in combinations(range(half if fixed else 0, len(ids)), size - half):
             tick()
-            for prefix in index.get(sum(weights[i] for i in suffix), ()):
+            for prefix in index.get(sum(map(weight, suffix)), ()):
                 tick()
                 if prefix and prefix[-1] >= suffix[0]:
                     continue
@@ -187,10 +192,176 @@ def _partition(parts, ids, capacity, slots, tick, *, target=None, stats=None):
     return None
 
 
-def propose(cp, deadline, is_cancelled, stats, *, partition=False, flexible=False):
+def _stream(parts, ids, capacity, slots, bars, tick):
+    """Anchor the largest unassigned code. Never build the near-fill incidence table."""
+    reach = min(slots, MAX_BUNDLE + 2)
+
+    def cover(left, count, volume):
+        tick()
+        if not count <= len(left) <= count * reach or volume > capacity * count:
+            return None
+        if count == 1:
+            return [left]
+        slack = capacity * count - volume
+        required = max(1, len(left) - (count - 1) * reach)
+
+        def extend(start, room, row):
+            tick()
+            if room <= slack and len(row) >= required:
+                tail = cover(tuple(i for i in left if i not in row), count - 1, volume - capacity + room)
+                if tail is not None:
+                    return [row, *tail]
+            if len(row) < reach:
+                for pos in range(start, len(left)):
+                    tick()
+                    i = left[pos]
+                    w = parts[i]["w"]
+                    if w * (reach - len(row)) < room - slack:
+                        break
+                    if w <= room:
+                        result = extend(pos + 1, room - w, row + (i,))
+                        if result:
+                            return result
+            return None
+
+        return extend(1, capacity - parts[left[0]]["w"], left[:1])
+
+    return cover(tuple(ids), bars, sum(parts[i]["w"] for i in ids))
+
+
+def _residual(cp, rows):
+    """Validate X and subtract it in original code space. No proof crosses this boundary."""
+    plan = sparse_plan.decode(cp, sparse_plan.payload(cp, rows))
+    demand = [p["d"] for p in cp["parts"]]
+    quota = [s["avail"] for s in cp["stocks"]]
+    for j, pairs, repetitions in plan.rows:
+        if quota[j] is not None:
+            quota[j] -= repetitions
+            if quota[j] < 0:
+                raise ValueError("class_quota")
+        for i, count in pairs:
+            demand[i] -= repetitions * count
+            if demand[i] < 0:
+                raise ValueError("class_demand")
+    return plan, demand, quota
+
+
+def _portfolio(cp, budget, tick, stats):
+    """Reserve one feasible row count per class before spending any work.
+
+    The restricted partition uses a single stock per material. All classes
+    are disjoint in demand and have fixed stock usage, so a failed class can
+    be released and retried without invalidating other classes.
+    """
+    parts, stocks = cp["parts"], cp["stocks"]
+    by_material = {s["material"]: j for j, s in enumerate(stocks)}
+    if len(by_material) != len(stocks):
+        return None
+    groups = defaultdict(list)
+    for i, p in enumerate(parts):
+        j = by_material.get(p["material"])
+        if j is None or p["w"] > stocks[j]["C"]:
+            return None
+        groups[j, p["d"]].append(i)
+    queue = []
+    reserve = [0] * len(stocks)
+    for (j, demand), ids in groups.items():
+        tick()
+        n = len(ids)
+        if n > 128:
+            return None
+        cap = stocks[j]["C"]
+        volume = sum(parts[i]["w"] for i in ids)
+        slots = min(cp["constraints"].get("max_pieces_per_pattern", n),
+                    cap // min(parts[i]["w"] for i in ids))
+        bars = max((volume + cap - 1) // cap, (n + slots - 1) // slots)
+        slack = bars * cap - volume
+        reserve[j] += demand * bars
+        avail = stocks[j]["avail"]
+        if (avail is None and slack) or (avail is not None and reserve[j] > avail):
+            return None
+        half = slots // 2
+        cost = comb(n, half) + comb(n, slots - half) if slots <= MAX_BUNDLE + 2 else MAX_WORK
+        route = "stream" if slack else "split" if n == slots * bars and cost <= MAX_SUBSETS else "suffix"
+        queue.append((n, bars, j, demand, ids, slots, slack, route, cost))
+
+    queue.sort(key=lambda item: item[0])
+    stats.update(route="adaptive", class_work=[], bars=sum(reserve), retries=0)
+    rows = defaultdict(int)
+    for attempt in range(2):
+        retry = []
+        for pos, (n, bars, j, demand, ids, slots, slack, route, cost) in enumerate(queue):
+            cap = stocks[j]["C"]
+            before = budget.work
+            # Protect later classes. A released class may use remaining work on pass two.
+            allowance = (budget.limit - before) // (len(queue) - pos)
+            end = monotonic() + (budget.end - monotonic()) / (len(queue) - pos)
+
+            def step():
+                tick()
+                if budget.work - before > allowance or (budget.work % 128 == 0 and monotonic() >= end):
+                    raise Stop("class_limit")
+
+            ordered = sorted(ids, key=lambda i: -parts[i]["w"])
+            try:
+                if route == "stream":
+                    found = _stream(parts, ordered, cap, slots, bars, step)
+                elif route == "split":
+                    found = _partition(parts, ids, cap, slots, step, fixed=n == bars * slots and slots <= MAX_BUNDLE + 2)
+                else:
+                    found = _partition(parts, ordered, cap, slots, step, target=bars, stats=stats)
+            except Stop as exc:
+                if str(exc) not in ("storage_limit", "class_limit"):
+                    raise
+                found = None
+            stats["class_work"].append([n, bars, budget.work - before, route, slack, cost, allowance, bool(found)])
+            if not found:
+                alternate = "split" if route == "suffix" and not slack else "suffix"
+                retry.append((n, bars, j, demand, ids, slots, slack, alternate, cost))
+                continue
+            for subset in found:
+                rows[j, tuple((i, 1) for i in sorted(subset))] += demand
+        plan, left, quota = _residual(cp, [(j, pairs, q) for (j, pairs), q in rows.items()])
+        stats.update(rows=len(rows), remaining=sum(d > 0 for d in left))
+        if not any(left):
+            return plan
+        if attempt or not retry:
+            break
+        state = (cp["hash"], "feasibility", left, quota)
+        stats.update(retries=len(retry), residual_hash=sha256(repr(state).encode()).hexdigest(),
+                     residual_objective="feasibility")
+        queue = retry
+    raise Stop("class_incomplete")
+
+
+def propose(cp, deadline, is_cancelled, stats, *, partition=False, flexible=False, adaptive=False):
     """Return only complete decoded plans. The Hub still verifies geometry."""
     parts = cp["parts"]
-    if len(cp["stocks"]) != 1 or not parts or cp["objectives"][0] != "stock_count":
+    if not parts or cp["objectives"][0] != "stock_count":
+        return None
+    budget = Budget(deadline, MAX_WORK)
+
+    def tick():
+        budget.tick()
+        if budget.work % 128 == 0 and is_cancelled():
+            raise Stop("cancelled")
+
+    if adaptive:
+        try:
+            if is_cancelled():
+                raise Stop("cancelled")
+            plan = _portfolio(cp, budget, tick, stats)
+            if plan is not None:
+                if monotonic() >= deadline or is_cancelled():
+                    raise Stop("interrupted")
+                stats["stop"] = "complete"
+                return plan
+        except (Stop, MemoryError, ValueError) as exc:
+            stats["stop"] = str(exc) if isinstance(exc, Stop) else "resource_or_admission"
+            return None
+        finally:
+            stats["work"] = budget.work
+    if len(cp["stocks"]) != 1:
         return None
     stock = cp["stocks"][0]
     capacity = stock["C"]
@@ -204,15 +375,9 @@ def propose(cp, deadline, is_cancelled, stats, *, partition=False, flexible=Fals
             or any(p["material"] != stock["material"] for p in parts)
             or (not finite and capacity % gcd(*(p["w"] for p in parts)))):
         return None
-    budget = Budget(deadline, MAX_WORK)
     remaining = set(range(len(parts)))
     rows = []
     stats.update(stop="incomplete", joins=0, slots=slots, bars=bars)
-
-    def tick():
-        budget.tick()
-        if budget.work % 128 == 0 and is_cancelled():
-            raise Stop("cancelled")
 
     def take(ids, repetitions):
         if repetitions:

@@ -1,5 +1,7 @@
 # LinearOpt Studio — Proje Durumu
 
+TASK 021-R3 araştırma adayı `k-021-r3-v1` sınıf aramasını, tamsayılı plan ve tanık korumasını, süreç ölçümünü birleştirir. A varsayılan, üretim NO-GO ve TASK 020 ertelendi. [Karar ve kanıt dizini](program/TASK_021_R3.md)
+
 TASK 021-R2, `k-021-r2-v1` ile sınırlı kota, Q3 zamanlaması ve destek araştırmasını birleştirir. Varsayılan değişmedi. Üretim NO-GO ve TASK 020 ertelendi. [Karar ve kanıt dizini](program/TASK_021_R2.md)
 
 TASK 021-R yerel araştırma adayı `k-021-r-v1`, seyrek Q1, kısa satın alma, tam dolum ve bağımsız koşullu desen kanıtlarını kapsar. Varsayılan A korunuyor. Üretim NO-GO ve TASK 020 ertelendi. [Karar ve kanıt dizini](program/TASK_021_R.md)

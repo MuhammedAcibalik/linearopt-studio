@@ -28,7 +28,8 @@ EXACT_P06R_RESEARCH_MODE = "k-p06-r-v1"
 EXACT_021_RESEARCH_MODE = "k-021-v1"
 EXACT_021R_RESEARCH_MODE = "k-021-r-v1"
 EXACT_021R2_RESEARCH_MODE = "k-021-r2-v1"
-TIMED_RESEARCH_MODES = (EXACT_021R_RESEARCH_MODE, EXACT_021R2_RESEARCH_MODE)
+EXACT_021R3_RESEARCH_MODE = "k-021-r3-v1"
+TIMED_RESEARCH_MODES = (EXACT_021R_RESEARCH_MODE, EXACT_021R2_RESEARCH_MODE, EXACT_021R3_RESEARCH_MODE)
 UNIFIED_RESEARCH_MODES = (EXACT_UNIFIED_RESEARCH_MODE, EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE,
                           EXACT_P04R_RESEARCH_MODE, EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE,
                           EXACT_P06R_RESEARCH_MODE, EXACT_021_RESEARCH_MODE, *TIMED_RESEARCH_MODES)
@@ -95,15 +96,19 @@ def linux_metrics(pid):
     root = Path(f"/proc/{pid}")
     try:
         stat = (root / "stat").read_text().rsplit(")", 1)[1].split()
-        result = {"start_ticks": int(stat[19]), "cpu_s": (int(stat[11]) + int(stat[12])) / CLOCK_TICKS}
+        result = {"rss_scope": "linux-mm/v2", "start_ticks": int(stat[19]), "cpu_s": (int(stat[11]) + int(stat[12])) / CLOCK_TICKS}
         for line in (root / "status").read_text().splitlines():
             field, _, value = line.partition(":")
-            if field in {"VmPeak", "VmHWM"}:
-                result["peak_virtual_bytes" if field == "VmPeak" else "peak_rss_bytes"] = int(value.split()[0]) * 1024
+            if field in {"VmPeak", "VmHWM", "VmRSS"}:
+                key = {"VmPeak": "peak_virtual_bytes", "VmHWM": "peak_rss_bytes", "VmRSS": "rss_bytes"}[field]
+                result[key] = int(value.split()[0]) * 1024
         for line in (root / "limits").read_text().splitlines():
             if line.startswith(("Max address space", "Max stack size")):
                 name = "rlimit_as_bytes" if line.startswith("Max address space") else "rlimit_stack_bytes"
                 result[name] = [-1 if value == "unlimited" else int(value) for value in line.split()[3:5]]
+        # Discard mixed observations if the PID was recycled between reads.
+        if result["start_ticks"] != int((root / "stat").read_text().rsplit(")", 1)[1].split()[19]):
+            return {}
         return result
     except (OSError, ValueError, IndexError):
         return {}
@@ -111,8 +116,11 @@ def linux_metrics(pid):
 
 def own_metrics():
     usage = resource.getrusage(resource.RUSAGE_SELF)
-    return {**linux_metrics(os.getpid()), "cpu_s": round(usage.ru_utime + usage.ru_stime, 6),
-            "peak_rss_bytes": usage.ru_maxrss * 1024,
+    # ru_maxrss may include the pre-exec parent image. VmHWM belongs to
+    # the current address space. Neither is a simultaneous process-tree sum.
+    sample = linux_metrics(os.getpid())
+    return {**sample, "cpu_s": round(usage.ru_utime + usage.ru_stime, 6),
+            "peak_rss_bytes": sample.get("peak_rss_bytes"), "ru_maxrss_bytes": usage.ru_maxrss * 1024,
             "rlimit_as_bytes": list(resource.getrlimit(resource.RLIMIT_AS)),
             "rlimit_stack_bytes": list(resource.getrlimit(resource.RLIMIT_STACK))}
 

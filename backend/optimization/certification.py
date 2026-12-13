@@ -730,6 +730,10 @@ def _assess_checked(cp, checked, key):
                 levels, source = prefix, "unconditional_relaxation_under_fixed_prefix" if vector is relaxation else "complete_lexicographic_bellman_potential"
         primary = [v[0] for v in vectors if v and v[0] is not None]
         _require(not primary or max(primary) <= key[0])
+        # Every unconditional inequality holds for every feasible plan,
+        # including objectives beyond the as-yet unproven prefix.
+        _require(all(bound is None or bound <= key[i] for i, bound in enumerate(relaxation)))
+        _require(all(tuple(v) <= tuple(key) for v in vectors[:-1]))
     assessment = {"levels_proven": levels, "method": source, "infeasible": impossible, "unconditional_bounds": lower,
                   "primary_lower": max((v[0] for v in vectors if v and v[0] is not None), default=None)}
     if conditional:

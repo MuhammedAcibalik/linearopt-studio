@@ -212,12 +212,14 @@ class Worker:
                 if trace is not None:
                     trace.update(cleanup_end=time.monotonic(), reason=failure or "exited")
                     metrics["runtime_021r"] = trace
-                metrics["worker_rss_bytes"] = ((await self.io(process_info, os.getpid())) or {}).get("rss", 0)
+                metrics["worker_rss_bytes"] = ((await self.io(process_info, os.getpid())) or {}).get("rss")
                 metrics["cgroup_memory_peak_bytes"] = cgroup_peak
                 self.metrics["orphan_processes"] += metrics["orphans_remaining"]
-                self.metrics["peak_execution_rss_bytes"] = max(self.metrics["peak_execution_rss_bytes"], metrics["execution_peak_rss_bytes"])
-                self.metrics["peak_hub_rss_bytes"] = max(self.metrics.get("peak_hub_rss_bytes", 0), metrics["hub_peak_rss_bytes"])
-                self.metrics["peak_solver_children_rss_bytes"] = max(self.metrics.get("peak_solver_children_rss_bytes", 0), metrics["solver_children_peak_rss_bytes"])
+                for scope in ("execution", "hub", "solver_children"):
+                    peak = metrics.get(f"{scope}_peak_rss_bytes")
+                    if peak is not None:
+                        field = f"peak_{scope}_rss_bytes"
+                        self.metrics[field] = max(self.metrics.get(field, 0), peak)
             metrics["queue_s"] = max(0, claim.get("queue_wait_ms", 0)) / 1000
             if "worker_acquisition_s" in claim:
                 metrics["worker_acquisition_s"] = claim["worker_acquisition_s"]

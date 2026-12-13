@@ -1,12 +1,13 @@
 """HiGHS column-generation adapter (Gilmoreâ€“Gomory). Produces LP duals (certified exactly by bounds.py in the Hub)
 and an LP-rounding incumbent. It never claims optimality itself; proof comes from certified-bound equality."""
+import hashlib
 from collections import Counter, deque
 from contextlib import nullcontext
 import time
-from math import floor, fsum
+from math import floor, fsum, gcd
 
 from . import exact_engine, exact_plan_guard, sparse_plan
-from .bounds import DUAL_SCALE, bar_costs, knapsack_upper
+from .bounds import DP_WORK, DUAL_SCALE, bar_costs, knapsack_upper
 from .exact_k_budget import Stop
 
 SUPPORTED_OBJECTIVES = {"stock_count", "material_cost", "total_stock_length", "scrap_length"}
@@ -29,7 +30,15 @@ def _kinds(cp):
     return kinds
 
 
-def _price(cp, y, s_idx, fast_search, checkpoint=None):
+def short_purchase(cp, requested):
+    """One requested-time policy shared by launch and recovery in T."""
+    kinds = _kinds(cp)
+    return (requested <= 10 and cp["objectives"][0] == "material_cost" and len(kinds) > 1
+            and len({p["material"] for p in cp["parts"]}) > 1
+            and any(s["avail"] not in (None, 0) for s in cp["stocks"]))
+
+
+def _price(cp, y, s_idx, fast_search, checkpoint=None, node_limit=20000):
     """Return the quantized search upper envelope, exactness and a pattern."""
     parts, s = cp["parts"], cp["stocks"][s_idx]
     prof = [floor(max(0.0, y[i]) * DUAL_SCALE) if parts[i]["material"] == s["material"] else 0 for i in range(len(parts))]
@@ -37,7 +46,7 @@ def _price(cp, y, s_idx, fast_search, checkpoint=None):
     if not items:
         return 0, True, None
     z, exact, a = knapsack_upper(prof, [p["w"] for p in parts], [p["d"] for p in parts], s["C"],
-                             node_limit=20000, fast_dp=True, fast_search=fast_search, checkpoint=checkpoint)
+                             node_limit=node_limit, fast_dp=True, fast_search=fast_search, checkpoint=checkpoint)
     return z / DUAL_SCALE, exact, a
 
 
@@ -76,7 +85,7 @@ def _batch_columns(widths, capacity, dual, seen, deadline):
                 yield column, list(entries.items())
 
 
-def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapshots=None, quotas=False, fast_pool=False):
+def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapshots=None, quotas=False, fast_pool=False, staged=False):
     """Incremental restricted LP: append columns and retain the simplex basis.
 
     The ordinary LP relaxes availability. Short purchase searches may keep
@@ -135,7 +144,24 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
                 h.addRow(0, stock["avail"], 0, empty_i, empty_v)
         stats["quota_rows"] = len(quota_rows)
 
+    if staged:
+        model = hashlib.sha256(repr((kind, costs, cp["parts"], cp["stocks"], quota_rows)).encode())
+        stats["price_trace"] = []
+        # A short B&B cap below 4096 disables the existing exact DP.
+        # Preserve that path on small gcd lattices, using the same DP gates.
+        widths_by_material = {}
+        for part in parts:
+            widths_by_material.setdefault(part["material"], []).append(part["w"])
+        nodes = []
+        for stock in stocks:
+            sizes = widths_by_material.get(stock["material"], ())
+            compact = sizes and stock["C"] // gcd(*sizes) <= min(20000, DP_WORK // len(sizes))
+            nodes.append(20000 if compact else 1536)
+        stats["pricing_nodes_per_stock"] = nodes
+
     def append(stock, entries):
+        if staged:
+            model.update(repr((stock, entries)).encode())
         if stock in quota_rows:
             entries = [*entries, (quota_rows[stock], 1)]
         indices, values = zip(*entries) if entries else ((), ())
@@ -155,8 +181,10 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
     options = {"checkpoint": checkpoint} if work_rounds is not None else {}
     if fast_pool:
         widths = [p["w"] for p in parts]
-        fast_pool = (64 <= len(parts) <= 512 and all(p["material"] == stocks[0]["material"]
+        fast_pool = (kind == "stock_count" and len(stocks) == 1 and stocks[0]["avail"] is None
+                     and not cp["constraints"] and 64 <= len(parts) <= 512 and all(p["material"] == stocks[0]["material"]
                      and p["d"] >= stocks[0]["C"] // p["w"] for p in parts))
+    committed = None
     for _ in range(work_rounds or MAX_ITER):
         remaining = deadline - time.monotonic()
         if remaining <= 0.001:
@@ -186,6 +214,7 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
                 stats["batch_columns"] = stats.get("batch_columns", 0) + added
                 continue
         pending = []
+        inexact_before = stats.get("inexact_prices", 0)
         complete = True
         for s_idx, stock in enumerate(stocks):
             if stock["avail"] == 0:
@@ -193,6 +222,8 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
             if time.monotonic() >= deadline:
                 complete = False
                 break
+            if staged:
+                options["node_limit"] = nodes[s_idx]
             try:
                 upper, exact, col = _price(cp, y, s_idx, stock["material"] not in protected, **options)
             except Stop:
@@ -217,6 +248,13 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
         if work_rounds is not None:
             name = "pricing_rounds" if complete else "interrupted_pricing_rounds"
             stats[name] = stats.get(name, 0) + 1
+            if staged:
+                profits = [floor(max(0.0, v) * DUAL_SCALE) for v in y]
+                stats["price_trace"].append((len(cols), model.hexdigest(), hashlib.sha256(repr(dual).encode()).hexdigest(),
+                                             hashlib.sha256(repr(profits).encode()).hexdigest(), complete,
+                                             stats.get("inexact_prices", 0) - inexact_before))
+                if complete:
+                    committed = y, x, obj
             if not complete:
                 break
         if not pending:
@@ -225,6 +263,13 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
             seen.add(column)
             cols.append(column)
             append(column[0], entries)
+    if staged:
+        stats["complete_price_solves"] = stats.get("pricing_rounds", 0)
+        if committed:
+            y, x, obj = committed
+        else:
+            # A partial price scan cannot supply a committed dual.
+            y = None
     stats["columns"] = len(cols)
     # A deadline may occur after adding columns but before another LP solve.
     # Zero-padding is a feasible old restricted-master primal, not a new optimum.
@@ -560,14 +605,14 @@ def _allocated_purchase_master(cp, kind, cols, snapshots, x, seconds, incumbent,
     return earlier, current
 
 
-def _purchase_repair(cp, plan, deadline, stats, features, near_floor):
+def _purchase_repair(cp, plan, deadline, stats, features, near_floor, work_limit=250_000):
     from .exact_purchase_r2 import repair
     from .primal import _cheaper_stock
 
     if near_floor:
         plan = _cheaper_stock(cp, plan, deadline)
     result, work = repair(cp, plan, deadline, near_floor=near_floor or "index" not in features,
-                          indexed="index" in features)
+                          indexed="index" in features, work_limit=work_limit)
     stats.setdefault("purchase_recovery", []).append(work)
     return result
 
@@ -618,6 +663,49 @@ def _recover(cp, kind, cols, snapshots, ledger, deadline, time_limit, stats, *, 
                  retained_recovery=ledger.source)
 
 
+def _staged_master(cp, cols, snapshots, ledger, rounded, end, stats, features, persist=None):
+    """Retain each complete recovery before entering the next native call."""
+    from .exact_stock_allocation import reallocate
+
+    from .canonical import objective_key
+
+    trail = stats["integer_trace"] = []
+
+    def checkpoint(rows, stage):
+        state, checked = ledger.offer(rows, stage)
+        if state == "retained" and persist:
+            try:
+                persist(checked.plan)
+            except (OSError, MemoryError, ValueError, exact_plan_guard.PlanStop):
+                stats["checkpoint_write_failed"] = True
+        trail.append((stage, state, ledger.key, time.monotonic(),
+                      objective_key(cp["objectives"], checked.values) if checked else None))
+        return checked
+
+    try:
+        seed = ledger.best.plan if ledger.best else None
+        checkpoint(rounded, "rounding")
+        if len(snapshots) > 1:
+            size, values = snapshots[-2]
+            checkpoint(_round(cp, cols[:size], values, min(end, time.monotonic() + .04)), "prefix")
+        if ledger.best:
+            checkpoint(reallocate(cp, ledger.best.plan, min(end, time.monotonic() + .04)), "rounding_alloc")
+        if len({p["material"] for p in cp["parts"]}) <= 8:
+            # Keep allocation improvements in the ledger. Feeding a new
+            # allocation back into a compact exact price basis changes IP ties.
+            compact = all(n >= 4096 for n in stats.get("pricing_nodes_per_stock", ()))
+            extra = ledger.best.plan if not compact and ledger.best else None
+            integer = _material_master(cp, cols, (seed, rounded, extra), end - .05, stats)
+        else:
+            integer = _restricted_ip(cp, "material_cost", cols, end - time.monotonic() - .05, stats,
+                                     recovery_end=end, warm_start=ledger.best.plan if ledger.best else None)
+        candidate = checkpoint(integer, "integer_master")
+        if candidate and "p06r_alloc" in features:
+            checkpoint(reallocate(cp, candidate.plan, end), "integer_master_alloc")
+    except (exact_plan_guard.PlanStop, MemoryError):
+        stats["component_interrupted"] = True
+
+
 def _material_master(cp, cols, seeds, end, stats):
     """Independent material components have disjoint demands and stock quotas.
 
@@ -629,6 +717,8 @@ def _material_master(cp, cols, seeds, end, stats):
 
     materials = sorted({p["material"] for p in cp["parts"]})
     output, logs = [], []
+    if "price_trace" in stats:
+        stats["components"] = logs
     for pos, material in enumerate(materials):
         now = time.monotonic()
         if now >= end:
@@ -657,8 +747,10 @@ def _material_master(cp, cols, seeds, end, stats):
         detail = {"component": pos, "columns": len(pool), "node_limit": 128 // len(materials)}
         local = _restricted_ip(sub, "material_cost", pool, cutoff - time.monotonic() - .01, detail,
                                recovery_end=cutoff, warm_start=incumbent, node_limit=128 // len(materials))
-        offer(local)
         logs.append(detail)
+        offer(local)
+        if "price_trace" in stats:
+            detail["retained_key"] = key
         if incumbent is None:
             return None
         output.extend(incumbent)
@@ -667,7 +759,7 @@ def _material_master(cp, cols, seeds, end, stats):
     return output
 
 
-def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False, purchase_features=()):
+def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False, purchase_features=(), policy=None, persist=None):
     from .canonical import objective_key
     from .physical import objective_values
     from .primal import _cheaper_stock, near_floor_cost_recovery
@@ -686,6 +778,10 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False,
     short_purchase = (quality_primal and time_limit <= (10 if integrated else 8) and kinds[0] == "material_cost" and len(kinds) > 1
                       and len({p["material"] for p in cp["parts"]}) > 1
                       and any(s["avail"] not in (None, 0) for s in cp["stocks"]))
+    if policy is not None:
+        short_purchase = quality_primal and policy
+        integrated = True
+        stats.update(short_purchase=short_purchase, effective_s=time_limit)
     finish = t0 + time_limit * .98
     if not deterministic and not short_purchase:
         # Preserve the established recovery and proof-first route for compact,
@@ -693,6 +789,7 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False,
         purchase_features = ()
     purchase_master = "master" in purchase_features and short_purchase
     stable = purchase_master and "stable_purchase" in purchase_features and not deterministic
+    staged = stable and policy is not None and "ledger" in purchase_features
     quotas = stable and incumbent is not None and any(
         s["avail"] not in (None, 0) and s["material"] == u["material"]
         and u["avail"] is None and s["cost"] * u["C"] < u["cost"] * s["C"]
@@ -726,10 +823,14 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False,
             if n == 0:
                 deadline = t0 + (.48 if integrated and not quotas else .42) * time_limit
                 rounds = min(MAX_ITER, 2 * len(cp["parts"]))
+                if staged:
+                    rounds = min(128, rounds)
+                    deadline = t0 + .42 * time_limit
             elif time.monotonic() + .02 >= deadline:
                 continue
         try:
             y, x, obj, cols = _cg(cp, kind, deadline, stats, pool, work_rounds=rounds,
+                                  **({"staged": True} if staged and n == 0 else {}),
                                   snapshots=snapshots if n == 0 else None, quotas=quotas and n == 0,
                                   fast_pool=integrated and equivalent_length and time_limit <= 5
                                   and len(cp["stocks"]) == 1 and cp["stocks"][0]["avail"] is None)
@@ -740,8 +841,6 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False,
         if y is None:
             break
         if stable and n == 0:
-            import hashlib
-
             stats["primary_pool"] = {
                 "start": t0, "end": time.monotonic(), "deadline": deadline,
                 "round_limit": rounds, "solves": stats["lp_solves"], "columns": len(cols),
@@ -759,7 +858,13 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False,
         elif n == 0:
             # Full canonical lexicographic comparison, including lower levels.
             rounding = time.monotonic()
-            rounded = _round(cp, cols, x)
+            if staged:
+                try:
+                    rounded = _round(cp, cols, x, finish)
+                except (exact_plan_guard.PlanStop, MemoryError):
+                    rounded = None
+            else:
+                rounded = _round(cp, cols, x)
             now = time.monotonic()
             stats["rounding_s"] = round(now - rounding, 4)
             master_budget = t0 + time_limit * .95 / len(kinds) - now
@@ -791,6 +896,10 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False,
                     stats["primal_diversification_columns"] = len(additions)
                     cols = [*cols, *additions]
                 master_budget -= time.monotonic() - now
+            if staged:
+                _staged_master(cp, cols, snapshots, ledger, rounded, t0 + .89 * time_limit, stats, purchase_features, persist)
+                plan = ledger.best.plan if ledger.best else plan
+                continue
             if purchase_master:
                 master_features = purchase_features & {"warm", "allocate", "reuse", "warm_cols"}
                 if "warm_cols" in purchase_features:
@@ -865,6 +974,21 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False,
             applied = sum(costs[s] * n for s, _, n in repaired) < sum(costs[s] * n for s, _, n in plan)
         if applied:
             plan = ledger.best.plan if ledger is not None else repaired
+            if staged and "index" in purchase_features:
+                # Newly formed patterns can supply new partners. Share the
+                # original exchange work and wall limits, retaining strict wins.
+                left = 250_000 - stats["purchase_recovery"][-1].get("work", 250_000)
+                for _ in range(2):
+                    if left <= 0 or time.monotonic() >= deadline:
+                        break
+                    try:
+                        next_plan = _purchase_repair(cp, plan, deadline, stats, purchase_features, False, left)
+                        left -= stats["purchase_recovery"][-1].get("work", 250_000)
+                        if ledger.retain(next_plan, "exchange") != "retained":
+                            break
+                        plan = ledger.best.plan
+                    except (exact_plan_guard.PlanStop, MemoryError):
+                        break
         stats["cost_recovery_s"] = round(time.monotonic() - started, 4)
         stats["cost_recovery_applied"] = applied
     if ledger is not None and "ledger" in purchase_features:
@@ -957,7 +1081,7 @@ def deterministic_search(cp):
     return len(classes) * 3 > len(parts) * 2
 
 
-def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None, quality_primal=False, purchase_features=()):
+def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None, quality_primal=False, purchase_features=(), checkpoint=None):
     started = time.monotonic()
     if set(cp["objectives"]) - SUPPORTED_OBJECTIVES or set(cp["constraints"]) - SUPPORTED_CONSTRAINTS:
         return {"status": "incompatible", "reason": "column generation does not model this objective/constraint contract"}
@@ -968,6 +1092,18 @@ def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None, quality_
         requested = time_limit if requested_time_limit is None else requested_time_limit
         work_rounds = min(MAX_ITER, max(3, int(.8 * requested)))
     options = {"work_rounds": work_rounds}
+    from .solver_process import EXACT_021R3_RESEARCH_MODE, exact_research_mode
+    if exact_research_mode() == EXACT_021R3_RESEARCH_MODE:
+        options["policy"] = short_purchase(cp, time_limit if requested_time_limit is None else requested_time_limit)
+    groups = None
+    if checkpoint and options.get("policy"):
+        def persist(rows):
+            # Recover original identities before committing any component mix.
+            if groups:
+                rows = _restore_part_codes(cp, rows, groups, started + time_limit)
+            if rows and exact_plan_guard.check(cp, rows, started + time_limit, publication=True):
+                checkpoint(rows)
+        options["persist"] = persist
     if quality_primal:
         options["quality_primal"] = True
     if purchase_features:
@@ -1007,6 +1143,8 @@ def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None, quality_
             except MemoryError:
                 restored = None
         if restored is None:
+            if "persist" in options:
+                result["restore_interrupted"] = True
             result.update(plan=incumbent, status="feasible" if incumbent else "unknown",
                           first_feasible_s=0.0 if incumbent else None)
         else:

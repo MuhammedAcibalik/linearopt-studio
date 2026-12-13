@@ -100,6 +100,7 @@ class Execution:
         self.peak_parent_rss = 0
         self.peak_children_rss = 0
         self.peak_total_rss = 0
+        self.rss_samples = 0
         self.memory_exposure = MemoryExposure()
         self.result_artifact_bytes = None
         self.started = time.monotonic()
@@ -196,6 +197,8 @@ class Execution:
         self.owned_identities.update((p["pid"], p["start"]) for p in processes)
         root = sum(p["rss"] for p in processes if self.process and p["pid"] == self.process.pid)
         children = sum(p["rss"] for p in processes if not self.process or p["pid"] != self.process.pid)
+        if processes:
+            self.rss_samples += 1
         self.peak_parent_rss = max(self.peak_parent_rss, root)
         self.peak_children_rss = max(self.peak_children_rss, children)
         self.peak_total_rss = max(self.peak_total_rss, root + children)
@@ -249,7 +252,7 @@ class Execution:
                 code = os.waitstatus_to_exitcode(status)
                 exact.update(exit_code=code, signal=signal_name(code), child_reaped=True,
                              cpu_s=round(usage.ru_utime + usage.ru_stime, 6),
-                             peak_rss_bytes=usage.ru_maxrss * 1024)
+                             wait4_ru_maxrss_bytes=usage.ru_maxrss * 1024)
         if exact is not None:
             if exact["reason"] == "running":
                 exact["reason"] = "worker_supervisor_shutdown"
@@ -263,9 +266,10 @@ class Execution:
         if self.result_artifact_bytes is not None:
             measured["result_artifact_bytes"] = self.result_artifact_bytes
         return {**info, **isolation, **measured, "duration_s": time.monotonic() - self.started,
-                "hub_peak_rss_bytes": self.peak_parent_rss,
-                "solver_children_peak_rss_bytes": self.peak_children_rss,
-                "execution_peak_rss_bytes": self.peak_total_rss}
+                "tree_rss_scope": "sampled-simultaneous/v2", "rss_samples": self.rss_samples,
+                "hub_peak_rss_bytes": self.peak_parent_rss or None,
+                "solver_children_peak_rss_bytes": self.peak_children_rss or None,
+                "execution_peak_rss_bytes": self.peak_total_rss or None}
 
     def _exact_observation(self):
         path = self.directory / "exact-observation.json"

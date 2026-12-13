@@ -27,7 +27,9 @@ class WitnessMemory:
                 continue
             if certificate not in existing and certificate not in sources:
                 sources.append(certificate)
-        return sources[:8]
+        # At most six unconditional objectives and five comparable prefix
+        # objectives can be active. Leave a slot for terminal enumeration.
+        return sources[:max(0, 15 - len(existing))]
 
     def accept(self, checked, generated=()):
         accepted = set()
@@ -38,6 +40,8 @@ class WitnessMemory:
             prefix = tuple(certificate.get("prefix", ()))
             values = value.items() if isinstance(value, dict) else ((certificate.get("objective"), value),)
             for objective, bound in values:
+                if prefix and (len(prefix) >= len(self.identity[1]) or objective != self.identity[1][len(prefix)]):
+                    continue
                 if objective not in self.identity[1] or type(bound) is not int:
                     continue
                 slot = objective, prefix

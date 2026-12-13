@@ -17,7 +17,7 @@ def test_task021_worker_rollback_and_revision(api, store):
     try:
         with httpx.Client(base_url=url, timeout=12) as client:
             seen = []
-            for engine in (sp.EXACT_021R2_RESEARCH_MODE, sp.EXACT_021R_RESEARCH_MODE, sp.EXACT_021_RESEARCH_MODE, sp.EXACT_P06R_RESEARCH_MODE):
+            for engine in (sp.EXACT_021R3_RESEARCH_MODE, sp.EXACT_021R2_RESEARCH_MODE, sp.EXACT_021R_RESEARCH_MODE, sp.EXACT_021_RESEARCH_MODE, sp.EXACT_P06R_RESEARCH_MODE):
                 headers = {**api.headers(), "Idempotency-Key": str(uuid4())}
                 body = dict(problem=problem(), mode="exact", time_limit_s=4, solvers=["exact"])
                 job = client.post("/api/jobs", json=body, headers=headers)
