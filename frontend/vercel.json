@@ -49,7 +49,8 @@
       "codex/task-021-mathematical-core-proof-intelligence": false,
       "codex/task-021-r-mathematical-stabilization": false,
       "codex/task-021-r2-feasibility-portfolio-closure": false,
-      "codex/task-021-r3-unified-portfolio-proof-retention": false
+      "codex/task-021-r3-unified-portfolio-proof-retention": false,
+      "codex/mathematical-intelligence-1": false
     }
   },
   "rewrites": [
