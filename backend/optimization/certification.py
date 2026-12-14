@@ -307,14 +307,24 @@ def ordered_scope(cp):
             and MAX_PIECES < sum(p["d"] for p in cp["parts"]) <= 32)
 
 
-def ordered_optimum(cp, deadline, is_cancelled, *, trace=False):
+def ordered_optimum(cp, deadline, is_cancelled, *, trace=False, marginal=False):
     """Exact bounded Bellman recurrence over signatures, one layer per signature.
 
     Equal states have identical future actions. Forget a stock quota only
     after all signatures using that stock. Positive multiplicity pays one
     setup. Never expand a just-updated label within the same layer.
     """
-    _require(ordered_scope(cp))
+    _require(ordered_scope(cp) and not (trace and marginal))
+    # Component minima may come from different paths. They can never carry a plan.
+    def merge(table, state, candidate, path):
+        old = table.get(state)
+        if old is None:
+            table[state] = candidate, path
+        elif marginal:
+            table[state] = tuple(map(min, old[0], candidate)), ()
+        elif candidate < old[0]:
+            table[state] = candidate, path
+
     patterns = sorted(_patterns(cp, deadline, is_cancelled), key=lambda row: -sum(row[1]))
     demand = tuple(p["d"] for p in cp["parts"])
     goals = cp["objectives"]
@@ -336,7 +346,9 @@ def ordered_optimum(cp, deadline, is_cancelled, *, trace=False):
             for (made, used), (value, path) in previous.items():
                 _check_work(deadline, is_cancelled)
                 # A less expensive prefix with more quota admits every continuation.
-                if used and any((made, u) in previous and previous[made, u][0] <= value for u in range(used)):
+                if used and any((made, u) in previous and (
+                        all(a <= b for a, b in zip(previous[made, u][0], value)) if marginal
+                        else previous[made, u][0] <= value) for u in range(used)):
                     if layer[made, used][0] == value:
                         del layer[made, used]
                     continue
@@ -350,24 +362,33 @@ def ordered_optimum(cp, deadline, is_cancelled, *, trace=False):
                     dest = (tuple(v + q * a for v, a in zip(made, counts)), used + q if limited else 0)
                     candidate = tuple(v + (1 if o == "distinct_patterns" else q * c)
                                       for o, v, c in zip(goals, value, cost))
-                    if dest not in layer or candidate < layer[dest][0]:
-                        layer[dest] = candidate, path + ((si, counts, q),) if trace else ()
-                        if len(layer) > 12_000:
-                            raise Uncertified("ordered_state_limit")
+                    merge(layer, dest, candidate, path + ((si, counts, q),) if trace else ())
+                    if len(layer) > 12_000:
+                        raise Uncertified("ordered_state_limit")
         labels = {}
         for (made, _), label in layer.items():
-            if made not in labels or label[0] < labels[made][0]:
-                labels[made] = label
+            merge(labels, made, *label)
     _check_work(deadline, is_cancelled)
     return labels.get(demand, (None, ()))
 
 
-def ordered_proof(cp, initial, key, deadline, is_cancelled):
+def ordered_proof(cp, initial, key, deadline, is_cancelled, *, marginal=False):
     certificate = {"format": "ordered-pattern/v1", "canonical_hash": cp["hash"],
                    "objectives": cp["objectives"], "root_value": list(key) if key is not None else None}
     proof = {**initial, "certificates": [*initial["certificates"], certificate]}
-    assessment = evaluate_certificates(cp, proof["certificates"], key, deadline, is_cancelled)
-    return _finish_proof(cp, proof, key, assessment, [])
+    accepted, rejected = [], []
+    assessment = evaluate_certificates(cp, proof["certificates"], key, deadline, is_cancelled, accepted=accepted)
+    if marginal and key is not None:
+        witness = {"format": "ordered-marginals/v1", "canonical_hash": cp["hash"]}
+        try:
+            value = check_certificate(cp, witness, deadline, is_cancelled)
+        except Uncertified as exc:
+            # The complete lexicographic proof has already passed its independent check.
+            rejected.append(str(exc))
+        else:
+            assessment = _assess_checked(cp, [*accepted, (witness, value)], key)
+            proof["certificates"].append(witness)
+    return _finish_proof(cp, proof, key, assessment, rejected)
 
 
 def _root(cp):
@@ -668,6 +689,11 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
                 if len(_checked_farley) > CHECKED_BOUND_CACHE:
                     _checked_farley.popitem(last=False)
             return value
+        if kind == "ordered-marginals/v1":
+            _require(set(certificate) == {"format", "canonical_hash"})
+            minima, _ = ordered_optimum(cp, deadline, is_cancelled, marginal=True)
+            _require(minima is not None)
+            return dict(zip(cp["objectives"], minima))
         if kind == "ordered-pattern/v1":
             _require(set(certificate) == {"format", "canonical_hash", "objectives", "root_value"})
             _require(certificate["objectives"] == cp["objectives"])
@@ -751,7 +777,8 @@ def evaluate_certificates(cp, certificates, key=None, deadline=None, is_cancelle
     _check_work(deadline, is_cancelled)
     validate_snapshot(cp)
     _require(isinstance(certificates, list) and 1 <= len(certificates) <= 16)
-    _require(sum(isinstance(c, dict) and c.get("format") == "ordered-pattern/v1" for c in certificates) <= 1)
+    for kind in ("ordered-pattern/v1", "ordered-marginals/v1"):
+        _require(sum(isinstance(c, dict) and c.get("format") == kind for c in certificates) <= 1)
     checked = accepted if accepted is not None else []
     for certificate in certificates:
         value = check_certificate(cp, certificate, deadline, is_cancelled)
@@ -770,7 +797,7 @@ def _assess_checked(cp, checked, key):
             impossible = True
         elif kind in ("bellman/v1", "ordered-pattern/v1"):
             vectors.append(tuple(value))
-        elif kind in ("relaxation/v1", "relaxation/v2", "stock-lattice/v1", "affine-purchase/v1",
+        elif kind in ("ordered-marginals/v1", "relaxation/v1", "relaxation/v2", "stock-lattice/v1", "affine-purchase/v1",
                       "support-cover/v1", "support-cover/v2", "price-penalty/v1",
                       "branch-price-primary/v1", "branch-price-primary/v2"):
             for o, v in value.items():

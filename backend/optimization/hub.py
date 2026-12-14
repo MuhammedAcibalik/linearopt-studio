@@ -739,7 +739,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                 res["timings"].setdefault("first_feasible_s", elapsed)
                 res["timings"]["best_incumbent_s"] = elapsed
                 on_event({"stage": "INCUMBENT", "message": "Verified pattern incumbent", "objective": list(key)})
-            proof = certification.ordered_proof(cp, initial, key, end, is_cancelled)
+            proof = certification.ordered_proof(cp, initial, key, end, is_cancelled,
+                                               marginal=research_mode == EXACT_AMI2_RESEARCH_MODE)
         except certification.Uncertified as exc:
             res["timings"]["ordered_stop"] = str(exc)
         else:

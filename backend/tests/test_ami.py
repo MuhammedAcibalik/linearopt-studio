@@ -39,6 +39,35 @@ def test_layered_setup_and_equal_width_codes(goals, expected):
         cert.evaluate_certificates(cp, [witness, witness], value)
 
 
+def test_marginal_minima_are_not_a_joint_claim(monkeypatch):
+    cp = compact("distinct_patterns", "material_cost", "stock_count")
+    monkeypatch.setenv(sp.EXACT_RESEARCH_ENV, sp.EXACT_AMI2_RESEARCH_MODE)
+    res = hub.run(cp, time_limit=4)
+    proof = res["certification"]
+    assert res["status"] == "GLOBAL_OPTIMAL"
+    assert proof["unconditional_bounds"] == dict(distinct_patterns=1, material_cost=1100, stock_count=7)
+    assert res["kpis"]["material_cost"] == 1400
+    assert proof["certificates"][-1]["format"] == "ordered-marginals/v1"
+    assert cert.verify_result(cp, res)
+    bad = deepcopy(res)
+    bad["certification"]["unconditional_bounds"]["material_cost"] = 1400
+    with pytest.raises(cert.Uncertified):
+        cert.verify_result(cp, bad)
+    with pytest.raises(cert.Uncertified):
+        cert.ordered_optimum(cp, None, None, trace=True, marginal=True)
+    original = cert.ordered_optimum
+
+    def capped(*args, **kwargs):
+        if kwargs.get("marginal"):
+            raise cert.Uncertified("ordered_work_limit")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(cert, "ordered_optimum", capped)
+    fallback = hub.run(cp, time_limit=4)
+    assert fallback["status"] == "GLOBAL_OPTIMAL" and cert.verify_result(cp, fallback)
+    assert "ordered_work_limit" in fallback["certification"]["rejected_evidence"]
+
+
 def test_empty_frontier_and_interruptions():
     cp = canonical(dict(stocks=[dict(code="X", length_mm=100, quantity=6)],
                         parts=[dict(code="A", length_mm=35, quantity=13)], objectives=["stock_count"]))
