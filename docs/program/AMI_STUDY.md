@@ -20,6 +20,6 @@ Partili yapıcı sabit satın almada tam çubuklar ve bir kısmi çubuk kurar. H
 
 ## W ölçümü ve teslimat
 
-Önceki iki dizinin birleşimindeki 77 eski ve 59 yeni girdi regresyon kontrolüdür. Yalnız generate.py rastgelelik tohumu 2026121437 olan 24 ek karışık örnek W için yeni doğrulamadır. Analiz paketinde third.py SHA-256 a36d3bcd5bcddd686bba3dea90039f677d1d398ccafd5d526d378e25d5bd49c6. Aynı ölçütler, aynı kısıtlar ve aynı T kaynağı geçerlidir. Tekil karşılaştırılabilir koşulsuz alt sınır kaybı ayrıca sıfır hedeflenir. Eski seriyle birleştirme ve yeniden seçim yapılmaz.
+Önceki iki dizinin birleşimindeki 78 eski ve 59 yeni girdi regresyon kontrolüdür. Yalnız generate.py rastgelelik tohumu 2026121437 olan 24 ek karışık örnek W için yeni doğrulamadır. Analiz paketinde third.py SHA-256 2fba915fb6f7676f83e85211f04dfd808c4f47cbce720fc0b792f7fce5c9b06b. Çalıştırma öncesi birleşim denetimi 77 varsayımını reddetti. İkinci protokolden iki yeni kontrol eklenir. İlk denetim third-count-guard.py içinde korunur. Aynı ölçütler, aynı kısıtlar ve aynı T kaynağı geçerlidir. Tekil karşılaştırılabilir koşulsuz alt sınır kaybı ayrıca sıfır hedeflenir. Eski seriyle birleştirme ve yeniden seçim yapılmaz.
 
 Harici LinearOpt_AMI_Evidence.zip içinde manifest.json, raw/*snapshot.json, results/*paired.json, results/open275.json, results/oracle.json, results/residue.json, results/independent97.json ve ci dizini kanıt indeksidir. Durumlar ve kapsam sınırlamaları Türkçe teslim raporundadır. Tam R3 ürün yeterliliği bu hedefli çalışmadan çıkarılamaz.
