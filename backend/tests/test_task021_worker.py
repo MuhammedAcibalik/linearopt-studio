@@ -17,9 +17,15 @@ def test_task021_worker_rollback_and_revision(api, store):
     try:
         with httpx.Client(base_url=url, timeout=12) as client:
             seen = []
-            for engine in (sp.EXACT_021R3_RESEARCH_MODE, sp.EXACT_021R2_RESEARCH_MODE, sp.EXACT_021R_RESEARCH_MODE, sp.EXACT_021_RESEARCH_MODE, sp.EXACT_P06R_RESEARCH_MODE):
+            for engine in (sp.EXACT_AMI_RESEARCH_MODE, sp.EXACT_021R3_RESEARCH_MODE, sp.EXACT_021R2_RESEARCH_MODE, sp.EXACT_021R_RESEARCH_MODE, sp.EXACT_021_RESEARCH_MODE, sp.EXACT_P06R_RESEARCH_MODE):
                 headers = {**api.headers(), "Idempotency-Key": str(uuid4())}
-                body = dict(problem=problem(), mode="exact", time_limit_s=4, solvers=["exact"])
+                data = problem()
+                if engine == sp.EXACT_AMI_RESEARCH_MODE:
+                    data = dict(stocks=[dict(code="X", length_mm=91, quantity=3, unit_cost=1),
+                                        dict(code="Y", length_mm=91, unit_cost=2)],
+                                parts=[dict(code=c, length_mm=45, quantity=7) for c in ("P001", "P002")],
+                                rules=dict(kerf_mm=1), objectives=["stock_count", "material_cost", "distinct_patterns"])
+                body = dict(problem=data, mode="exact", time_limit_s=4, solvers=["exact"])
                 job = client.post("/api/jobs", json=body, headers=headers)
                 assert job.status_code == 201
                 jid = job.json()["id"]
@@ -43,7 +49,10 @@ def test_task021_worker_rollback_and_revision(api, store):
                     worker_clock = doc["execution_metrics"]["runtime_021r"]
                     assert clock["execution_deadline"] == worker_clock["worker_deadline"]
                     assert clock["execution_verify_end"] <= worker_clock["cleanup_end"] <= worker_clock["publication_start"]
-                if engine in (sp.EXACT_021_RESEARCH_MODE, *sp.TIMED_RESEARCH_MODES):
+                if engine == sp.EXACT_AMI_RESEARCH_MODE:
+                    assert result["status"] == "GLOBAL_OPTIMAL"
+                    assert result["certification"]["certificates"][-1]["format"] == "ordered-pattern/v1"
+                elif engine in (sp.EXACT_021_RESEARCH_MODE, *sp.TIMED_RESEARCH_MODES):
                     assert result["status"] == "GLOBAL_OPTIMAL"
                     assert result["strategy"]["balanced_fill"]["joins"] == 1
                     assert result["certification"]["levels_proven"] == 3

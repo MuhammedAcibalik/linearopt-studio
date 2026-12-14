@@ -1092,8 +1092,8 @@ def solve(cp, time_limit, incumbent=None, *, requested_time_limit=None, quality_
         requested = time_limit if requested_time_limit is None else requested_time_limit
         work_rounds = min(MAX_ITER, max(3, int(.8 * requested)))
     options = {"work_rounds": work_rounds}
-    from .solver_process import EXACT_021R3_RESEARCH_MODE, exact_research_mode
-    if exact_research_mode() == EXACT_021R3_RESEARCH_MODE:
+    from .solver_process import RETENTION_RESEARCH_MODES, exact_research_mode
+    if exact_research_mode() in RETENTION_RESEARCH_MODES:
         options["policy"] = short_purchase(cp, time_limit if requested_time_limit is None else requested_time_limit)
     groups = None
     if checkpoint and options.get("policy"):

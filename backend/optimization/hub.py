@@ -15,7 +15,8 @@ from .patterns import PatternLimit, enumerate_patterns
 from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE,
                              EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE, EXACT_P04R_RESEARCH_MODE,
                              EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE, EXACT_P06R_RESEARCH_MODE,
-                             EXACT_021_RESEARCH_MODE, EXACT_021R2_RESEARCH_MODE, EXACT_021R3_RESEARCH_MODE, TIMED_RESEARCH_MODES,
+                             EXACT_021_RESEARCH_MODE, EXACT_021R2_RESEARCH_MODE, EXACT_AMI_RESEARCH_MODE,
+                             RETENTION_RESEARCH_MODES, TIMED_RESEARCH_MODES,
                              UNIFIED_RESEARCH_MODES,
                              INDUSTRIAL_RESEARCH_MODES, AFFINE_RESEARCH_MODES,
                              exact_research_enabled, exact_research_mode, exception_reason, job_memory_events,
@@ -84,7 +85,7 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
             options["quality_primal"] = True
         if key == "cg" and purchase_features:
             options["purchase_features"] = purchase_features
-            if exact_research_mode() == EXACT_021R3_RESEARCH_MODE:
+            if exact_research_mode() in RETENTION_RESEARCH_MODES:
                 saved = SolverMailbox(mailbox.path.with_suffix(".checkpoint"))
 
                 def checkpoint(rows):
@@ -328,7 +329,7 @@ def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_suppo
         plan = refine_large(cp, best["plan"], cp["objectives"][level], phase, is_cancelled,
                             parity_index=parity_support, adaptive_moves=adaptive_moves, stats=stats,
                             work_limited=proof is None,
-                            weighted=proof is None and exact_research_mode() == EXACT_021R3_RESEARCH_MODE)
+                            weighted=proof is None and exact_research_mode() in RETENTION_RESEARCH_MODES)
         if plan is not None and time.monotonic() < search_end and not is_cancelled():
             pub, report, key = _evaluate(cp, plan)
             if key is not None and key[:level] == best["key"][:level] and key[level] < best["key"][level]:
@@ -504,7 +505,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     deadline = deadline if deadline is not None else t0 + time_limit + 11
     research_mode = exact_research_mode()
     use_021r = research_mode in TIMED_RESEARCH_MODES
-    use_r3 = research_mode == EXACT_021R3_RESEARCH_MODE
+    use_r3 = research_mode in RETENTION_RESEARCH_MODES
     use_r2 = use_r3 or research_mode == EXACT_021R2_RESEARCH_MODE
     limit = min(time_limit, 10) if mode == "fast" else time_limit
     search_end = min(t0 + limit, deadline - .65)
@@ -607,7 +608,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                 from . import exact_balanced_fill
 
                 inc = exact_balanced_fill.propose(cp, min(end, started + 1.0), is_cancelled, fill_stats,
-                                                  partition=use_021r, flexible=use_r2, adaptive=use_r3)
+                                                  partition=use_021r, flexible=use_r2, adaptive=use_r3,
+                                                  live=research_mode == EXACT_AMI_RESEARCH_MODE)
                 res["timings"]["balanced_fill_s"] = time.monotonic() - started
             if use_021r:
                 clock.update(fill_start=started, fill_end=time.monotonic(), fill_deadline=end)
@@ -717,6 +719,36 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             res["strategy"].update(selected=[], stop_reason="verified_full_proof_before_launch")
             on_event({"stage": "VERIFYING", "message": "Checking the independently proven incumbent"})
             return _complete(cp, res, t0, "GLOBAL_OPTIMAL", best, proof, deadline=deadline, is_cancelled=is_cancelled)
+    if (research_mode == EXACT_AMI_RESEARCH_MODE and not inject and (not requested or "exact" in requested)
+            and certification.ordered_scope(cp)):
+        start = time.monotonic()
+        end = min(search_end, start + min(.5, limit * .20))
+        try:
+            key, rows = certification.ordered_optimum(cp, end, is_cancelled, trace=True)
+            if candidates and (key is None or min(c["key"] for c in candidates) < key):
+                raise certification.Uncertified("ordered_incumbent_conflict")
+            best = None
+            if key is not None:
+                plan = list(rows)
+                pub, report, checked = _evaluate(cp, plan)
+                if checked != key:
+                    raise certification.Uncertified("ordered_primal_mismatch")
+                best = {"solver": "constructive", "plan": plan, "published": pub, "report": report, "key": key, "levels": 0}
+                candidates.append(best)
+                elapsed = round(time.monotonic() - t0, 6)
+                res["timings"].setdefault("first_feasible_s", elapsed)
+                res["timings"]["best_incumbent_s"] = elapsed
+                on_event({"stage": "INCUMBENT", "message": "Verified pattern incumbent", "objective": list(key)})
+            proof = certification.ordered_proof(cp, initial, key, end, is_cancelled)
+        except certification.Uncertified as exc:
+            res["timings"]["ordered_stop"] = str(exc)
+        else:
+            res["timings"]["ordered_s"] = time.monotonic() - start
+            res["strategy"].update(selected=[], stop_reason="verified_ordered_patterns_before_launch")
+            status = "GLOBAL_OPTIMAL" if best else "PROVEN_INFEASIBLE"
+            return _complete(cp, res, t0, status, best, proof, deadline=deadline, is_cancelled=is_cancelled)
+        if is_cancelled():
+            return _complete(cp, res, t0, "CANCELLED")
     q1_plan = None
     skip_sparse = use_021 and not use_021r and isinstance(inc, sparse_plan.SparsePlan)
     if "q1_primal" in p06r and not skip_sparse and not is_cancelled():

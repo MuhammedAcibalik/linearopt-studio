@@ -106,7 +106,80 @@ def _reachable_rows(weights, capacity, slack, reach, tick):
     yield from extend(0, capacity, 0, 0)
 
 
-def _partition(parts, ids, capacity, slots, tick, *, target=None, stats=None, fixed=False):
+def _live_cover(ids, weights, offers, bars, reach, tick):
+    """Fail first on live rows. Reorder ties on bounded restarts, retaining one global budget."""
+    from random import Random
+
+    rng = Random(0)
+    incidence = [0] * len(ids)
+    rows = []
+    for i, choices in enumerate(offers):
+        for mask in choices:
+            tick()
+            if mask & -mask != 1 << i:
+                continue
+            index = 1 << len(rows)
+            bits, prior = mask, 0
+            while bits:
+                bit = bits & -bits
+                pos = bit.bit_length() - 1
+                incidence[pos] |= index
+                if pos and weights[pos - 1] == weights[pos]:
+                    prior |= bit >> 1
+                bits ^= bit
+            rows.append((mask, prior & ~mask))
+
+    def visit(left, live, count):
+        nonlocal nodes
+        nodes += 1
+        if not count:
+            return [] if not left else None
+        if not count <= left.bit_count() <= count * reach:
+            return None
+        pending = left
+        degree = len(rows) + 1
+        while pending:
+            tick()
+            bit = pending & -pending
+            active = live & incidence[bit.bit_length() - 1]
+            if not active:
+                return None
+            if active.bit_count() < degree:
+                choices, degree = active, active.bit_count()
+            pending ^= bit
+        options = []
+        while choices:
+            tick()
+            row = choices & -choices
+            choices ^= row
+            mask, prior = rows[row.bit_length() - 1]
+            # Equal-width codes are interchangeable only inside this repetition class.
+            if not prior & left:
+                options.append(mask)
+        rng.shuffle(options)
+        for mask in options:
+            bits, remaining = mask, live
+            while bits:
+                bit = bits & -bits
+                remaining &= ~incidence[bit.bit_length() - 1]
+                bits ^= bit
+            tail = visit(left ^ mask, remaining, count - 1)
+            if tail is not None:
+                tail.append(tuple(ids[i] for i in range(len(ids)) if mask >> i & 1))
+                return tail
+            if nodes >= cutoff:
+                break
+        return None
+
+    for cutoff in (128, 128, 256, 256, 512, 512, 1024, 1024, MAX_WORK):
+        nodes = 0
+        result = visit((1 << len(ids)) - 1, (1 << len(rows)) - 1, bars)
+        if result or nodes < cutoff:
+            return result
+    return None
+
+
+def _partition(parts, ids, capacity, slots, tick, *, target=None, stats=None, fixed=False, live=False):
     """Try an exact cover of one repetition class. All matches stay private.
 
     Split a sorted subset at its middle index. The order test removes both
@@ -153,7 +226,12 @@ def _partition(parts, ids, capacity, slots, tick, *, target=None, stats=None, fi
                 offers[bit.bit_length() - 1].append(mask)
                 bits ^= bit
         stats["index_peak"] = max(stats.get("index_peak", 0), entries)
-        return cover(available, bars) if all(offers) else None
+        if not all(offers):
+            return None
+        if live and bars * capacity == total and entries >= 4 * len(ids):
+            stats["live_classes"] = stats.get("live_classes", 0) + 1
+            return _live_cover(ids, weights, offers, bars, reach, tick)
+        return cover(available, bars)
 
     # Prefer the average cardinality, then allow mixed loads. This is a
     # heuristic order, never a restriction on the canonical feasible set.
@@ -246,7 +324,7 @@ def _residual(cp, rows):
     return plan, demand, quota
 
 
-def _portfolio(cp, budget, tick, stats):
+def _portfolio(cp, budget, tick, stats, live=False):
     """Reserve one feasible row count per class before spending any work.
 
     The restricted partition uses a single stock per material. All classes
@@ -309,7 +387,7 @@ def _portfolio(cp, budget, tick, stats):
                 elif route == "split":
                     found = _partition(parts, ids, cap, slots, step, fixed=n == bars * slots and slots <= MAX_BUNDLE + 2)
                 else:
-                    found = _partition(parts, ordered, cap, slots, step, target=bars, stats=stats)
+                    found = _partition(parts, ordered, cap, slots, step, target=bars, stats=stats, live=live)
             except Stop as exc:
                 if str(exc) not in ("storage_limit", "class_limit"):
                     raise
@@ -334,7 +412,7 @@ def _portfolio(cp, budget, tick, stats):
     raise Stop("class_incomplete")
 
 
-def propose(cp, deadline, is_cancelled, stats, *, partition=False, flexible=False, adaptive=False):
+def propose(cp, deadline, is_cancelled, stats, *, partition=False, flexible=False, adaptive=False, live=False):
     """Return only complete decoded plans. The Hub still verifies geometry."""
     parts = cp["parts"]
     if not parts or cp["objectives"][0] != "stock_count":
@@ -350,7 +428,7 @@ def propose(cp, deadline, is_cancelled, stats, *, partition=False, flexible=Fals
         try:
             if is_cancelled():
                 raise Stop("cancelled")
-            plan = _portfolio(cp, budget, tick, stats)
+            plan = _portfolio(cp, budget, tick, stats, live)
             if plan is not None:
                 if monotonic() >= deadline or is_cancelled():
                     raise Stop("interrupted")

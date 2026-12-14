@@ -302,6 +302,74 @@ def _patterns(cp, deadline, is_cancelled=None):
     return answer
 
 
+def ordered_scope(cp):
+    return (len(cp["parts"]) <= 3 and len(cp["stocks"]) <= 3
+            and MAX_PIECES < sum(p["d"] for p in cp["parts"]) <= 32)
+
+
+def ordered_optimum(cp, deadline, is_cancelled, *, trace=False):
+    """Exact bounded Bellman recurrence over signatures, one layer per signature.
+
+    Equal states have identical future actions. Forget a stock quota only
+    after all signatures using that stock. Positive multiplicity pays one
+    setup. Never expand a just-updated label within the same layer.
+    """
+    _require(ordered_scope(cp))
+    patterns = sorted(_patterns(cp, deadline, is_cancelled), key=lambda row: -sum(row[1]))
+    demand = tuple(p["d"] for p in cp["parts"])
+    goals = cp["objectives"]
+    zero = (0,) * len(demand)
+    labels = {zero: ((0,) * len(goals), ())}
+    work = 0
+    for j, stock in enumerate(cp["stocks"]):
+        quota = stock["avail"]
+        limited = quota is not None and quota < sum(demand)
+        layer = {(made, 0): value for made, value in labels.items()}
+        for si, counts, values in patterns:
+            if si != j:
+                continue
+            _check_work(deadline, is_cancelled)
+            cost = tuple(values.get(o, 0) for o in goals)
+            widths = [(i, a) for i, a in enumerate(counts) if a]
+            previous = layer
+            layer = previous.copy()
+            for (made, used), (value, path) in previous.items():
+                _check_work(deadline, is_cancelled)
+                # A less expensive prefix with more quota admits every continuation.
+                if used and any((made, u) in previous and previous[made, u][0] <= value for u in range(used)):
+                    if layer[made, used][0] == value:
+                        del layer[made, used]
+                    continue
+                limit = min((demand[i] - made[i]) // a for i, a in widths)
+                if limited:
+                    limit = min(limit, quota - used)
+                work += limit + 1
+                if work > 240_000:
+                    raise Uncertified("ordered_work_limit")
+                for q in range(1, limit + 1):
+                    dest = (tuple(v + q * a for v, a in zip(made, counts)), used + q if limited else 0)
+                    candidate = tuple(v + (1 if o == "distinct_patterns" else q * c)
+                                      for o, v, c in zip(goals, value, cost))
+                    if dest not in layer or candidate < layer[dest][0]:
+                        layer[dest] = candidate, path + ((si, counts, q),) if trace else ()
+                        if len(layer) > 12_000:
+                            raise Uncertified("ordered_state_limit")
+        labels = {}
+        for (made, _), label in layer.items():
+            if made not in labels or label[0] < labels[made][0]:
+                labels[made] = label
+    _check_work(deadline, is_cancelled)
+    return labels.get(demand, (None, ()))
+
+
+def ordered_proof(cp, initial, key, deadline, is_cancelled):
+    certificate = {"format": "ordered-pattern/v1", "canonical_hash": cp["hash"],
+                   "objectives": cp["objectives"], "root_value": list(key) if key is not None else None}
+    proof = {**initial, "certificates": [*initial["certificates"], certificate]}
+    assessment = evaluate_certificates(cp, proof["certificates"], key, deadline, is_cancelled)
+    return _finish_proof(cp, proof, key, assessment, [])
+
+
 def _root(cp):
     pieces = sum(p["d"] for p in cp["parts"])
     return (tuple(p["d"] for p in cp["parts"]), tuple(-1 if s["avail"] is None else min(pieces, s["avail"]) for s in cp["stocks"]), 0)
@@ -600,6 +668,15 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
                 if len(_checked_farley) > CHECKED_BOUND_CACHE:
                     _checked_farley.popitem(last=False)
             return value
+        if kind == "ordered-pattern/v1":
+            _require(set(certificate) == {"format", "canonical_hash", "objectives", "root_value"})
+            _require(certificate["objectives"] == cp["objectives"])
+            value = certificate["root_value"]
+            _require(value is None or (isinstance(value, list) and len(value) == len(cp["objectives"])
+                                       and all(integer(v) for v in value)))
+            optimum, _ = ordered_optimum(cp, deadline, is_cancelled)
+            _require(value == (list(optimum) if optimum is not None else None))
+            return optimum
         _require(kind == "bellman/v1" and certificate["objectives"] == cp["objectives"])
         _require(len(cp["parts"]) <= MAX_PARTS and sum(p["d"] for p in cp["parts"]) <= MAX_PIECES)
         _require(len(certificate["states"]) <= MAX_STATES and len(json.dumps(certificate)) <= MAX_CERT_BYTES)
@@ -674,6 +751,7 @@ def evaluate_certificates(cp, certificates, key=None, deadline=None, is_cancelle
     _check_work(deadline, is_cancelled)
     validate_snapshot(cp)
     _require(isinstance(certificates, list) and 1 <= len(certificates) <= 16)
+    _require(sum(isinstance(c, dict) and c.get("format") == "ordered-pattern/v1" for c in certificates) <= 1)
     checked = accepted if accepted is not None else []
     for certificate in certificates:
         value = check_certificate(cp, certificate, deadline, is_cancelled)
@@ -688,9 +766,9 @@ def _assess_checked(cp, checked, key):
     lower, vectors, impossible, conditional = {}, [], False, {}
     for certificate, value in checked:
         kind = certificate["format"]
-        if kind in NECESSARY_FORMATS or (kind == "bellman/v1" and value is None):
+        if kind in NECESSARY_FORMATS or (kind in ("bellman/v1", "ordered-pattern/v1") and value is None):
             impossible = True
-        elif kind == "bellman/v1":
+        elif kind in ("bellman/v1", "ordered-pattern/v1"):
             vectors.append(tuple(value))
         elif kind in ("relaxation/v1", "relaxation/v2", "stock-lattice/v1", "affine-purchase/v1",
                       "support-cover/v1", "support-cover/v2", "price-penalty/v1",

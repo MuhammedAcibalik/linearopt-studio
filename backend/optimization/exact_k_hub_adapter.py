@@ -10,7 +10,7 @@ from .solver_process import (EXACT_Q_RESEARCH_MODE, EXACT_R_RESEARCH_MODE, EXACT
                              EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE, EXACT_P04R_RESEARCH_MODE,
                              EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE, EXACT_P06R_RESEARCH_MODE,
                              EXACT_021_RESEARCH_MODE, EXACT_021R_RESEARCH_MODE, EXACT_021R2_RESEARCH_MODE,
-                             EXACT_021R3_RESEARCH_MODE, exact_research_mode)
+                             EXACT_021R3_RESEARCH_MODE, EXACT_AMI_RESEARCH_MODE, exact_research_mode)
 ENGINE_VERSION='lo-exact-k-adapter/0.1.0-research'
 Q_ENGINE_VERSION='lo-exact-k-adapter/0.2.0-q-research'
 R_ENGINE_VERSION='lo-exact-k-adapter/0.3.0-r-research'
@@ -25,6 +25,7 @@ P04R2_ENGINE_VERSION='lo-exact-k-adapter/0.11.0-p04r2-research'
 P06_ENGINE_VERSION='lo-exact-k-adapter/0.12.0-p06-research'
 P06R_ENGINE_VERSION='lo-exact-k-adapter/0.13.0-p06r-research'
 TASK021_ENGINE_VERSION='lo-exact-k-adapter/0.14.0-021-research'
+AMI_ENGINE_VERSION='lo-exact-k-adapter/0.18.0-ami-research'
 TASK021R3_ENGINE_VERSION='lo-exact-k-adapter/0.17.0-021r3-research'
 TASK021R2_ENGINE_VERSION='lo-exact-k-adapter/0.16.0-021r2-research'
 TASK021R_ENGINE_VERSION='lo-exact-k-adapter/0.15.0-021r-research'
@@ -43,7 +44,8 @@ def version():
             EXACT_021_RESEARCH_MODE: TASK021_ENGINE_VERSION,
             EXACT_021R_RESEARCH_MODE: TASK021R_ENGINE_VERSION,
             EXACT_021R2_RESEARCH_MODE: TASK021R2_ENGINE_VERSION,
-            EXACT_021R3_RESEARCH_MODE: TASK021R3_ENGINE_VERSION}.get(
+            EXACT_021R3_RESEARCH_MODE: TASK021R3_ENGINE_VERSION,
+            EXACT_AMI_RESEARCH_MODE: AMI_ENGINE_VERSION}.get(
         exact_research_mode(), ENGINE_VERSION)
 
 
@@ -79,7 +81,7 @@ def solve(cp, time_limit, incumbent=None, *, legacy_fallback=False):
     engine = version()
     inherits_p04_routing = engine in (P04_ENGINE_VERSION, P04R_ENGINE_VERSION, P04R2_ENGINE_VERSION,
                                      P06_ENGINE_VERSION, P06R_ENGINE_VERSION, TASK021_ENGINE_VERSION,
-                                     TASK021R_ENGINE_VERSION, TASK021R2_ENGINE_VERSION, TASK021R3_ENGINE_VERSION)
+                                     TASK021R_ENGINE_VERSION, TASK021R2_ENGINE_VERSION, TASK021R3_ENGINE_VERSION, AMI_ENGINE_VERSION)
     if engine != P03_ENGINE_VERSION and not inherits_p04_routing:
         return _solve(cp, time_limit, incumbent, engine)
     from . import exact_p03, sparse_plan
