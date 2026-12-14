@@ -15,7 +15,7 @@ from .patterns import PatternLimit, enumerate_patterns
 from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE,
                              EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE, EXACT_P04R_RESEARCH_MODE,
                              EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE, EXACT_P06R_RESEARCH_MODE,
-                             EXACT_021_RESEARCH_MODE, EXACT_021R2_RESEARCH_MODE, EXACT_AMI_RESEARCH_MODE,
+                             EXACT_021_RESEARCH_MODE, EXACT_021R2_RESEARCH_MODE, AMI_RESEARCH_MODES, EXACT_AMI2_RESEARCH_MODE,
                              RETENTION_RESEARCH_MODES, TIMED_RESEARCH_MODES,
                              UNIFIED_RESEARCH_MODES,
                              INDUSTRIAL_RESEARCH_MODES, AFFINE_RESEARCH_MODES,
@@ -602,14 +602,14 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
 
                 fill_stats["route"] = "fixed_purchase"
                 inc = exact_residual_fill.propose(cp, early_candidate["plan"], min(end, started + 2.5),
-                                                  is_cancelled, fill_stats)
+                                                  is_cancelled, fill_stats, batch=research_mode == EXACT_AMI2_RESEARCH_MODE)
                 res["timings"]["residual_fill_s"] = time.monotonic() - started
             else:
                 from . import exact_balanced_fill
 
                 inc = exact_balanced_fill.propose(cp, min(end, started + 1.0), is_cancelled, fill_stats,
                                                   partition=use_021r, flexible=use_r2, adaptive=use_r3,
-                                                  live=research_mode == EXACT_AMI_RESEARCH_MODE)
+                                                  live=research_mode in AMI_RESEARCH_MODES)
                 res["timings"]["balanced_fill_s"] = time.monotonic() - started
             if use_021r:
                 clock.update(fill_start=started, fill_end=time.monotonic(), fill_deadline=end)
@@ -719,7 +719,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             res["strategy"].update(selected=[], stop_reason="verified_full_proof_before_launch")
             on_event({"stage": "VERIFYING", "message": "Checking the independently proven incumbent"})
             return _complete(cp, res, t0, "GLOBAL_OPTIMAL", best, proof, deadline=deadline, is_cancelled=is_cancelled)
-    if (research_mode == EXACT_AMI_RESEARCH_MODE and not inject and (not requested or "exact" in requested)
+    if (research_mode in AMI_RESEARCH_MODES and not inject and (not requested or "exact" in requested)
             and certification.ordered_scope(cp)):
         start = time.monotonic()
         end = min(search_end, start + min(.5, limit * .20))

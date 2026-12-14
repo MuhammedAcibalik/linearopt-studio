@@ -82,3 +82,33 @@ def test_dense_cover_never_merges_original_identities():
     assert hub._evaluate(cp, plan)[2] == (16,)
     assert fill.propose(cp, monotonic() + 1, lambda: True, {}, adaptive=True, live=True) is None
     assert fill.propose(cp, 0, lambda: False, {}, adaptive=True, live=True) is None
+
+
+def test_quota_batch_and_budget_fallback(monkeypatch):
+    from optimization import exact_residual_fill as repair, sparse_plan
+
+    monkeypatch.setenv(sp.EXACT_RESEARCH_ENV, sp.EXACT_AMI2_RESEARCH_MODE)
+    assert adapter.version() == adapter.AMI2_ENGINE_VERSION
+    cp = canonical(dict(stocks=[dict(code="X", length_mm=99, quantity=40, unit_cost=3)],
+                        parts=[dict(code="A", length_mm=49, quantity=38),
+                               dict(code="B", length_mm=49, quantity=40),
+                               dict(code="C", length_mm=39, quantity=2)],
+                        rules=dict(kerf_mm=1, min_remnant_mm=12),
+                        objectives=["material_cost", "stock_count", "scrap_length", "distinct_patterns"]))
+    seed = sparse_plan.decode(cp, sparse_plan.payload(cp, [
+        (0, ((0, 2),), 19), (0, ((1, 2),), 19), (0, ((1, 1), (2, 1)), 2)]))
+
+    def run(enabled, stats):
+        plan = repair.propose(cp, seed, monotonic() + 1, lambda: False, stats, batch=enabled)
+        return hub._evaluate(cp, plan)[2]
+
+    baseline = run(False, {})
+    stats = {}
+    selected = run(True, stats)
+    assert stats["batch"]["stop"] == "complete"
+    assert selected[:3] == baseline[:3] == (12000, 40, 4100) and selected <= baseline
+    assert stats["work"] <= repair.MAX_WORK
+    monkeypatch.setattr(repair, "MAX_WORK", stats["work"] - 1)
+    stats = {}
+    assert run(True, stats) == baseline
+    assert stats["batch"]["stop"] == "work_limit"

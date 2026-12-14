@@ -43,7 +43,82 @@ def _exact_subset(widths, target, bag, tick):
     return None
 
 
-def propose(cp, seed, deadline, is_cancelled, stats):
+def _batch(cp, seed, capacities, widths, slack, tick, stats):
+    """Retain stock counts only. Debit q copies directly from original code demand."""
+    rng = Random(cp["hash"])
+    quota = Counter()
+    for stock, _, count in seed.rows:
+        quota[stock] += count
+    left = [p["d"] for p in cp["parts"]]
+    fixed = Counter()
+    q = max(quota.values())
+    bars = sum(quota.values())
+    while q:
+        misses = 0
+        while bars > RESERVE + 1 and bars > q:
+            tick()
+            eligible = [s for s, n in quota.items() if n >= q]
+            if not eligible:
+                break
+            bag = [i for i, d in enumerate(left) if d >= q]
+            if not bag:
+                break
+            rng.shuffle(bag)
+            if len(bag) < MAX_POOL // 2:
+                pool = []
+                for i in bag:
+                    pool.extend([i] * min(left[i] // q, MAX_POOL - len(pool)))
+                rng.shuffle(pool)
+                bag = pool
+            s = rng.choice(eligible) if misses else max(eligible, key=quota.get)
+            match = _exact_subset(widths, capacities[s], bag[:MAX_POOL // 2], tick)
+            if not match:
+                misses += 1
+                if misses >= 5:
+                    break
+                continue
+            pairs, _ = match
+            for i, count in pairs:
+                left[i] -= q * count
+            fixed[s, pairs] += q
+            quota[s] -= q
+            bars -= q
+            misses = 0
+        q //= 2
+    if bars > RESERVE + 1 or sum(left) > MAX_POOL:
+        return None
+    carry = list(quota.elements())
+    pool = [i for i, count in enumerate(left) for _ in range(count)]
+    return _finish(cp, capacities, widths, slack, carry, pool, fixed, rng, tick, stats)
+
+
+def _finish(cp, capacities, widths, slack, carry, pool, fixed, rng, tick, stats):
+    if not carry or slack >= capacities[carry[0]]:
+        return None
+    for trial in range(128):
+        tick()
+        tail, last = pool.copy(), Counter()
+        for s in carry[1:]:
+            rng.shuffle(tail)
+            match = _exact_subset(widths, capacities[s], tail, tick)
+            if match is None:
+                break
+            filled, tail = match
+            last[s, filled] += 1
+        else:
+            if not tail or sum(widths[i] for i in tail) != capacities[carry[0]] - slack:
+                return None
+            last[carry[0], tuple(sorted(Counter(tail).items()))] += 1
+            fixed.update(last)
+            rows = [(s, pairs, n) for (s, pairs), n in fixed.items()]
+            plan = sparse_plan.decode(cp, sparse_plan.payload(cp, rows))
+            tick()
+            stats.update(stop="complete", tail_attempts=trial + 1, rows=len(rows))
+            return plan
+    return None
+
+
+def propose(cp, seed, deadline, is_cancelled, stats, *, batch=False):
     objectives = cp["objectives"]
     rules = cp["rules"]
     if (not isinstance(seed, sparse_plan.SparsePlan) or not 1 <= len(seed.rows) <= 2000 or not rules["rmin"]
@@ -111,30 +186,20 @@ def propose(cp, seed, deadline, is_cancelled, stats):
                 filled, pool = match
                 fixed[s, filled] += factor
 
-        if not carry or slack >= capacities[carry[0]]:
-            return None
-        for trial in range(128):
-            tick()
-            tail, last = pool.copy(), Counter()
-            for s in carry[1:]:
-                rng.shuffle(tail)
-                match = _exact_subset(widths, capacities[s], tail, tick)
-                if match is None:
-                    break
-                filled, tail = match
-                last[s, filled] += 1
-            else:
-                if not tail or sum(widths[i] for i in tail) != capacities[carry[0]] - slack:
-                    return None
-                last[carry[0], tuple(sorted(Counter(tail).items()))] += 1
-                fixed.update(last)
-                rows = [(s, pairs, n) for (s, pairs), n in fixed.items()]
-                plan = sparse_plan.decode(cp, sparse_plan.payload(cp, rows))
-                tick()
-                if is_cancelled():
-                    raise Stop("cancelled")
-                stats.update(stop="complete", tail_attempts=trial + 1, rows=len(rows))
-                return plan
+        plan = _finish(cp, capacities, widths, slack, carry, pool, fixed, rng, tick, stats)
+        if batch and plan and objectives[-1] == "distinct_patterns" and not is_cancelled():
+            detail = stats["batch"] = {"baseline": len(plan.rows)}
+            try:
+                trial = _batch(cp, seed, capacities, widths, slack, tick, detail)
+                if trial and len(trial.rows) < len(plan.rows):
+                    plan = trial
+                    stats["rows"] = len(plan.rows)
+            except (ValueError, MemoryError, Stop) as exc:
+                detail["stop"] = str(exc) if isinstance(exc, Stop) else "resource_or_admission"
+            detail.setdefault("stop", "incomplete")
+        if plan and is_cancelled():
+            raise Stop("cancelled")
+        return plan
     except (ValueError, MemoryError, Stop) as exc:
         stats["stop"] = str(exc) if isinstance(exc, Stop) else "resource_or_admission"
     finally:
