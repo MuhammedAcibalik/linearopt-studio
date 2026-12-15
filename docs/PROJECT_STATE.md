@@ -1,5 +1,7 @@
 # LinearOpt Studio — Proje Durumu
 
+AMI v2 tam teknik yeterlilik kararı NO-GO. Tekil maliyet kayıpları ve korunamayan desen kazanımları var. R3 teknik referans, A varsayılan, Exact Support OPEN, TASK 020 ertelenmiş ve üretim NO-GO. [Karar ve kanıt dizini](program/AMI_QUALIFICATION.md)
+
 AMI araştırması yalnız yerel `k-ami-v1` ve `k-ami-v2` kiplerinde tam örtü, sıralı imza kanıtları ve sabit satın almada parti yapımını ölçüyor. R3 teknik referansı ve A varsayılanı korunuyor. Üretim NO-GO, TASK 020 ertelendi. [Karar ve kanıt dizini](program/AMI_STUDY.md)
 
 TASK 021-R3 araştırma adayı `k-021-r3-v1` sınıf aramasını, tamsayılı plan ve tanık korumasını, süreç ölçümünü birleştirir. A varsayılan, üretim NO-GO ve TASK 020 ertelendi. [Karar ve kanıt dizini](program/TASK_021_R3.md)
