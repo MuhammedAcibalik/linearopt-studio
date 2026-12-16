@@ -474,7 +474,7 @@ jobs:
               python -m pip freeze > /receipts/installed.txt
               unset LINEAROPT_EXACT_RESEARCH_MODE
               failed=0
-              for suite in tests/test_exact_*.py tests/test_task021_r3.py tests/test_ami.py; do
+              for suite in tests/test_exact_*.py tests/test_task021_r3.py tests/test_ami.py tests/test_ami_closure.py; do
                 name=$(basename "$suite" .py)
                 python -m pytest "$suite" -q --tb=short -p no:cacheprovider --junitxml="/receipts/$name.xml" || failed=1
               done
