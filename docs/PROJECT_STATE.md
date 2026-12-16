@@ -1,5 +1,7 @@
 # LinearOpt Studio — Proje Durumu
 
+Matematiksel motorun nihai teknik kabulü NO-GO. Önceki yedi kayıp ve fresh-29 hedefi karşılandı. Başka tekil kalite, koşulsuz sınır ve süre kayıpları sürüyor. Tam seri MATRIX şartı OPEN. R3 teknik referans, A varsayılan, Exact Support OPEN, TASK 020 ertelendi, üretim NO-GO. [Karar ve kanıt dizini](program/AMI_CLOSURE.md)
+
 AMI v2 tam teknik yeterlilik kararı NO-GO. Tekil maliyet kayıpları ve korunamayan desen kazanımları var. R3 teknik referans, A varsayılan, Exact Support OPEN, TASK 020 ertelenmiş ve üretim NO-GO. [Karar ve kanıt dizini](program/AMI_QUALIFICATION.md)
 
 AMI araştırması yalnız yerel `k-ami-v1` ve `k-ami-v2` kiplerinde tam örtü, sıralı imza kanıtları ve sabit satın almada parti yapımını ölçüyor. R3 teknik referansı ve A varsayılanı korunuyor. Üretim NO-GO, TASK 020 ertelendi. [Karar ve kanıt dizini](program/AMI_STUDY.md)
