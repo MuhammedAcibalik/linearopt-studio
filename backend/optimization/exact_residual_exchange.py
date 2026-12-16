@@ -118,7 +118,7 @@ def _consolidate(rows, widths, budget, is_cancelled, *, parity_index=False, stat
 
 
 def refine_large(cp, plan, objective, budget, is_cancelled, *, parity_index=False, stats=None, adaptive_moves=False,
-                 work_limited=False, weighted=False):
+                 work_limited=False, weighted=False, repack=False):
     """Improve a residual or support objective without changing stock purchases."""
     width = len(cp["parts"])
     source = plan.rows if isinstance(plan, SparsePlan) else plan
@@ -147,9 +147,24 @@ def refine_large(cp, plan, objective, budget, is_cancelled, *, parity_index=Fals
                     return (mid_m["remnant"] * 2 == left_m["remnant"] + right_m["remnant"]
                             and mid_m["scrap"] * 2 == left_m["scrap"] + right_m["scrap"])
 
+        if repack:
+            from .support_repack import capped_batches
+
+            batch = capped_batches(cp, rows, budget, is_cancelled)
+            if batch and not is_cancelled():
+                if stats is not None:
+                    stats.update(work=budget.work, stop="capped_batches", input_support=len(rows), output_support=len(batch))
+                return decode(cp, payload(cp, [(s, shape, q) for (s, shape), q in batch.items()]))
         changed = _consolidate(rows, widths, budget, is_cancelled, parity_index=parity_index, stats=stats,
                                adaptive_moves=adaptive_moves, preserve_remnant=preserve_remnant, work_limited=work_limited,
                                weighted=weighted)
+        if repack and preserve_remnant is None and not is_cancelled():
+            from .support_repack import absorb_pairs
+
+            moves, reason = absorb_pairs(cp, rows, budget, is_cancelled)
+            changed |= moves > 0
+            if stats is not None:
+                stats.update(absorbed=moves, absorption_stop=reason, work=budget.work)
     else:
         changed = _redistribute_remnants(cp, rows, widths, budget, is_cancelled) if cp["rules"]["rmin"] else False
     if changed and len(rows) <= MAX_SPARSE_ROWS and not is_cancelled():

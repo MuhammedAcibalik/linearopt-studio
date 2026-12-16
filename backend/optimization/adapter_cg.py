@@ -21,6 +21,19 @@ def version():
     return f"highs-cg/{h.versionMajor()}.{h.versionMinor()}.{h.versionPatch()}"
 
 
+def _closure():
+    from .solver_process import CLOSURE_MODE, exact_research_mode
+    return exact_research_mode() == CLOSURE_MODE
+
+
+def _native_limit(model, remaining, cumulative):
+    # HiGHS measures time_limit against the lifetime run clock of this
+    # instance. Setup and all prior calls already consumed external time.
+    elapsed = model.getRunTime() if cumulative else 0.
+    model.setOptionValue("time_limit", float(elapsed + remaining))
+    return elapsed
+
+
 def _kinds(cp):
     kinds = []
     for o in cp["objectives"]:
@@ -185,23 +198,37 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
                      and not cp["constraints"] and 64 <= len(parts) <= 512 and all(p["material"] == stocks[0]["material"]
                      and p["d"] >= stocks[0]["C"] // p["w"] for p in parts))
     committed = None
+    closure = _closure()
+    if closure and staged:
+        from .purchase_pricing import density_orders, price
+
+        stats["seed_digest"] = hashlib.sha256(repr(seed_columns).encode()).hexdigest()
+        stats["pricing_exit"] = "round_limit"
+        stats["native_lp"] = []
     for _ in range(work_rounds or MAX_ITER):
         remaining = deadline - time.monotonic()
         if remaining <= 0.001:
+            if closure and staged:
+                stats["pricing_exit"] = "outer_deadline"
             break
         if "first_lp_ready_s" not in stats:
             stats["first_lp_ready_s"] = round(time.monotonic() - started, 4)
-        h.setOptionValue("time_limit", float(remaining))
+        spent = _native_limit(h, remaining, closure)
         h.run()
+        if closure and staged:
+            stats["native_lp"].append((len(cols), spent, remaining, h.getRunTime(),
+                                       h.modelStatusToString(h.getModelStatus()), h.getInfo().simplex_iteration_count))
         if work_rounds is not None:
             stats["simplex_iterations"] = stats.get("simplex_iterations", 0) + h.getInfo().simplex_iteration_count
         sol = h.getSolution()
         if h.getModelStatus() != highspy.HighsModelStatus.kOptimal or not sol.value_valid or not sol.dual_valid:
+            if closure and staged:
+                stats["pricing_exit"] = "no_optimal_lp"
             break
         dual = list(sol.row_dual)
         y, x, obj = dual[:len(parts)], list(sol.col_value), h.getInfo().objective_function_value
         stats["lp_solves"] += 1
-        if snapshots is not None:
+        if snapshots is not None and not (closure and staged):
             snapshots.append((len(cols), x))
         if fast_pool:
             added = 0
@@ -214,6 +241,7 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
                 stats["batch_columns"] = stats.get("batch_columns", 0) + added
                 continue
         pending = []
+        orders = density_orders(cp, y) if closure and staged else None
         inexact_before = stats.get("inexact_prices", 0)
         complete = True
         for s_idx, stock in enumerate(stocks):
@@ -225,7 +253,12 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
             if staged:
                 options["node_limit"] = nodes[s_idx]
             try:
-                upper, exact, col = _price(cp, y, s_idx, stock["material"] not in protected, **options)
+                offer = None
+                if orders is not None and stock["material"] not in protected:
+                    offer = price(orders.get(stock["material"], ()), stock["C"], len(parts), nodes[s_idx], checkpoint)
+                if offer is None:
+                    offer = _price(cp, y, s_idx, stock["material"] not in protected, **options)
+                upper, exact, col = offer
             except Stop:
                 complete = False
                 break
@@ -255,9 +288,17 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
                                              stats.get("inexact_prices", 0) - inexact_before))
                 if complete:
                     committed = y, x, obj
+                    if closure:
+                        stats["priced_columns"] = len(cols)
+                        if snapshots is not None:
+                            snapshots.append((len(cols), x))
             if not complete:
+                if closure and staged:
+                    stats["pricing_exit"] = "partial_scan"
                 break
         if not pending:
+            if closure and staged:
+                stats["pricing_exit"] = "no_new_column"
             break
         for column, entries in pending:
             seen.add(column)
@@ -270,6 +311,8 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
         else:
             # A partial price scan cannot supply a committed dual.
             y = None
+            if closure:
+                x = obj = None
     stats["columns"] = len(cols)
     # A deadline may occur after adding columns but before another LP solve.
     # Zero-padding is a feasible old restricted-master primal, not a new optimum.
@@ -443,8 +486,18 @@ def _restricted_ip(cp, kind, cols, time_limit, stats=None, *, recovery_end=None,
         values = _master_start(cp, cols, warm_start, deadline)
         accepted = (values is not None and h.setSolution(num_cols, np.arange(num_cols, dtype=np.int32),
                                                          np.array(values, dtype=np.float64)) == highspy.HighsStatus.kOk)
+        if accepted and _closure():
+            from .exact_master_r3 import NativeStartObservation
+            observer = NativeStartObservation(h)
         if stats is not None:
             stats["purchase_master_warm_start"] = accepted
+    if stats is not None and "component" in stats and _closure():
+        digest = hashlib.sha256()
+        for col in cols:
+            if time.monotonic() >= deadline:
+                return None
+            digest.update(repr(col).encode())
+        stats["master_digest"] = digest.hexdigest()
     remaining = deadline - time.monotonic()
     if transition is not None:
         remaining -= min(.035, max(0., remaining) * .12)
@@ -453,7 +506,9 @@ def _restricted_ip(cp, kind, cols, time_limit, stats=None, *, recovery_end=None,
         stats["integer_master_columns"] = num_cols
     if remaining <= 0.001:
         return None
-    h.setOptionValue("time_limit", float(remaining))
+    spent = _native_limit(h, remaining, _closure() and bool(offset))
+    if stats is not None and _closure():
+        stats.update(master_clock_before=spent, master_remaining=remaining)
     solving = time.monotonic()
     with observer if observer is not None else nullcontext():
         h.run()
@@ -688,6 +743,16 @@ def _staged_master(cp, cols, snapshots, ledger, rounded, end, stats, features, p
         if len(snapshots) > 1:
             size, values = snapshots[-2]
             checkpoint(_round(cp, cols[:size], values, min(end, time.monotonic() + .04)), "prefix")
+        # Never perturb the established terminal master seed with
+        # speculative older roundings once its scan has closed the pool.
+        if _closure() and stats.get("priced_columns", len(cols)) < len(cols) and len(snapshots) > 2:
+            # An improved fractional master can have a worse integer rounding.
+            # Keep a bounded suffix of complete prices under the same deadline.
+            cutoff = min(end, time.monotonic() + .09)
+            for size, values in list(snapshots)[:-2][::-2]:
+                if time.monotonic() >= cutoff:
+                    break
+                checkpoint(_round(cp, cols[:size], values, cutoff), "priced_prefix")
         if ledger.best:
             checkpoint(reallocate(cp, ledger.best.plan, min(end, time.monotonic() + .04)), "rounding_alloc")
         if len({p["material"] for p in cp["parts"]}) <= 8:
@@ -795,7 +860,7 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False,
         and u["avail"] is None and s["cost"] * u["C"] < u["cost"] * s["C"]
         for s in cp["stocks"] for u in cp["stocks"])
     if deterministic or purchase_master:
-        snapshots = deque(maxlen=3)
+        snapshots = deque(maxlen=16 if staged and _closure() else 3)
     if deterministic or "ledger" in purchase_features:
         from .exact_portfolio import Ledger
 
@@ -991,6 +1056,11 @@ def _solve(cp, time_limit, incumbent, *, work_rounds=None, quality_primal=False,
                         break
         stats["cost_recovery_s"] = round(time.monotonic() - started, 4)
         stats["cost_recovery_applied"] = applied
+        if staged and applied and persist and _closure():
+            try:
+                persist(ledger.best.plan)
+            except (OSError, MemoryError, ValueError, exact_plan_guard.PlanStop):
+                stats["checkpoint_write_failed"] = True
     if ledger is not None and "ledger" in purchase_features:
         stats.update(purchase_candidate_checks=ledger.checks, purchase_retained_stage=ledger.source)
     return {"status": "feasible" if plan else "unknown", "plan": plan, "levels_proven": 0, "duals": duals,

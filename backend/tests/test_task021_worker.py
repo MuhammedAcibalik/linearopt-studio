@@ -53,7 +53,7 @@ def test_task021_worker_rollback_and_revision(api, store):
                     assert result["status"] == "GLOBAL_OPTIMAL"
                     kinds = [c["format"] for c in result["certification"]["certificates"]]
                     assert "ordered-pattern/v1" in kinds
-                    assert ("ordered-marginals/v1" in kinds) == (engine == sp.EXACT_AMI2_RESEARCH_MODE)
+                    assert ("ordered-marginals/v1" in kinds) == (engine in sp.MARGINAL_RESEARCH_MODES)
                 elif engine in (sp.EXACT_021_RESEARCH_MODE, *sp.TIMED_RESEARCH_MODES):
                     assert result["status"] == "GLOBAL_OPTIMAL"
                     assert result["strategy"]["balanced_fill"]["joins"] == 1

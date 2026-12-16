@@ -15,7 +15,7 @@ from .patterns import PatternLimit, enumerate_patterns
 from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE,
                              EXACT_P03_RESEARCH_MODE, EXACT_P04_RESEARCH_MODE, EXACT_P04R_RESEARCH_MODE,
                              EXACT_P04R2_RESEARCH_MODE, EXACT_P06_RESEARCH_MODE, EXACT_P06R_RESEARCH_MODE,
-                             EXACT_021_RESEARCH_MODE, EXACT_021R2_RESEARCH_MODE, AMI_RESEARCH_MODES, EXACT_AMI2_RESEARCH_MODE,
+                             EXACT_021_RESEARCH_MODE, EXACT_021R2_RESEARCH_MODE, AMI_RESEARCH_MODES, MARGINAL_RESEARCH_MODES, CLOSURE_MODE,
                              RETENTION_RESEARCH_MODES, TIMED_RESEARCH_MODES,
                              UNIFIED_RESEARCH_MODES,
                              INDUSTRIAL_RESEARCH_MODES, AFFINE_RESEARCH_MODES,
@@ -329,7 +329,8 @@ def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_suppo
         plan = refine_large(cp, best["plan"], cp["objectives"][level], phase, is_cancelled,
                             parity_index=parity_support, adaptive_moves=adaptive_moves, stats=stats,
                             work_limited=proof is None,
-                            weighted=proof is None and exact_research_mode() in RETENTION_RESEARCH_MODES)
+                            weighted=proof is None and exact_research_mode() in RETENTION_RESEARCH_MODES,
+                            repack=proof is None and exact_research_mode() == CLOSURE_MODE)
         if plan is not None and time.monotonic() < search_end and not is_cancelled():
             pub, report, key = _evaluate(cp, plan)
             if key is not None and key[:level] == best["key"][:level] and key[level] < best["key"][level]:
@@ -602,7 +603,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
 
                 fill_stats["route"] = "fixed_purchase"
                 inc = exact_residual_fill.propose(cp, early_candidate["plan"], min(end, started + 2.5),
-                                                  is_cancelled, fill_stats, batch=research_mode == EXACT_AMI2_RESEARCH_MODE)
+                                                  is_cancelled, fill_stats, batch=research_mode in MARGINAL_RESEARCH_MODES)
                 res["timings"]["residual_fill_s"] = time.monotonic() - started
             else:
                 from . import exact_balanced_fill
@@ -740,7 +741,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                 res["timings"]["best_incumbent_s"] = elapsed
                 on_event({"stage": "INCUMBENT", "message": "Verified pattern incumbent", "objective": list(key)})
             proof = certification.ordered_proof(cp, initial, key, end, is_cancelled,
-                                               marginal=research_mode == EXACT_AMI2_RESEARCH_MODE)
+                                               marginal=research_mode in MARGINAL_RESEARCH_MODES)
         except certification.Uncertified as exc:
             res["timings"]["ordered_stop"] = str(exc)
         else:
