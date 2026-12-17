@@ -118,7 +118,7 @@ def _consolidate(rows, widths, budget, is_cancelled, *, parity_index=False, stat
 
 
 def refine_large(cp, plan, objective, budget, is_cancelled, *, parity_index=False, stats=None, adaptive_moves=False,
-                 work_limited=False, weighted=False, repack=False):
+                 work_limited=False, weighted=False, repack=False, accept_batch=None):
     """Improve a residual or support objective without changing stock purchases."""
     width = len(cp["parts"])
     source = plan.rows if isinstance(plan, SparsePlan) else plan
@@ -150,11 +150,25 @@ def refine_large(cp, plan, objective, budget, is_cancelled, *, parity_index=Fals
         if repack:
             from .support_repack import capped_batches
 
-            batch = capped_batches(cp, rows, budget, is_cancelled)
+            compare_full = (accept_batch is not None and cp["rules"]["rmin"] > 0
+                            and any(o in cp["objectives"] for o in ("scrap_length", "reusable_remnant")))
+            batch = capped_batches(cp, rows, budget, is_cancelled, compare_full_key=compare_full)
             if batch and not is_cancelled():
+                # A lower support is only a proposal. The hub can reject it
+                # without losing the original rows or resetting this budget.
+                try:
+                    proposal = decode(cp, payload(cp, [(s, shape, q) for (s, shape), q in batch.items()]))
+                except ValueError:
+                    proposal = None
+                if proposal is not None and (accept_batch is None or accept_batch(proposal)):
+                    if stats is not None:
+                        stats.update(work=budget.work, stop="capped_batches", input_support=len(rows), output_support=len(batch))
+                    return proposal
                 if stats is not None:
-                    stats.update(work=budget.work, stop="capped_batches", input_support=len(rows), output_support=len(batch))
-                return decode(cp, payload(cp, [(s, shape, q) for (s, shape), q in batch.items()]))
+                    stats["batch_rejected"] = True
+                if is_cancelled():
+                    return None
+                budget.tick(0)
         changed = _consolidate(rows, widths, budget, is_cancelled, parity_index=parity_index, stats=stats,
                                adaptive_moves=adaptive_moves, preserve_remnant=preserve_remnant, work_limited=work_limited,
                                weighted=weighted)

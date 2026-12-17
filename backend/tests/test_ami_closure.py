@@ -149,3 +149,389 @@ def test_closure_is_local_and_rollback_rechecks_hash_and_proof(monkeypatch):
     bad["certification"]["certificates"][-1]["canonical_hash"] = "0" * 64
     with pytest.raises(certification.Uncertified):
         certification.verify_result(cp, bad)
+
+
+def _residual_case(widths, threshold, *, cross_pairs=False):
+    cp = canonical(dict(stocks=[dict(code="S", length_mm=12, quantity=4)],
+                        parts=[dict(code=str(i), length_mm=w, quantity=2) for i, w in enumerate(widths)],
+                        constraints=[dict(type="max_pieces_per_pattern", value=2)],
+                        rules=dict(min_remnant_mm=threshold),
+                        objectives=["reusable_remnant", "stock_count", "distinct_patterns"]))
+    plan = [(0, tuple(2 * int(i == j) for i in range(4)), 1) for j in range(4)]
+    if cross_pairs:
+        plan = [(0, tuple(int(i in (j, k)) for i in range(4)), 1)
+                for j in (0, 1) for k in (2, 3)]
+    pub, report, key = hub._evaluate(cp, plan)
+    assert report["valid"]
+    return cp, dict(solver="constructive", plan=plan, published=pub, report=report, key=key)
+
+
+def test_batch_can_improve_earlier_goal_but_cannot_override_a_proof(monkeypatch):
+    monkeypatch.setenv(sp.EXACT_RESEARCH_ENV, sp.CLOSURE_MODE)
+    cp, previous = _residual_case((6, 6, 4, 4), 4, cross_pairs=True)
+    assert previous["key"] == (0, 4, 4)
+    candidate, proof = hub._refine_residual(cp, previous, None, float("inf"), lambda: False,
+                                            protect_support=True, parity_support=True)
+    assert proof is None and candidate["key"] == (-800, 4, 2)
+    assert hub._evaluate(cp, candidate["plan"])[2] == candidate["key"]
+    with pytest.raises(certification.Uncertified, match="contradicts_proven_prefix"):
+        hub.finalize(cp, [previous], dict(strategy={}, timings={}, diagnostics=[]), search_first=True,
+                     protect_support=True, parity_support=True, is_cancelled=lambda: False,
+                     residual_end=float("inf"), retained_proof=(previous["key"], {"levels_proven": 1}))
+
+
+def test_worse_batch_resumes_original_rows_and_shares_work(monkeypatch):
+    monkeypatch.setenv(sp.EXACT_RESEARCH_ENV, sp.CLOSURE_MODE)
+    cp, previous = _residual_case((6, 5, 4, 4), 2)
+    old = deepcopy(previous)
+    stats = {}
+    candidate, proof = hub._refine_residual(cp, previous, None, float("inf"), lambda: False,
+                                            protect_support=True, parity_support=True, stats=stats)
+    assert previous == old and previous["key"] == (-1000, 4, 4)
+    # The rejected 6+5 / 4+4 pairing yields only 8 units. The fallback
+    # pairs 6+4 and 5+4 twice each, retaining all 10 units with two setups.
+    assert candidate["key"] == (-1000, 4, 2) and proof is None
+    assert stats["batch_rejected"] and stats["moves"] == 2 and 0 < stats["work"] <= 200_000
+    assert hub._refine_residual(cp, previous, None, float("inf"), lambda: True,
+                                protect_support=True) == (previous, None)
+
+
+def test_mixed_radix_quota_digit_and_independent_marginals():
+    # The only short stock patterns are B, C and CC. Long stock admits
+    # all one- and two-piece assignments except AA and AB.
+    cp = canonical(dict(stocks=[dict(code="S", length_mm=6, quantity=4, unit_cost=1),
+                                dict(code="T", length_mm=10, quantity=9, unit_cost=5)],
+                        parts=[dict(code=c, length_mm=w, quantity=d) for c, w, d in
+                               (("A", 7, 3), ("B", 5, 5), ("C", 3, 6))],
+                        constraints=[dict(type="max_pieces_per_pattern", value=2)],
+                        rules=dict(min_remnant_mm=3),
+                        objectives=["stock_count", "material_cost", "reusable_remnant", "distinct_patterns"]))
+    keys = []
+    for b, c, cc in product(range(5), repeat=3):
+        short = b + c + cc
+        if short > 4:
+            continue
+        for ac, bb, bc, cc2 in product(range(4), range(3), range(6), range(4)):
+            singles = (3 - ac, 5 - b - bb * 2 - bc, 6 - c - cc * 2 - ac - bc - cc2 * 2)
+            long = ac + bb + bc + cc2 + sum(singles)
+            if min(singles) < 0 or long > 9:
+                continue
+            retained = 3 * c + 4 * cc2 + sum(n * w for n, w in zip(singles, (3, 5, 7)))
+            support = sum(n > 0 for n in (b, c, cc, ac, bb, bc, cc2, *singles))
+            keys.append((short + long, 100 * (short + 5 * long), -100 * retained, support))
+    key, rows = certification.ordered_optimum(cp, None, None, trace=True)
+    assert key == min(keys) == hub._evaluate(cp, list(rows))[2]
+    minima = tuple(map(min, zip(*keys)))
+    assert minima != key and certification.ordered_optimum(cp, None, None, marginal=True) == (minima, ())
+    checked = certification.ordered_proof(cp, certification.initial_proof(cp), key, None, None, marginal=True)
+    assert checked["levels_proven"] == len(key)
+    assert checked["unconditional_bounds"] == dict(zip(cp["objectives"], minima))
+    with pytest.raises(certification.ValidationInterrupted):
+        certification.ordered_optimum(cp, None, lambda: True, marginal=True)
+
+
+def test_bounded_split_keeps_every_ordered_disjoint_join():
+    from itertools import combinations
+    from optimization.exact_balanced_fill import _fixed_suffixes
+
+    # Compare the full ordered list, including ties, against direct enumeration.
+    widths = [33, 27, 27, 26, 23, 21, 21, 19, 12, 10, 7, 7]
+    for size, cap in product(range(3, 9), (49, 82, 103, 121)):
+        half = size // 2
+        prefixes = list(combinations(range(len(widths)), half))
+        def joined(suffixes):
+            return [(x, y) for y, v in suffixes for x in prefixes
+                    if x[-1] < y[0] and sum(widths[i] for i in x) + v == cap]
+        full = ((s, sum(widths[i] for i in s))
+                for s in combinations(range(half, len(widths)), size - half))
+        assert joined(_fixed_suffixes(widths, half, size, cap, lambda: None)) == joined(full)
+
+
+def test_wide_density_path_keeps_column_order_and_dynamic_fallback():
+    widths = [20201, 20200, 12351, 14007, 15001, 8809, 3017, 15001, 13709, 11009]
+    dual = [31, 30, 21, 17, 25, 12, 6, 25, 23, 19]
+    demand = [50] * len(widths)
+    cp = dict(parts=[dict(material="steel", w=w, d=d) for w, d in zip(widths, demand)])
+    order = purchase_pricing.density_orders(cp, dual)["steel"]
+    for cap, limit in product((31001, 123001), (1, 7, 4096, 20000)):
+        expected = bounds.knapsack_upper([p * bounds.DUAL_SCALE for p in dual], widths,
+                                         demand, cap, node_limit=limit, fast_search=True, fast_dp=True)
+        assert purchase_pricing.price(order, cap, len(dual), limit, lambda: None) == (
+            expected[0] / bounds.DUAL_SCALE, *expected[1:])
+    assert purchase_pricing.price([(11, 11, 0, 9999), (9, 9, 1, 9999)], 79001, 2, 20000, lambda: None) is None
+    assert purchase_pricing.price(order, 2000000, len(dual), 20000, lambda: None) is None
+
+
+def test_sparse_construct_keeps_dense_geometry_and_identity():
+    from optimization import exact_s_primal
+
+    cp = canonical(dict(stocks=[dict(code="S", length_mm=15, quantity=1),
+                                dict(code="T", length_mm=11, quantity=10)],
+                        parts=[dict(code=str(i), length_mm=3 + i % 2, quantity=2) for i in range(6)],
+                        rules=dict(kerf_mm=1, min_remnant_mm=2), objectives=["stock_count"]))
+    dense = exact_s_primal.construct(cp)
+    sparse = exact_s_primal.construct(cp, sparse=True)
+    assert hub._evaluate(cp, dense) == hub._evaluate(cp, sparse)
+    assert hub._solution_hash(dense) == hub._solution_hash(sparse)
+    assert exact_s_primal.construct(cp, sparse=True, work_limit=1) is None
+
+
+def test_unreachable_depth_keeps_primal_without_exhaustion(monkeypatch):
+    from optimization import exact_engine
+
+    cp = canonical(dict(stocks=[dict(code="S", length_mm=10)],
+                        parts=[dict(code="A", length_mm=6, quantity=7)], objectives=["stock_count"]))
+    monkeypatch.setattr(exact_engine, "STACK_STATE_BYTES", 2 * 4352)
+    result = exact_engine.solve(cp, 1, skip_unreachable_leaves=True)
+    assert result["stop_reason"] == "search_state_budget" and result["nodes"] == 0
+    assert result["status"] == "feasible" and result["levels_proven"] == 0
+    assert hub._evaluate(cp, result["plan"])[2] == (7,)
+
+
+@pytest.mark.parametrize("primary", ["material_cost", "total_stock_length"])
+def test_terminal_two_bar_split_respects_quota_and_full_key(primary):
+    from optimization.exact_purchase_r2 import repair
+
+    cp = canonical(dict(stocks=[dict(code="L", length_mm=12, unit_cost=5, quantity=1),
+                                dict(code="S", length_mm=10, unit_cost=3, quantity=2)],
+                        parts=[dict(code="A", length_mm=6, quantity=2), dict(code="B", length_mm=2, quantity=4)],
+                        constraints=[dict(type="max_pieces_per_pattern", value=4)],
+                        rules=dict(min_remnant_mm=2),
+                        objectives=[primary, "reusable_remnant", "scrap_length", "stock_count"]))
+    old = [(0, (2, 0), 1), (1, (0, 4), 1)]
+    _, _, key = hub._evaluate(cp, old)
+    assert key == ((800 if primary == "material_cost" else 2200), -200, 0, 2)
+    # No single transfer or one-for-one swap frees exactly two units.
+    stats = {}
+    result = hub._terminal_purchase(cp, dict(solver="exact", plan=old, key=key, reported_levels=3),
+                                    float("inf"), lambda: False, stats)
+    assert result["key"] == ((600 if primary == "material_cost" else 2000), 0, 0, 2)
+    assert result["report"]["valid"] and result["plan"].rows == ((1, ((0, 1), (1, 2)), 2),)
+    assert "reported_levels" not in result and result["levels"] == 0
+    assert stats["retained"] and stats["repacked_bars"] == 1 and stats["work"] <= 200_000
+    for opts, reason in ((dict(work_limit=1), "work_limit"), (dict(is_cancelled=lambda: True), "cancelled")):
+        unchanged, info = repair(cp, old, float("inf"), terminal=True, **opts)
+        assert unchanged is old and info["stop"] == reason
+    cp["stocks"][1]["avail"] = 1
+    assert repair(cp, old, float("inf"), terminal=True)[0] is old
+
+
+def test_retained_bounds_are_scoped_and_fail_closed():
+    goals = ["stock_count", "material_cost", "distinct_patterns"]
+    retained = ((3, 80, 3), dict(levels_proven=1, unconditional_bounds={"distinct_patterns": 2},
+                                conditional_bounds=[dict(prefix=[3], lower=60, objective="material_cost")]))
+    with pytest.raises(certification.Uncertified, match="contradicts_lower_bound"):
+        hub._check_proven_prefix((3, 80, 1), retained, goals)
+    with pytest.raises(certification.Uncertified, match="contradicts_conditional_bound"):
+        hub._check_proven_prefix((3, 55, 3), retained, goals)
+    hub._check_proven_prefix((4, 55, 3), retained, goals)
+    hub._check_proven_prefix((3, 60, 2), retained, goals)
+
+
+def test_marginal_interruption_never_invents_component_bounds(monkeypatch):
+    cp = canonical(dict(stocks=[dict(code="S", length_mm=30, quantity=4, unit_cost=1),
+                                dict(code="L", length_mm=45, unit_cost=7)],
+                        parts=[dict(code="A", length_mm=15, quantity=14)],
+                        objectives=["stock_count", "material_cost", "distinct_patterns"]))
+    key, rows = certification.ordered_optimum(cp, None, None, trace=True)
+    assert hub._evaluate(cp, list(rows))[2] == key
+    initial = certification.initial_proof(cp)
+    original = certification.check_certificate
+
+    def interrupt(problem, witness, *args, **kwargs):
+        if witness["format"] == "ordered-marginals/v1":
+            raise certification.ValidationInterrupted("INCOMPLETE", "certificate_deadline")
+        return original(problem, witness, *args, **kwargs)
+
+    monkeypatch.setattr(certification, "check_certificate", interrupt)
+    proof = certification.ordered_proof(cp, initial, key, None, None, marginal=True)
+    assert proof["levels_proven"] == len(key)
+    assert proof["rejected_evidence"] == ["certificate_deadline"]
+    assert not any(c["format"] == "ordered-marginals/v1" for c in proof["certificates"])
+    checked = certification.evaluate_certificates(cp, proof["certificates"], key)
+    assert checked["unconditional_bounds"] == proof["unconditional_bounds"]
+
+
+@pytest.mark.parametrize("cid", ["a" * 64, "", "not-an-owned-container"])
+def test_smoke_timeout_is_terminal_and_cleanup_uses_only_the_invocation_id(monkeypatch, cid):
+    from pathlib import Path
+    import subprocess
+    from scripts import smoke_managed_images as smoke
+
+    calls = []
+
+    def transport(*args, **kwargs):
+        calls.append(args)
+        if args[0] == "run":
+            assert kwargs["timeout"] == 30 and "--pull=never" in args
+            assert args[args.index("--network") + 1] == "none"
+            assert "solver.solve(cp, 3)" in args[-1]
+            compile(args[-1], "native-probe", "exec")
+            if cid:
+                Path(args[args.index("--cidfile") + 1]).write_text(cid)
+            raise subprocess.TimeoutExpired("docker", 30, output=b"probe:python\nprobe:imports\nprobe:solve\n")
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(smoke, "docker", transport)
+    with pytest.raises(RuntimeError, match="last marker=solve"):
+        smoke.check_native("local-worker", "adapter_highs")
+    assert calls[0][0] == "run"
+    assert calls[1:] == ([("rm", "-f", cid)] if len(cid) == 64 else [])
+
+
+def test_smoke_stages_are_complete_ordered_and_fail_closed(monkeypatch):
+    from subprocess import CompletedProcess
+    from scripts import smoke_managed_images as smoke
+
+    markers = "".join("probe:" + k + "\n" for k in smoke.NATIVE_STAGES)
+    assert smoke._native_progress(markers) == "verified"
+    for text in ("", "probe:verified\n", markers + markers, markers.split("probe:returned")[0]):
+        monkeypatch.setattr(smoke, "docker", lambda *args, **kw: CompletedProcess(args, 0, stdout=text))
+        with pytest.raises(RuntimeError, match="did not complete"):
+            smoke.check_native("local-worker", "adapter_highs")
+
+
+def test_support_window_keeps_admission_limits_and_prior_modes():
+    cp = dict(parts=[{}] * 80, objectives=["stock_count", "distinct_patterns"])
+    assert hub._reserve_support_window(cp, 90, (100, 90), sp.CLOSURE_MODE)
+    assert not hub._reserve_support_window(cp, 90, (100, 90), sp.EXACT_AMI2_RESEARCH_MODE)
+    assert hub._reserve_support_window(cp, 192, (300, 192), sp.EXACT_AMI2_RESEARCH_MODE)
+    assert not hub._reserve_support_window(cp, 2, (100, 1), sp.CLOSURE_MODE)
+    assert not hub._reserve_support_window(cp, 2049, (3000, 2049), sp.CLOSURE_MODE)
+    cp["parts"] *= 20
+    assert not hub._reserve_support_window(cp, 1000, (1001, 1000), sp.CLOSURE_MODE)
+    cp["objectives"].reverse()
+    assert not hub._reserve_support_window(cp, 90, (90, 100), sp.CLOSURE_MODE)
+
+
+def test_binding_fractional_profit_must_use_general_pricer():
+    # Two copies of weight 4 are the integer maximum at capacity 10,
+    # but cannot fill the fractional relaxation at the first density.
+    order = [(7, 4, 0, 2), (3, 3, 1, 4)]
+    assert purchase_pricing.price(order, 10, 2, 1, lambda: None) is None
+
+
+def test_pair_repartition_matches_physical_assignments():
+    from optimization.exact_purchase_r2 import _split_pair
+
+    widths = (3, 5, 8)
+    a, b = ((0, 2), (2, 1)), ((1, 2), (2, 1))
+    for left, right, cap in product(range(11, 19), range(13, 20), (2, 3, 4)):
+        masks = []
+        for counts in product(range(3), repeat=3):
+            assigned = sum(w * n for w, n in zip(widths, counts))
+            if 1 <= sum(counts) <= cap and 1 <= 6 - sum(counts) <= cap and assigned <= left and 32 - assigned <= right:
+                masks.append(counts)
+        result = _split_pair(a, b, widths, left, right, cap, Budget(float("inf"), 500))
+        assert bool(result) == bool(masks)
+        if result:
+            lrow, rrow = (Counter(dict(row)) for row in result)
+            assert lrow + rrow == Counter({0: 2, 1: 2, 2: 2})
+            assert tuple(lrow[i] for i in range(3)) in masks
+
+
+def test_equal_support_can_strictly_improve_a_prior_remnant_goal(monkeypatch):
+    monkeypatch.setenv(sp.EXACT_RESEARCH_ENV, sp.CLOSURE_MODE)
+    cp, previous = _residual_case((6, 6, 4, 4), 4)
+    mixed = [(0, (1, 0, 1, 0), 2), (0, (0, 1, 0, 1), 2)]
+    pub, report, key = hub._evaluate(cp, mixed)
+    assert report["valid"] and key == (0, 4, 2)
+    previous.update(plan=mixed, published=pub, report=report, key=key)
+    result, proof = hub._refine_residual(cp, previous, None, float("inf"), lambda: False,
+                                         protect_support=True, parity_support=True)
+    assert proof is None and result["key"] == (-800, 4, 2)
+    assert hub._evaluate(cp, result["plan"])[2] == result["key"]
+
+
+@pytest.mark.parametrize("count", [1, 3])
+def test_invalid_batch_resumes_original_rows_without_reset(monkeypatch, count):
+    from optimization import support_repack
+
+    monkeypatch.setenv(sp.EXACT_RESEARCH_ENV, sp.CLOSURE_MODE)
+    cp, previous = _residual_case((6, 5, 4, 4), 2)
+    old = deepcopy(previous)
+
+    def incomplete(cp, rows, budget, cancelled, **kwargs):
+        budget.tick(1000)
+        # One piece is geometrically legal but demand-incomplete. Three
+        # exceed even the individual row admissibility threshold.
+        return Counter({(0, ((0, count),)): 1})
+
+    monkeypatch.setattr(support_repack, "capped_batches", incomplete)
+    stats = {}
+    result, proof = hub._refine_residual(cp, previous, None, float("inf"), lambda: False,
+                                         protect_support=True, parity_support=True, stats=stats)
+    assert previous == old and proof is None and result["key"] == (-1000, 4, 2)
+    assert stats["batch_rejected"] and 1000 < stats["work"] <= 200_000
+    assert hub._evaluate(cp, result["plan"])[2] == result["key"]
+
+
+@pytest.mark.parametrize("quantity,row_width,limit,expected", [
+    (6, 2, 3, 4),  # Three identical rows can fund exactly two triple-to-pair exchanges.
+    (5, 2, 3, 4),  # The remainder cannot be spent again.
+    (2, 2, 3, 2),  # Three references to a signature require three actual bars.
+    (6, 2, 2, 6),  # Geometry alone cannot override the piece-count cap.
+    (4, 1, 2, 2),
+])
+def test_terminal_bar_elimination_counts_physical_repetitions(quantity, row_width, limit, expected):
+    from optimization.exact_purchase_r2 import repair
+
+    cp = canonical(dict(stocks=[dict(code="stock", length_mm=10, quantity=quantity, unit_cost=1)],
+                        parts=[dict(code="a", length_mm=3, quantity=quantity * row_width)],
+                        constraints=[dict(type="max_pieces_per_pattern", value=limit)],
+                        objectives=["material_cost", "stock_count"]))
+    old = [(0, (row_width,), quantity)]
+    assert hub._evaluate(cp, old)[2] == (100 * quantity, quantity)
+    result, stats = repair(cp, old, float("inf"), terminal=True)
+    assert stats["evacuated_bars"] == quantity - expected
+    assert hub._evaluate(cp, result)[2] == (100 * expected, expected)
+    assert old == [(0, (row_width,), quantity)]
+    if quantity == expected:
+        assert result is old
+
+
+def test_terminal_bar_elimination_cannot_borrow_incompatible_capacity():
+    from optimization.exact_purchase_r2 import repair
+
+    cp = canonical(dict(stocks=[dict(code=m, material=m, length_mm=10, quantity=1) for m in ("A", "B")],
+                        parts=[dict(code=m, material=m, length_mm=4, quantity=1) for m in ("A", "B")],
+                        objectives=["total_stock_length"]))
+    old = [(0, (1, 0), 1), (1, (0, 1), 1)]
+    result, stats = repair(cp, old, float("inf"), terminal=True)
+    assert result is old and not stats["evacuated_bars"]
+    assert hub._evaluate(cp, result)[2] == (2000,)
+
+
+def test_affine_prefix_binds_to_verified_post_batch_plan(monkeypatch):
+    from optimization import exact_t_purchase
+
+    monkeypatch.setenv(sp.EXACT_RESEARCH_ENV, sp.CLOSURE_MODE)
+    cp = canonical(dict(stocks=[dict(code="short", length_mm=12, quantity=4, unit_cost=2),
+                                dict(code="long", length_mm=14, unit_cost=4)],
+                        parts=[dict(code=str(i), length_mm=w, quantity=2) for i, w in enumerate((6, 6, 4, 4))],
+                        constraints=[dict(type="max_pieces_per_pattern", value=2)],
+                        rules=dict(min_remnant_mm=4),
+                        objectives=["material_cost", "stock_count", "total_stock_length", "scrap_length",
+                                    "reusable_remnant", "distinct_patterns"]))
+    old = [(1, (1, 0, 1, 0), 2), (1, (0, 1, 0, 1), 2)]
+    pub, report, key = hub._evaluate(cp, old)
+    assert key == (800, 4, 4800, 800, 0, 2)
+    previous = dict(solver="constructive", plan=old, published=pub, report=report, key=key)
+    witness = exact_t_purchase.witness(cp)
+    assert witness
+    certify = certification.certify
+    observed = []
+
+    def observe(problem, final_key, *args, **kwargs):
+        forms = kwargs["affine_conditions"]
+        assert final_key == (800, 4, 4800, 0, -800, 2)
+        assert all(tuple(form["prefix"]) == final_key[:len(form["prefix"])] for form in forms)
+        observed.extend(form["prefix"] for form in forms if form["objective"] == "reusable_remnant")
+        return certify(problem, final_key, *args, **kwargs)
+
+    monkeypatch.setattr(certification, "certify", observe)
+    result = hub.finalize(cp, [previous], dict(strategy={}, timings={}, diagnostics=[], attempts=[], limitations=[]),
+                          search_first=True, protect_support=True, parity_support=True,
+                          purchase_witness=witness, is_cancelled=lambda: False, residual_end=float("inf"))
+    assert observed == [[800, 4, 4800, 0]]
+    assert result["verification"]["valid"]

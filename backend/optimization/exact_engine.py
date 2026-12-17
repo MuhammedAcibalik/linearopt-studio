@@ -166,7 +166,7 @@ def _patterns_with(cp, first, remaining, avail, compatible, deadline):
                 cursor = pos + 1
 
 
-def solve(cp, time_limit, incumbent=None):
+def solve(cp, time_limit, incumbent=None, *, skip_unreachable_leaves=False):
     objectives = cp["objectives"]
     unsupported = [o for o in objectives if o not in SUPPORTED_OBJECTIVES]
     if unsupported or set(cp["constraints"]) - SUPPORTED_CONSTRAINTS:
@@ -304,7 +304,13 @@ def solve(cp, time_limit, incumbent=None):
             del used[choice]
 
     stop_reason = None
-    if best["key"] is None or best["key"] > root_key:
+    if (skip_unreachable_leaves and best["key"] is not None and best["key"] > root_key
+            and root.get("stock_count", 0) > depth_limit):
+        # Each branch places exactly one bar. Even a root-to-leaf path
+        # attaining the volume bound would exceed the stack admission.
+        # Keep the checked fallback. No exhaustion or new bound is claimed.
+        stop_reason = "search_state_budget"
+    elif best["key"] is None or best["key"] > root_key:
         stack = []
         try:
             root_options = options(0)

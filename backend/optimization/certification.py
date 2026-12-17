@@ -14,6 +14,7 @@ from itertools import product
 import os
 import json
 from math import ceil, gcd
+from operator import add
 import time
 from threading import Lock
 
@@ -325,11 +326,32 @@ def ordered_optimum(cp, deadline, is_cancelled, *, trace=False, marginal=False):
         elif candidate < old[0]:
             table[state] = candidate, path
 
+    def dominated(previous, made, used, value):
+        # Only earlier layers with strictly more quota can dominate.
+        for u in range(used):
+            prior = previous.get((made, u))
+            if prior is not None:
+                if marginal:
+                    if all(a <= b for a, b in zip(prior[0], value)):
+                        return True
+                elif prior[0] <= value:
+                    return True
+        return False
+
     patterns = sorted(_patterns(cp, deadline, is_cancelled), key=lambda row: -sum(row[1]))
     demand = tuple(p["d"] for p in cp["parts"])
     goals = cp["objectives"]
-    zero = (0,) * len(demand)
-    labels = {zero: ((0,) * len(goals), ())}
+    # Mixed-radix encoding of *counts*, never of objectives. Component i
+    # occupies a digit in [0, demand[i]]. There are at most 11*12*12
+    # possible vectors in scope. A checked multiplicity cannot carry.
+    strides = []
+    states = 1
+    for d in demand:
+        strides.append(states)
+        states *= d + 1
+    remaining = [[d - (made // stride) % (d + 1) for made in range(states)]
+                 for d, stride in zip(demand, strides)]
+    labels = {0: ((0,) * len(goals), ())}
     work = 0
     for j, stock in enumerate(cp["stocks"]):
         quota = stock["avail"]
@@ -339,29 +361,36 @@ def ordered_optimum(cp, deadline, is_cancelled, *, trace=False, marginal=False):
             if si != j:
                 continue
             _check_work(deadline, is_cancelled)
-            cost = tuple(values.get(o, 0) for o in goals)
             widths = [(i, a) for i, a in enumerate(counts) if a]
+            step = sum(a * strides[i] for i, a in widths)
+            max_q = min(demand[i] // a for i, a in widths)
+            # Fixed setup is paid once for every positive multiplicity.
+            increments = [tuple(1 if o == "distinct_patterns" else q * values[o] for o in goals)
+                          for q in range(1, max_q + 1)]
+            # Different quota labels for identical demand share one limit.
+            limits = [None] * states
             previous = layer
             layer = previous.copy()
             for (made, used), (value, path) in previous.items():
                 _check_work(deadline, is_cancelled)
-                # A less expensive prefix with more quota admits every continuation.
-                if used and any((made, u) in previous and (
-                        all(a <= b for a, b in zip(previous[made, u][0], value)) if marginal
-                        else previous[made, u][0] <= value) for u in range(used)):
+                if used and dominated(previous, made, used, value):
                     if layer[made, used][0] == value:
                         del layer[made, used]
                     continue
-                limit = min((demand[i] - made[i]) // a for i, a in widths)
+                limit = limits[made]
+                if limit is None:
+                    limit = max_q
+                    for i, a in widths:
+                        limit = min(limit, remaining[i][made] // a)
+                    limits[made] = limit
                 if limited:
                     limit = min(limit, quota - used)
                 work += limit + 1
                 if work > 240_000:
                     raise Uncertified("ordered_work_limit")
                 for q in range(1, limit + 1):
-                    dest = (tuple(v + q * a for v, a in zip(made, counts)), used + q if limited else 0)
-                    candidate = tuple(v + (1 if o == "distinct_patterns" else q * c)
-                                      for o, v, c in zip(goals, value, cost))
+                    dest = (made + q * step, used + q if limited else 0)
+                    candidate = tuple(map(add, value, increments[q - 1]))
                     merge(layer, dest, candidate, path + ((si, counts, q),) if trace else ())
                     if len(layer) > 12_000:
                         raise Uncertified("ordered_state_limit")
@@ -369,7 +398,7 @@ def ordered_optimum(cp, deadline, is_cancelled, *, trace=False, marginal=False):
         for (made, _), label in layer.items():
             merge(labels, made, *label)
     _check_work(deadline, is_cancelled)
-    return labels.get(demand, (None, ()))
+    return labels.get(states - 1, (None, ()))
 
 
 def ordered_proof(cp, initial, key, deadline, is_cancelled, *, marginal=False):

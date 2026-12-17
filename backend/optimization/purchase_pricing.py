@@ -1,8 +1,8 @@
 """Private bounded pricing for quota masters. No certification authority."""
 from functools import cmp_to_key
-from math import floor
+from math import floor, gcd
 
-from .bounds import DUAL_SCALE
+from .bounds import DP_WORK, DUAL_SCALE
 
 
 def density_orders(cp, dual):
@@ -31,10 +31,22 @@ def price(order, capacity, width, limit, checkpoint):
     None for the general bounded or dynamic solver. Preserve node order and
     equality pruning because both affect the column at a finite work limit.
     """
+    checkpoint()
     items = [(p, w, i) for p, w, i, d in order if w <= capacity]
-    if limit >= 4096 or not items or any(d < capacity // w for _, w, _, d in order):
+    # Integer coverage alone is insufficient. If demand equals floor(C/w)
+    # with leftover space, the general fractional bound can use the next
+    # density for that space. Preserve its pruning and finite-node ties.
+    if not items or any(w <= capacity and d * w < capacity for _, w, _, d in order):
         return None
     n = len(items)
+    if limit >= 4096:
+        # The general pricer can switch to exact lattice DP or its
+        # equal-density shortcut. Do not change either path or its ties.
+        if capacity // gcd(*(w for _, w, _ in items)) <= min(20000, DP_WORK // n):
+            return None
+        p0, w0, _ = items[0]
+        if all(p * w0 == p0 * w for p, w, _ in items):
+            return None
     # The final sibling has an empty suffix with zero value.
     items.append((0, 1, -1))
     best, choice = 0, ()
@@ -51,7 +63,7 @@ def price(order, capacity, width, limit, checkpoint):
             best, choice = value, path
         if k == n:
             continue
-        profit, weight, _ = items[k]
+        profit, weight, index = items[k]
         if q is None:
             if left * profit <= (best - value) * weight:
                 continue
@@ -62,10 +74,13 @@ def price(order, capacity, width, limit, checkpoint):
                 continue
         if q:
             stack.append((k, left, value, path, q - 1))
-        stack.append((k + 1, left - q * weight, value + q * profit, path + (q,), None))
+            # A zero quantity has no physical occurrence. Avoid copying
+            # every preceding zero when traversing a wide density order.
+            path = path + ((index, q),)
+        stack.append((k + 1, left - q * weight, value + q * profit, path, None))
     checkpoint()
     column = [0] * width
-    for (_, _, i), q in zip(items, choice):
+    for i, q in choice:
         column[i] = q
     exact = nodes <= limit
     upper = best if exact else max(best, capacity * items[0][0] // items[0][1])

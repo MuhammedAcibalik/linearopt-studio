@@ -7,7 +7,7 @@ from . import exact_plan_guard as guard
 DEFAULT_WORK = 12_000_000
 
 
-def construct(cp, deadline=None, *, clock=None, work_limit=DEFAULT_WORK, stats=None):
+def construct(cp, deadline=None, *, clock=None, work_limit=DEFAULT_WORK, stats=None, sparse=False):
     """Return the same complete plan as legacy when neither budget cuts it off.
 
     Ratios are exact and positive capacities permit cross multiplication. Pattern
@@ -111,6 +111,22 @@ def construct(cp, deadline=None, *, clock=None, work_limit=DEFAULT_WORK, stats=N
         decisions += 1
         if len(rows) > guard.MAX_ROWS or len(rows) * len(parts) > guard.MAX_DENSE_CELLS:
             return finish("publication_admission")
+    if sparse:
+        from . import sparse_plan
+
+        # Use the same work charge and the same stock/code identity. Do
+        # not expand each nonzero pattern to a full row just to publish it.
+        work += len(rows) * len(parts)
+        stop = check()
+        if stop:
+            return finish(stop)
+        try:
+            result = sparse_plan.decode(cp, sparse_plan.payload(
+                cp, [(s, pairs, repeat) for (s, pairs), repeat in rows.items()]))
+        except ValueError:
+            return finish("publication_admission")
+        stop = check()
+        return finish(stop) if stop else finish("complete", result)
     rows_dense = []
     for (stock, fill), repetitions in rows.items():
         work += len(parts)

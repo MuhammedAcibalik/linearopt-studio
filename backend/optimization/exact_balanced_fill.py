@@ -5,6 +5,7 @@ bundles of equal load are interchangeable on a bar. Transport equal totals
 across complementary loads without expanding any repetitions. This is a
 restricted primal search. Failure has no proof authority.
 """
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from hashlib import sha256
 from itertools import combinations
@@ -179,7 +180,30 @@ def _live_cover(ids, weights, offers, bars, reach, tick):
     return None
 
 
-def _partition(parts, ids, capacity, slots, tick, *, target=None, stats=None, fixed=False, live=False):
+def _fixed_suffixes(weights, half, size, capacity, tick):
+    """Exclude only impossible joins, retaining combinations() order.
+
+    For suffix starting at i, a disjoint earlier prefix weighs between
+    sum(weights[i-half:i]) and sum(weights[:half]). Exact fill bounds
+    the last suffix weight on both sides. Equal code widths stay distinct.
+    """
+    n = len(weights)
+    negative = [-w for w in weights]
+    largest = sum(weights[:half])
+    smallest = [0] * half + [sum(weights[i-half:i]) for i in range(half, n)]
+    for stem in combinations(range(half, n - 1), size - half - 1):
+        tick()
+        total = sum(map(weights.__getitem__, stem))
+        lo = bisect_left(negative, total + smallest[stem[0]] - capacity, stem[-1] + 1)
+        hi = bisect_right(negative, total + largest - capacity, lo)
+        for j in range(lo, hi):
+            if j > lo:
+                tick()
+            yield (*stem, j), total + weights[j]
+
+
+def _partition(parts, ids, capacity, slots, tick, *, target=None, stats=None, fixed=False, live=False,
+               bounded_join=False):
     """Try an exact cover of one repetition class. All matches stay private.
 
     Split a sorted subset at its middle index. The order test removes both
@@ -250,9 +274,17 @@ def _partition(parts, ids, capacity, slots, tick, *, target=None, stats=None, fi
             if load < capacity:
                 index[capacity - load].append(subset)
         held = comb(len(ids), half)
-        for suffix in combinations(range(half if fixed else 0, len(ids)), size - half):
-            tick()
-            for prefix in index.get(sum(map(weight, suffix)), ()):
+        bounded = (bounded_join and fixed and size - half >= 2
+                   and all(a >= b for a, b in zip(weights, weights[1:])))
+        if bounded:
+            suffixes = _fixed_suffixes(weights, half, size, capacity, tick)
+        else:
+            suffixes = ((s, sum(map(weight, s))) for s in
+                        combinations(range(half if fixed else 0, len(ids)), size - half))
+        for suffix, load in suffixes:
+            if not bounded:
+                tick()
+            for prefix in index.get(load, ()):
                 tick()
                 if prefix and prefix[-1] >= suffix[0]:
                     continue
@@ -324,7 +356,7 @@ def _residual(cp, rows):
     return plan, demand, quota
 
 
-def _portfolio(cp, budget, tick, stats, live=False):
+def _portfolio(cp, budget, tick, stats, live=False, bounded_join=False):
     """Reserve one feasible row count per class before spending any work.
 
     The restricted partition uses a single stock per material. All classes
@@ -385,7 +417,8 @@ def _portfolio(cp, budget, tick, stats, live=False):
                 if route == "stream":
                     found = _stream(parts, ordered, cap, slots, bars, step)
                 elif route == "split":
-                    found = _partition(parts, ids, cap, slots, step, fixed=n == bars * slots and slots <= MAX_BUNDLE + 2)
+                    found = _partition(parts, ids, cap, slots, step, fixed=n == bars * slots and slots <= MAX_BUNDLE + 2,
+                                       bounded_join=bounded_join)
                 else:
                     found = _partition(parts, ordered, cap, slots, step, target=bars, stats=stats, live=live)
             except Stop as exc:
@@ -412,7 +445,8 @@ def _portfolio(cp, budget, tick, stats, live=False):
     raise Stop("class_incomplete")
 
 
-def propose(cp, deadline, is_cancelled, stats, *, partition=False, flexible=False, adaptive=False, live=False):
+def propose(cp, deadline, is_cancelled, stats, *, partition=False, flexible=False, adaptive=False, live=False,
+            bounded_join=False):
     """Return only complete decoded plans. The Hub still verifies geometry."""
     parts = cp["parts"]
     if not parts or cp["objectives"][0] != "stock_count":
@@ -428,7 +462,7 @@ def propose(cp, deadline, is_cancelled, stats, *, partition=False, flexible=Fals
         try:
             if is_cancelled():
                 raise Stop("cancelled")
-            plan = _portfolio(cp, budget, tick, stats, live)
+            plan = _portfolio(cp, budget, tick, stats, live, bounded_join)
             if plan is not None:
                 if monotonic() >= deadline or is_cancelled():
                     raise Stop("interrupted")

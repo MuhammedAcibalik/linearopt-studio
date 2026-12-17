@@ -2,7 +2,9 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
+from tempfile import TemporaryDirectory
 import time
 from uuid import uuid4
 
@@ -34,6 +36,65 @@ def check_rejection(image, env, expected, *command):
     result = docker("run", "--rm", "--network", "none", *SANDBOX, *flags, image, *command, check=False)
     if result.returncode == 0 or expected not in result.stderr:
         raise RuntimeError(f"Managed configuration did not fail closed: {expected}")
+
+
+NATIVE_STAGES = ("python", "imports", "solve", "returned", "verified")
+
+
+def _native_progress(stdout):
+    """Only retain known, ordered stage markers from the isolated probe."""
+    if isinstance(stdout, bytes):
+        stdout = stdout.decode("utf-8", errors="replace")
+    reached = 0
+    for line in (stdout or "").splitlines():
+        if line.startswith("probe:"):
+            if reached == len(NATIVE_STAGES) or line != "probe:" + NATIVE_STAGES[reached]:
+                return "invalid"
+            reached += 1
+    return NATIVE_STAGES[reached - 1] if reached else "no_marker"
+
+
+def check_native(worker, module):
+    """Keep one cold, isolated invocation and the original 30-second envelope."""
+    program = f"""
+print('probe:python', flush=True)
+from optimization import {module} as solver
+from optimization.canonical import ProblemIn, canonicalize
+from optimization import hub
+print('probe:imports', flush=True)
+cp = canonicalize(ProblemIn(
+    stocks=[dict(code='S',length_mm=100)],
+    parts=[dict(code='P',length_mm=49,quantity=4)],
+    objectives=['stock_count'],
+))
+print('probe:solve', flush=True)
+result = solver.solve(cp, 3)
+print('probe:returned', flush=True)
+if hub._evaluate(cp, result['plan'])[2] != (2,):
+    raise RuntimeError("Independent primal verification failed")
+print('probe:verified', flush=True)
+"""
+    with TemporaryDirectory(prefix="linearopt-native-") as directory:
+        cid = Path(directory) / "container.id"
+        try:
+            result = docker("run", "--pull=never", "--rm", "--cidfile", str(cid),
+                            "--network", "none", "--memory", "2g", "--cpus", "1", *SANDBOX,
+                            worker, "python", "-c", program, timeout=30)
+        except subprocess.TimeoutExpired as exc:
+            # Timeout kills the CLI, not necessarily the daemon's container.
+            # Clean up only the exact ID written by this invocation.
+            cleanup = "no_id"
+            try:
+                identity = cid.read_text(encoding="ascii").strip() if cid.exists() else ""
+                if re.fullmatch("[0-9a-f]{64}", identity):
+                    removed = docker("rm", "-f", identity, check=False, timeout=10)
+                    cleanup = "removed" if removed.returncode == 0 else "unconfirmed"
+            except (OSError, UnicodeError, subprocess.SubprocessError):
+                cleanup = "unconfirmed"
+            stage = _native_progress(exc.stdout)
+            raise RuntimeError(f"{module} timed out after 30s, last marker={stage}, cleanup={cleanup}") from None
+        if _native_progress(result.stdout) != "verified":
+            raise RuntimeError(f"{module} did not complete all independent check stages")
 
 
 def verify(prefix):
@@ -101,20 +162,8 @@ for name in ("infocmp", "mount", "umount", "nsenter"):
         check_rejection(attempt, {}, "Hard job isolation is unavailable; managed attempt blocked", str(uuid4()))
         checked.append("managed_roles_fail_closed_before_database_io")
 
-        fixture = """
-from optimization.canonical import ProblemIn, canonicalize
-from optimization import hub
-cp = canonicalize(ProblemIn(
-    stocks=[{'code':'S','length_mm':100}],
-    parts=[{'code':'P','length_mm':49,'quantity':4}],
-    objectives=['stock_count'],
-))
-result = solver.solve(cp, 3)
-assert hub._evaluate(cp, result['plan'])[2] == (2,)
-"""
         for module in ("adapter_cpsat", "adapter_highs", "adapter_cg", "exact_engine"):
-            docker("run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "1", *SANDBOX, worker,
-                   "python", "-c", f"from optimization import {module} as solver\n" + fixture)
+            check_native(worker, module)
         checked.append("native_solvers_and_independent_primal_check")
         envelope = json.loads(docker(
             "run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "1", *SANDBOX,

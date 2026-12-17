@@ -307,6 +307,18 @@ def _complete(cp, res, started, status, best=None, proof=None, *, deadline=None,
     return res
 
 
+def _reserve_support_window(cp, rows, key, mode):
+    """Reserve inside the existing nominal time, including compact reducible seeds."""
+    from .exact_residual_exchange import MAX_SPARSE_CELLS, MAX_SPARSE_ROWS
+
+    goals = cp["objectives"]
+    width = len(cp["parts"])
+    if (width < 64 or not 1 < rows <= MAX_SPARSE_ROWS or rows * width > MAX_SPARSE_CELLS
+            or "distinct_patterns" not in goals[1:]):
+        return False
+    return rows >= 192 or (mode == CLOSURE_MODE and key[goals.index("distinct_patterns")] > 1)
+
+
 def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_support=False, parity_support=False,
                      adaptive_moves=False, stats=None):
     """Spend bounded time on the first independently unproven residual or support goal."""
@@ -322,15 +334,35 @@ def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_suppo
 
     now = time.monotonic()
     search_end = min(search_end, now + .32)
-    if search_end - now < .12:
+    if search_end - now < .12 or is_cancelled():
+        if stats is not None:
+            stats["stop"] = "insufficient_window" if search_end - now < .12 else "cancelled"
         return best, proof
     phase = Budget(min(search_end - .09, now + .20), 200_000)
+    closure = proof is None and exact_research_mode() == CLOSURE_MODE
+    accepted = None
+
+    def accept_batch(plan):
+        # No fixed face has been certified here. A better earlier objective
+        # is a primal improvement. finalize checks it against retained proofs
+        # outside this optional search's interruption handler.
+        nonlocal accepted
+        if time.monotonic() >= search_end or is_cancelled():
+            return False
+        pub, report, key = _evaluate(cp, plan)
+        if key is None or key >= best["key"] or time.monotonic() >= search_end or is_cancelled():
+            return False
+        accepted = dict(solver="constructive", plan=plan, published=pub, report=report, key=key, levels=0)
+        return True
+
     try:
         plan = refine_large(cp, best["plan"], cp["objectives"][level], phase, is_cancelled,
                             parity_index=parity_support, adaptive_moves=adaptive_moves, stats=stats,
                             work_limited=proof is None,
                             weighted=proof is None and exact_research_mode() in RETENTION_RESEARCH_MODES,
-                            repack=proof is None and exact_research_mode() == CLOSURE_MODE)
+                            repack=closure, accept_batch=accept_batch if closure else None)
+        if accepted is not None:
+            return accepted, None
         if plan is not None and time.monotonic() < search_end and not is_cancelled():
             pub, report, key = _evaluate(cp, plan)
             if key is not None and key[:level] == best["key"][:level] and key[level] < best["key"][level]:
@@ -346,17 +378,55 @@ def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_suppo
     return best, proof
 
 
-def _check_proven_prefix(key, retained):
-    """A strictly better feasible prefix contradicts a checked optimum."""
+def _terminal_purchase(cp, best, search_end, is_cancelled, stats):
+    """Try stock exchanges on the actual winning plan, including Exact replies."""
+    from . import exact_p06r_primal as admission
+    from .exact_purchase_r2 import repair
+
+    if (len(cp["parts"]) > admission.MAX_PARTS or len(cp["stocks"]) > admission.MAX_STOCKS
+            or sum(p["d"] for p in cp["parts"]) > admission.MAX_PIECES):
+        stats["stop"] = "outside_purchase_scope"
+        return None
+    now = time.monotonic()
+    if search_end - now < .12 or is_cancelled():
+        stats["stop"] = "insufficient_window" if search_end - now < .12 else "cancelled"
+        return None
+    try:
+        plan, trace = repair(cp, best["plan"], min(now + .20, search_end - .09),
+                             work_limit=200_000, terminal=True, is_cancelled=is_cancelled)
+        stats.update(trace)
+        if plan is best["plan"] or time.monotonic() >= search_end or is_cancelled():
+            return None
+        pub, report, key = _evaluate(cp, plan)
+    except (MemoryError, ValueError):
+        stats["stop"] = "resource_or_admission"
+        return None
+    if key is None or key >= best["key"] or time.monotonic() >= search_end or is_cancelled():
+        return None
+    stats["retained"] = True
+    # A new primal cannot inherit a solver's optimality claim.
+    return dict(solver="constructive", plan=plan, published=pub, report=report, key=key, levels=0)
+
+
+def _check_proven_prefix(key, retained, objectives=None):
+    """Reject contradictions with checked optima and comparable lower bounds."""
     if retained is not None and key is not None:
         prior, proof = retained
         levels = proof["levels_proven"]
         if tuple(key[:levels]) < tuple(prior[:levels]):
             raise certification.Uncertified("verified_primal_contradicts_proven_prefix")
+        if objectives is not None:
+            floors = proof.get("unconditional_bounds", {})
+            if any(goal in floors and key[i] < floors[goal] for i, goal in enumerate(objectives)):
+                raise certification.Uncertified("verified_primal_contradicts_lower_bound")
+            for row in proof.get("conditional_bounds", ()):
+                prefix = tuple(row["prefix"])
+                if tuple(key[:len(prefix)]) == prefix and key[len(prefix)] < row["lower"]:
+                    raise certification.Uncertified("verified_primal_contradicts_conditional_bound")
 
 
 def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=None, *, deadline=None, initial=None,
-             purchase_witness=None, affine_conditions=(), unified=False, residual_end=None, retained_proof=None,
+             purchase_witness=None, affine_conditions=None, unified=False, residual_end=None, retained_proof=None,
              proof_memory=None, stable_ties=False, protect_support=False, parity_support=False, adaptive_moves=False,
              demand_cover=False, search_first=False):
     """Shared production/test aggregation: only independently checked evidence has proof authority."""
@@ -393,14 +463,19 @@ def finalize(cp, candidates, res=None, duals=None, started=None, is_cancelled=No
     if before_proof:
         best, _ = refine(best, None)
     if search_first and best:
-        _check_proven_prefix(best["key"], retained_proof)
+        _check_proven_prefix(best["key"], retained_proof, cp["objectives"])
+    # Bind conditional certificates to the winner after all pre-proof moves.
+    if affine_conditions is None and purchase_witness is not None and best is not None:
+        from .exact_u_proof import proposals
+
+        affine_conditions = proposals(cp, purchase_witness, best["key"])
     proof_started = time.monotonic()
     if clock is not None:
         clock.update(proof_start=proof_started, proof_deadline=deadline - .65)
     proof = certification.certify(cp, best["key"] if best else None, duals, initial=initial,
                                   deadline=deadline - 0.65 if deadline is not None else None,
                                   is_cancelled=is_cancelled, timings=timings, purchase_witness=purchase_witness,
-                                  affine_conditions=affine_conditions, unified=unified, proof_memory=proof_memory,
+                                  affine_conditions=affine_conditions or (), unified=unified, proof_memory=proof_memory,
                                   demand_cover=demand_cover)
     if proof_memory is None and retained_proof is not None and best and retained_proof[0] == best["key"]:
         from .exact_p04 import proof_rank
@@ -610,7 +685,8 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
 
                 inc = exact_balanced_fill.propose(cp, min(end, started + 1.0), is_cancelled, fill_stats,
                                                   partition=use_021r, flexible=use_r2, adaptive=use_r3,
-                                                  live=research_mode in AMI_RESEARCH_MODES)
+                                                  live=research_mode in AMI_RESEARCH_MODES,
+                                                  bounded_join=research_mode == CLOSURE_MODE)
                 res["timings"]["balanced_fill_s"] = time.monotonic() - started
             if use_021r:
                 clock.update(fill_start=started, fill_end=time.monotonic(), fill_deadline=end)
@@ -627,7 +703,11 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             inc = exact_s_primal.unit_cost_candidate(cp, construct_deadline)
             res["timings"]["s_unit_cost_build_s"] = round(time.monotonic() - started, 6)
         if inc is None:
-            inc = exact_s_primal.construct(cp, deadline=construct_deadline)
+            if research_mode == CLOSURE_MODE and objs == ["stock_count"] and len(cp["parts"]) > 250:
+                # No dense local improvement is applicable in this domain.
+                inc = exact_s_primal.construct(cp, deadline=construct_deadline, sparse=True)
+            else:
+                inc = exact_s_primal.construct(cp, deadline=construct_deadline)
         res["timings"]["s_primal_build_s"] = round(time.monotonic() - started, 6)
     else:
         inc = exact_engine.construct(cp, deadline=t0 + construct_budget)
@@ -812,12 +892,9 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     solver_deadline = search_end if use_021r else time.monotonic() + budget
     reserve = 64 <= len(cp["parts"]) <= 600
     if use_r2 and inc_key and "q3_support" in p06r and "distinct_patterns" in objs:
-        from .exact_residual_exchange import MAX_SPARSE_CELLS, MAX_SPARSE_ROWS
-
         rows = len(inc.rows if isinstance(inc, sparse_plan.SparsePlan) else inc)
         cells = rows * len(cp["parts"])
-        reserve = (64 <= len(cp["parts"]) and 192 <= rows <= MAX_SPARSE_ROWS
-                   and cells <= MAX_SPARSE_CELLS and objs[0] != "distinct_patterns")
+        reserve = _reserve_support_window(cp, rows, inc_key, research_mode)
         clock.update(q3_seed_rows=rows, q3_cells=cells, q3_reserved=reserve and limit >= 3)
     if (use_021r and "q3_support" in p06r and inc_key and reserve
             and limit >= 3 and "distinct_patterns" in objs):
@@ -1153,7 +1230,20 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         res["strategy"]["stop_reason"] = "verified_full_proof_during_portfolio"
         result = _complete(cp, res, t0, "GLOBAL_OPTIMAL", best, proof, deadline=deadline, is_cancelled=is_cancelled)
     else:
-        conditions = exact_u_proof.proposals(cp, purchase_witness, inc_key) if use_u_proof else ()
+        if (research_mode == CLOSURE_MODE and "q1_primal" in p06r and candidates
+                and objs[0] in ("material_cost", "total_stock_length") and "distinct_patterns" not in objs
+                and not is_cancelled()
+                and (retained_proof is None or not retained_proof[1]["levels_proven"])):
+            stats = res["strategy"]["terminal_purchase"] = {}
+            improved = _terminal_purchase(cp, _best_candidate(candidates, "tie" in quality),
+                                          search_end, is_cancelled, stats)
+            if improved:
+                _check_proven_prefix(improved["key"], retained_proof, objs)
+                inc_key = improved["key"]
+                candidates.append(improved)
+                res["timings"]["best_incumbent_s"] = round(time.monotonic() - t0, 4)
+                on_event({"stage": "INCUMBENT", "solver": "constructive",
+                          "message": "Verified terminal stock exchange", "objective": list(inc_key)})
         residual_objectives = {"distinct_patterns"}
         if cp["rules"]["rmin"]:
             residual_objectives.update(("scrap_length", "reusable_remnant"))
@@ -1165,7 +1255,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         if use_021r and residual_end is not None:
             residual_end = min(residual_end, search_end)
         result = finalize(cp, candidates, res, duals, t0, is_cancelled=is_cancelled, deadline=deadline, initial=initial,
-                          purchase_witness=purchase_witness, affine_conditions=conditions, unified=use_unified,
+                          purchase_witness=purchase_witness, unified=use_unified,
                           residual_end=residual_end, retained_proof=retained_proof,
                           proof_memory=proof_work.memory if proof_work else None,
                           stable_ties="tie" in quality, protect_support="primal" in quality,

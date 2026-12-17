@@ -199,9 +199,11 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
                      and p["d"] >= stocks[0]["C"] // p["w"] for p in parts))
     committed = None
     closure = _closure()
-    if closure and staged:
+    use_orders = closure and (staged or work_rounds is not None)
+    if use_orders:
         from .purchase_pricing import density_orders, price
 
+    if closure and staged:
         stats["seed_digest"] = hashlib.sha256(repr(seed_columns).encode()).hexdigest()
         stats["pricing_exit"] = "round_limit"
         stats["native_lp"] = []
@@ -241,7 +243,7 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
                 stats["batch_columns"] = stats.get("batch_columns", 0) + added
                 continue
         pending = []
-        orders = density_orders(cp, y) if closure and staged else None
+        orders = density_orders(cp, y) if use_orders else None
         inexact_before = stats.get("inexact_prices", 0)
         complete = True
         for s_idx, stock in enumerate(stocks):
@@ -255,7 +257,8 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
             try:
                 offer = None
                 if orders is not None and stock["material"] not in protected:
-                    offer = price(orders.get(stock["material"], ()), stock["C"], len(parts), nodes[s_idx], checkpoint)
+                    offer = price(orders.get(stock["material"], ()), stock["C"], len(parts),
+                                  options.get("node_limit", 20000), checkpoint)
                 if offer is None:
                     offer = _price(cp, y, s_idx, stock["material"] not in protected, **options)
                 upper, exact, col = offer

@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from .exact_k_budget import Stop
 
 
-def capped_batches(cp, rows, budget, cancelled):
+def capped_batches(cp, rows, budget, cancelled, *, compare_full_key=False):
     """Pack equal demands together, then stream residual codes in runs.
 
     For each material, only consider purchases with the minimum number of
@@ -73,7 +73,9 @@ def capped_batches(cp, rows, budget, cancelled):
                 q -= use
                 if not stocks[s]:
                     offers.pop()
-    return result if len(result) < len(rows) else None
+    # Support alone cannot order a change in reusable material or scrap.
+    # Only the caller with a full independent comparison may consider it.
+    return result if compare_full_key or len(result) < len(rows) else None
 
 
 def absorb_pairs(cp, rows, budget, cancelled):

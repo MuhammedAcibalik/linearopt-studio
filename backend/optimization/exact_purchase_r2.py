@@ -178,12 +178,13 @@ def _wide_exchange(cp, plan, used, groups, weights, loads, offers, budget, stats
             stats["evacuated_bars"] += 1
 
 
-def _finite_exchange(cp, plan, used, groups, weights, loads, offers, budget, stats):
+def _finite_exchange(cp, plan, used, groups, weights, loads, offers, budget, stats, *, field="cost"):
+    """Improve a stock-only primary goal. Both source and peer stay nonempty."""
     stocks = cp["stocks"]
     max_pieces = cp["constraints"].get("max_pieces_per_pattern")
     for material in sorted(groups):
-        rows = sorted(groups[material], key=lambda row: (-stocks[row[0]]["cost"], ordering((*row, 1))))
-        choices = sorted(offers[material], key=lambda j: (stocks[j]["cost"], stocks[j]["L"], j))
+        rows = sorted(groups[material], key=lambda row: (-stocks[row[0]][field], ordering((*row, 1))))
+        choices = sorted(offers[material], key=lambda j: (stocks[j][field], stocks[j]["L"], j))
         partners = []
         for stock, shape in rows:
             budget.tick(1 + len(shape))
@@ -200,7 +201,7 @@ def _finite_exchange(cp, plan, used, groups, weights, loads, offers, budget, sta
             count = sum(n for _, n in shape)
             for stock in choices:
                 budget.tick()
-                if stocks[stock]["cost"] >= stocks[old]["cost"] or not plan[source]:
+                if stocks[stock][field] >= stocks[old][field] or not plan[source]:
                     break
                 amount = _remaining(stocks, used, stock, plan[source])
                 if amount <= 0:
@@ -230,14 +231,168 @@ def _finite_exchange(cp, plan, used, groups, weights, loads, offers, budget, sta
                         stats["exchanges"] += 1
 
 
-def repair(cp, incumbent, deadline, *, work_limit=250_000, near_floor=False, indexed=True):
+class _TerminalBudget(Budget):
+    """Poll cancellation across a whole pass, including repeated pair splits."""
+
+    def __init__(self, deadline, limit, cancelled):
+        super().__init__(deadline, limit)
+        self.cancelled = cancelled
+        self.next_check = 0
+
+    def tick(self, n=1):
+        if self.work >= self.next_check:
+            if self.cancelled():
+                raise Stop("cancelled")
+            self.next_check = self.work + 128
+        super().tick(n)
+
+
+def _split_pair(a, b, widths, left, right, slots, budget):
+    """Repartition one pair by counts, preserving original code identities.
+
+    A left load in [total-right, left] suffices for both capacities. In the
+    same way its cardinality must leave a nonempty, admissible right bar.
+    The caller retains the original pair if this restricted search stops.
+    """
+    combined = Counter(dict(a))
+    combined.update(dict(b))
+    counts = sorted(combined.items())
+    # A proposal only. Avoid recursion proportional to a large part catalog.
+    if len(counts) > 16:
+        return None
+    pieces = sum(combined.values())
+    minimum, maximum = max(1, pieces - slots), min(slots, pieces - 1)
+    total = sum(widths[i] * q for i, q in counts)
+    lower = total - right
+    if lower > left or minimum > maximum:
+        return None
+
+    def search(index, load, n, rest, remaining, taken):
+        budget.tick()
+        if load + rest < lower or n + remaining < minimum:
+            return None
+        if load >= lower and n >= minimum:
+            chosen = Counter(dict(taken))
+            return tuple(taken), tuple(sorted((combined - chosen).items()))
+        if index == len(counts):
+            return None
+        i, quantity = counts[index]
+        w = widths[i]
+        for use in range(min(quantity, maximum - n, (left - load) // w), -1, -1):
+            solution = search(index + 1, load + w * use, n + use,
+                              rest - w * quantity, remaining - quantity,
+                              taken + [(i, use)] if use else taken)
+            if solution is not None:
+                return solution
+        return None
+
+    return search(0, 0, 0, total, pieces, [])
+
+
+def _drop_bars(plan, used, stocks, partners, weights, slots, field, budget, stats):
+    """Empty one bar into one or two existing bars without increasing any quota."""
+    def merge(a, b):
+        budget.tick(len(a) + len(b))
+        counts = Counter(dict(a))
+        counts.update(dict(b))
+        return tuple(sorted(counts.items()))
+
+    # Partners are in descending slack order. Two copies of the largest
+    # slack give an optimistic upper bound even for a singleton row.
+    for slack, old, shape in sorted(partners, key=lambda r: stocks[r[1]]["C"] - r[0]):
+        budget.tick()
+        load = stocks[old]["C"] - slack
+        if load > 2 * partners[0][0]:
+            break
+        source = old, shape
+        if not plan[source] or not stocks[old][field]:
+            continue
+        for i, (spare, left, a) in enumerate(partners):
+            budget.tick()
+            if not plan[source] or 2 * spare < load:
+                break
+            first = left, a
+            if plan[first] <= int(first == source):
+                continue
+            combined = merge(shape, a)
+            size = sum(q for _, q in combined)
+            if spare >= load and size <= slots:
+                removed = (source, first)
+                number = min(plan[row] // k for row, k in Counter(removed).items())
+                _move(plan, used, removed, ((left, combined),), number)
+                stats["evacuated_bars"] += number
+                continue
+            if size >= 2 * slots:
+                continue
+            for j in range(i, len(partners)):
+                other_spare, right, b = partners[j]
+                budget.tick(1 + len(b))
+                if not plan[source] or spare + other_spare < load:
+                    break
+                removed = (source, first, (right, b))
+                number = min(plan[row] // k for row, k in Counter(removed).items())
+                if not number or size + sum(q for _, q in b) > 2 * slots:
+                    continue
+                split = _split_pair(combined, b, weights, stocks[left]["C"], stocks[right]["C"],
+                                    slots, budget)
+                if split:
+                    _move(plan, used, removed, ((left, split[0]), (right, split[1])), number)
+                    stats["evacuated_bars"] += number
+                    break
+
+
+def _repack_pairs(cp, plan, used, offers, weights, field, budget, stats):
+    """Try bar elimination and cheaper purchases on complete same-material rows."""
+    stocks = cp["stocks"]
+    slots = cp["constraints"].get("max_pieces_per_pattern", sum(p["d"] for p in cp["parts"]))
+    groups = defaultdict(list)
+    for (j, shape), reps in plan.items():
+        budget.tick(1 + len(shape))
+        if reps:
+            load = sum(weights[i] * q for i, q in shape)
+            groups[stocks[j]["material"]].append((stocks[j]["C"] - load, j, shape))
+    for material in sorted(groups):
+        partners = sorted(groups[material], reverse=True)
+        _drop_bars(plan, used, stocks, partners, weights, slots, field, budget, stats)
+        choices = sorted(offers[material], key=lambda j: (stocks[j][field], j))
+        for slack, old, shape in sorted(partners, key=lambda r: -stocks[r[1]][field]):
+            source = old, shape
+            load = stocks[old]["C"] - slack
+            for stock in choices:
+                budget.tick()
+                if not plan[source] or stocks[stock][field] >= stocks[old][field]:
+                    break
+                if _remaining(stocks, used, stock, plan[source]) <= 0:
+                    continue
+                for spare, other, peer in partners:
+                    budget.tick()
+                    if not plan[source] or spare < load - stocks[stock]["C"]:
+                        break
+                    donor = other, peer
+                    if donor == source or not plan[donor]:
+                        continue
+                    number = _remaining(stocks, used, stock, min(plan[source], plan[donor]))
+                    if number <= 0:
+                        break
+                    split = _split_pair(shape, peer, weights, stocks[stock]["C"], stocks[other]["C"],
+                                        slots, budget)
+                    if split:
+                        _move(plan, used, (source, donor), ((stock, split[0]), (other, split[1])), number)
+                        stats["repacked_bars"] += number
+
+
+def repair(cp, incumbent, deadline, *, work_limit=250_000, near_floor=False, indexed=True,
+           terminal=False, is_cancelled=None):
     """Return a complete candidate after a bounded pass on an already checked plan."""
     stats = dict(index_rows=0, index_cells=0, support_entries=0, index_queries=0, replacement_coefficients=0,
                  repriced_bars=0, exchange_bars=0, exchanges=0, evacuated_bars=0)
-    if not incumbent or cp["objectives"][0] != "material_cost":
+    primary = cp["objectives"][0]
+    if not incumbent or (primary != "material_cost" and not (terminal and primary == "total_stock_length")):
         return incumbent, stats
     width = len(cp["parts"])
-    if len(incumbent) * width > MAX_DENSE_CELLS:
+    sparse = isinstance(incumbent, SparsePlan)
+    source = incumbent.rows if sparse else incumbent
+    if len(source) * width > MAX_DENSE_CELLS:
         stats.update(work=0, stop="representation_limit")
         return incumbent, stats
     stocks = cp["stocks"]
@@ -247,13 +402,14 @@ def repair(cp, incumbent, deadline, *, work_limit=250_000, near_floor=False, ind
         if data["avail"] != 0:
             offers[data["material"]].append(stock)
     plan, used, loads = Counter(), Counter(), {}
-    budget = Budget(deadline, work_limit)
+    budget = (_TerminalBudget(deadline, work_limit, is_cancelled) if is_cancelled is not None
+              else Budget(deadline, work_limit))
     reason = "completed"
     prepared = False
     try:
-        for stock, counts, quantity in incumbent:
+        for stock, counts, quantity in source:
             budget.tick()
-            shape = _pairs(counts)
+            shape = counts if sparse else _pairs(counts)
             budget.tick(len(shape))
             stats["index_rows"] += 1
             stats["index_cells"] += width
@@ -265,14 +421,24 @@ def repair(cp, incumbent, deadline, *, work_limit=250_000, near_floor=False, ind
             if shape not in loads:
                 loads[shape] = sum(weights[j] * n for j, n in shape)
         prepared = True
-        if near_floor and not cp["constraints"]:
+        if terminal:
+            field = "cost" if primary == "material_cost" else "L"
+            stats["repacked_bars"] = 0
+            _finite_exchange(cp, plan, used, groups, weights, loads, offers, budget, stats, field=field)
+            _repack_pairs(cp, plan, used, offers, weights, field, budget, stats)
+        elif near_floor and not cp["constraints"]:
             _wide_exchange(cp, plan, used, groups, weights, loads, offers, budget, stats, indexed)
         else:
             _finite_exchange(cp, plan, used, groups, weights, loads, offers, budget, stats)
     except Stop as error:
         reason = str(error)
     stats.update(work=budget.work, stop=reason)
-    if not prepared or not (stats["repriced_bars"] or stats["exchanges"] or stats["evacuated_bars"]):
+    if (not prepared or reason == "cancelled"
+            or not (stats["repriced_bars"] or stats["exchanges"] or stats["evacuated_bars"] or stats.get("repacked_bars"))):
         return incumbent, stats
     rows = tuple((stock, shape, repeats) for (stock, shape), repeats in plan.items() if repeats)
+    if terminal:
+        from .sparse_plan import decode, payload
+
+        return decode(cp, payload(cp, rows)), stats
     return SparsePlan(width, rows).dense(), stats

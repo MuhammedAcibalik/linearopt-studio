@@ -101,7 +101,10 @@ def solve(cp, time_limit, incumbent=None, *, legacy_fallback=False):
     if inherits_p04_routing and legacy_fallback:
         from . import exact_engine
 
-        raw = exact_engine.solve(cp, remaining, incumbent)
+        if engine == CLOSURE_ENGINE_VERSION:
+            raw = exact_engine.solve(cp, remaining, incumbent, skip_unreachable_leaves=True)
+        else:
+            raw = exact_engine.solve(cp, remaining, incumbent)
         plan = raw.get("plan")
         result = {"status": "unknown", "levels_proven": 0,
                   "search_complete": False, "stop_reason": raw.get("stop_reason") or "p04_work_bounded_exact"}
