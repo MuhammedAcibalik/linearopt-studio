@@ -1,6 +1,7 @@
 """Build and exercise the Linux OCI roles with disposable, synthetic data."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -54,9 +55,67 @@ def _native_progress(stdout):
     return NATIVE_STAGES[reached - 1] if reached else "no_marker"
 
 
+NATIVE_MODULES = ("adapter_cpsat", "adapter_highs", "adapter_cg", "exact_engine")
+NATIVE_TIMEOUT = 30
+
+
+class NativeProbeError(RuntimeError):
+    """The only diagnostic exported to CI is the allowlisted failure record."""
+
+    def __init__(self, record):
+        self.record = record
+        reason = "timed out after 30s" if record["reason"] == "timeout" else "did not complete"
+        super().__init__(f"{record['module']} {reason} at {record['phase']}, "
+                         f"last marker={record['last_marker']}, cleanup={record['cleanup']}")
+
+
+def _container_id(path):
+    try:
+        identity = path.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        return None
+    return identity if re.fullmatch("[0-9a-f]{64}", identity) else None
+
+
+def _probe_frames(stderr):
+    """Keep source coordinates only, never paths, arguments or exception messages."""
+    sources = ("highspy/highs.py", "optimization/adapter_highs.py", "optimization/patterns.py",
+               "optimization/hub.py", "optimization/verifier.py", "optimization/adapter_cg.py",
+               "optimization/adapter_cpsat.py", "optimization/exact_engine.py")
+    frames = []
+    for path, line in re.findall(r'File "([^"\n]+)", line ([0-9]{1,6})', stderr or ""):
+        for source in sources:
+            if path.endswith("/" + source):
+                frames.append([source, int(line)])
+                break
+    return frames[:8]
+
+
+def _inspect_failed_wait(identity, record):
+    """After a failed wait, inspect only this probe. Never turn late output into a pass."""
+    state = docker("inspect", "--type", "container", "--format",
+                   "{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}",
+                   identity, check=False, timeout=2)
+    match = re.fullmatch(r"(created|running|exited|dead|paused|restarting|removing) (-?\d{1,4}) (true|false)",
+                         state.stdout.strip()) if not state.returncode else None
+    if match:
+        record["after_failure"] = dict(state=match[1], exit_code=int(match[2]), oom_killed=match[3] == "true")
+        if match[1] == "running":
+            # This disposable Linux probe installs a traceback handler before imports.
+            docker("kill", "--signal=USR1", identity, check=False, timeout=2)
+    logs = docker("logs", identity, check=False, timeout=2)
+    if not logs.returncode:
+        record["post_failure_marker"] = _native_progress(logs.stdout)
+        record["post_failure_frames"] = _probe_frames(logs.stderr)
+
+
 def check_native(worker, module):
-    """Keep one cold, isolated invocation and the original 30-second envelope."""
+    """One cold process. Start, exit, logs and removal share the original deadline."""
+    if module not in NATIVE_MODULES:
+        raise ValueError("Unknown native probe")
     program = f"""
+import faulthandler, signal
+faulthandler.register(signal.SIGUSR1, all_threads=True)
 print('probe:python', flush=True)
 from optimization import {module} as solver
 from optimization.canonical import ProblemIn, canonicalize
@@ -74,30 +133,94 @@ if hub._evaluate(cp, result['plan'])[2] != (2,):
     raise RuntimeError("Independent primal verification failed")
 print('probe:verified', flush=True)
 """
+    record = dict(status="FAIL", module=module, phase="start", reason="transport",
+                  solver_argument_s=3, timeout_s=NATIVE_TIMEOUT, last_marker="no_marker", cleanup="no_id")
+    # CI checks the checkout against this commit before invoking the smoke.
+    revision = os.environ.get("EXPECTED_COMMIT", "")
+    if re.fullmatch("[0-9a-f]{40}", revision):
+        record["expected_commit"] = revision
     with TemporaryDirectory(prefix="linearopt-native-") as directory:
         cid = Path(directory) / "container.id"
+        deadline = time.monotonic() + NATIVE_TIMEOUT
+
+        def remaining(next_phase=None):
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise subprocess.TimeoutExpired("native probe", NATIVE_TIMEOUT)
+            if next_phase:
+                record["phase"] = next_phase
+            return left
+
+        identity = None
+        removed = False
         try:
-            result = docker("run", "--pull=never", "--rm", "--cidfile", str(cid),
+            # Do not hold an attached Docker log stream open across process exit.
+            # Keep the stopped container until its status AND markers are checked.
+            launch = docker("run", "--detach", "--pull=never", "--cidfile", str(cid),
                             "--network", "none", "--memory", "2g", "--cpus", "1", *SANDBOX,
-                            worker, "python", "-c", program, timeout=30)
+                            worker, "python", "-c", program, check=False, timeout=NATIVE_TIMEOUT)
+            identity = _container_id(cid)
+            if launch.returncode or not identity or launch.stdout.strip() != identity:
+                raise ValueError("start")
+            exit_status = docker("wait", identity, check=False, timeout=remaining("wait"))
+            if exit_status.returncode or not re.fullmatch(r"-?\d{1,4}", exit_status.stdout.strip()):
+                raise ValueError("wait")
+            # A successful Docker CLI wait can still report a failing process.
+            record["exit_code"] = int(exit_status.stdout.strip())
+            logs = docker("logs", identity, check=False, timeout=remaining("logs"))
+            record["last_marker"] = _native_progress(logs.stdout)
+            if logs.returncode or record["exit_code"] or record["last_marker"] != "verified":
+                record["reason"] = ("transport" if logs.returncode else
+                                    "process_exit" if record["exit_code"] else "incomplete_markers")
+                raise ValueError("verification")
+            result = docker("rm", identity, check=False, timeout=remaining("remove"))
+            if result.returncode:
+                raise ValueError("remove")
+            removed = True
+            record["cleanup"] = "removed"
+            remaining()
+            return
         except subprocess.TimeoutExpired as exc:
-            # Timeout kills the CLI, not necessarily the daemon's container.
-            # Clean up only the exact ID written by this invocation.
-            cleanup = "no_id"
-            try:
-                identity = cid.read_text(encoding="ascii").strip() if cid.exists() else ""
-                if re.fullmatch("[0-9a-f]{64}", identity):
-                    removed = docker("rm", "-f", identity, check=False, timeout=10)
-                    cleanup = "removed" if removed.returncode == 0 else "unconfirmed"
-            except (OSError, UnicodeError, subprocess.SubprocessError):
-                cleanup = "unconfirmed"
-            stage = _native_progress(exc.stdout)
-            raise RuntimeError(f"{module} timed out after 30s, last marker={stage}, cleanup={cleanup}") from None
-        if _native_progress(result.stdout) != "verified":
-            raise RuntimeError(f"{module} did not complete all independent check stages")
+            record["reason"] = "timeout"
+            if record["phase"] in ("start", "logs") and exc.stdout:
+                record["last_marker"] = _native_progress(exc.stdout)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        finally:
+            # On failure only, collect evidence before forced cleanup. Neither
+            # diagnostics nor removal can grant more time or trigger a retry.
+            if not removed:
+                identity = identity or _container_id(cid)
+                if identity:
+                    record["cleanup"] = "unconfirmed"
+                    if record["phase"] == "wait" and "exit_code" not in record:
+                        try:
+                            _inspect_failed_wait(identity, record)
+                        except (OSError, ValueError, subprocess.SubprocessError):
+                            record["diagnostic_error"] = True
+                    try:
+                        cleanup = docker("rm", "-f", identity, check=False, timeout=10)
+                        if not cleanup.returncode:
+                            record["cleanup"] = "removed"
+                    except (OSError, ValueError, subprocess.SubprocessError):
+                        pass
+        raise NativeProbeError(record) from None
 
 
-def verify(prefix):
+def check_native_modules(worker, failure_output):
+    for module in NATIVE_MODULES:
+        try:
+            check_native(worker, module)
+        except NativeProbeError as exc:
+            # Record the first failure before outer cleanup can obscure it.
+            if failure_output is not None:
+                with failure_output.open("x", encoding="utf-8") as stream:
+                    json.dump(exc.record, stream, indent=2)
+                    stream.write("\n")
+            raise
+
+
+def verify(prefix, failure_output=None):
     api, worker, attempt = f"{prefix}:api", f"{prefix}:worker", f"{prefix}:managed-attempt"
     databases = [f"{prefix}-db-{i}" for i in range(3)]
     database = databases[0]
@@ -162,8 +285,7 @@ for name in ("infocmp", "mount", "umount", "nsenter"):
         check_rejection(attempt, {}, "Hard job isolation is unavailable; managed attempt blocked", str(uuid4()))
         checked.append("managed_roles_fail_closed_before_database_io")
 
-        for module in ("adapter_cpsat", "adapter_highs", "adapter_cg", "exact_engine"):
-            check_native(worker, module)
+        check_native_modules(worker, failure_output)
         checked.append("native_solvers_and_independent_primal_check")
         envelope = json.loads(docker(
             "run", "--rm", "--network", "none", "--memory", "2g", "--cpus", "1", *SANDBOX,
@@ -262,9 +384,14 @@ with MongoClient(os.environ['MONGO_URL'], serverSelectionTimeoutMS=3000) as clie
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--failure-output", type=Path)
     args = parser.parse_args()
+    if args.failure_output and args.output.resolve() == args.failure_output.resolve():
+        parser.error("Success and failure receipts must be separate")
+    if args.output.exists() or (args.failure_output and args.failure_output.exists()):
+        parser.error("Refusing to overwrite a managed image receipt")
+    receipt = verify("linearopt-007-" + uuid4().hex[:12], args.failure_output)
     with args.output.open("x", encoding="utf-8") as output:
-        receipt = verify("linearopt-007-" + uuid4().hex[:12])
         json.dump(receipt, output, indent=2)
         output.write("\n")
     print(json.dumps(receipt))

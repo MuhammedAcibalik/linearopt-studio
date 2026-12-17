@@ -59,8 +59,22 @@ jobs:
           persist-credentials: false
       - name: Verify source revision
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+      - name: Check native probe supervision without starting containers
+        working-directory: backend
+        run: PYTHONPATH=.:tests python3 -m unittest test_managed_image_probe
       - name: Build and exercise managed API and Worker OCI images
-        run: python3 backend/scripts/smoke_managed_images.py --output "$RUNNER_TEMP/managed-images.json"
+        id: managed_smoke
+        run: |
+          python3 backend/scripts/smoke_managed_images.py \
+            --output "$RUNNER_TEMP/managed-images.json" \
+            --failure-output "$RUNNER_TEMP/managed-native-failure.json"
+      - name: Preserve the first native probe failure
+        if: failure() && steps.managed_smoke.outcome == 'failure'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: managed-native-failure
+          path: ${{ runner.temp }}/managed-native-failure.json
+          if-no-files-found: warn
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: managed-image-smoke
