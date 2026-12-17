@@ -1,5 +1,7 @@
 # LinearOpt Studio — Proje Durumu
 
+17 Aralık 2026. [Hosted CI incelemesi ve kanıt indeksi](program/AMI_HOSTED_CI.md) dış Docker süre aşımını doğruladı. Hatanın iç aşaması kayıtlarda bulunamadı. Ayrı süreç denetimi ve ilk hata makbuzu için 17 çevrimdışı kontrol geçti. Ek ölçüm yapılmadı. Yedi FAIL korunuyor, tam seri MATRIX OPEN. Teknik ve üretim kararı NO-GO.
+
 17 Aralık 2026. Q3 ve F10-1 ile başlayan [motor düzeltmeleri ve kanıt indeksi](program/AMI_CORRECTIONS.md) yerel dalda kayıtlı. Sentetik doğrulamada 54 test geçti. Ek ölçüm yapılmadı. Son ölçülen 38 kapının 30’u PASS, 7’si FAIL, tam seri MATRIX OPEN. Düzeltmelerin teknik yeterliliği doğrulanmadı. Üretim NO-GO.
 
 Matematiksel motorun nihai teknik kabulü NO-GO. Önceki yedi kayıp ve fresh-29 hedefi karşılandı. Başka tekil kalite, koşulsuz sınır ve süre kayıpları sürüyor. Tam seri MATRIX şartı OPEN. R3 teknik referans, A varsayılan, Exact Support OPEN, TASK 020 ertelendi, üretim NO-GO. [Karar ve kanıt dizini](program/AMI_CLOSURE.md)
