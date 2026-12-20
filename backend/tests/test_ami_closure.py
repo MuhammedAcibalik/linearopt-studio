@@ -535,3 +535,92 @@ def test_affine_prefix_binds_to_verified_post_batch_plan(monkeypatch):
                           purchase_witness=witness, is_cancelled=lambda: False, residual_end=float("inf"))
     assert observed == [[800, 4, 4800, 0]]
     assert result["verification"]["valid"]
+
+
+@pytest.mark.parametrize("copies,quota,unit_price,slots,expected", [
+    (4, 3, 10, 4, 3),
+    (4, 3, 11, 4, 3),
+    (8, 6, 11, 4, 6),
+    (8, 3, 11, 4, 7),
+    (4, 2, 10, 4, 4),
+    (4, 3, 14, 4, 4),
+    (4, 3, 10, 3, 4),
+])
+def test_distributed_slack_requires_complete_affordable_batch(copies, quota, unit_price, slots, expected):
+    from optimization.exact_purchase_r2 import repair
+
+    # With kerf and both trims the usable transformed capacities are 10
+    # and 12. Three pieces use 9. No two or three old bars can lose a bar.
+    cp = canonical(dict(stocks=[dict(code="short", length_mm=13, unit_cost=10, quantity=copies),
+                                dict(code="long", length_mm=15, unit_cost=unit_price, quantity=quota)],
+                        parts=[dict(code="first", length_mm=2, quantity=2 * copies),
+                               dict(code="second", length_mm=2, quantity=copies)],
+                        rules=dict(head_trim_mm=1, tail_trim_mm=1, kerf_mm=1),
+                        constraints=[dict(type="max_pieces_per_pattern", value=slots)],
+                        objectives=["material_cost", "stock_count", "total_stock_length"]))
+    index = {stock["code"]: j for j, stock in enumerate(cp["stocks"])}
+    old = [(index["short"], (2, 1), copies)]
+    assert hub._evaluate(cp, old)[2] == (1000 * copies, copies, 1300 * copies)
+    result, trace = repair(cp, old, float("inf"), work_limit=200_000, terminal=True)
+    _, report, key = hub._evaluate(cp, result)
+    assert report["valid"] and key[1] == expected
+    assert trace["evacuated_bars"] == copies - expected
+    assert trace["work"] <= 200_000 and old == [(index["short"], (2, 1), copies)]
+    if expected == copies:
+        assert result is old and not trace.get("consolidations")
+    else:
+        assert key[0] < 1000 * copies
+        assert sum(q for stock, _, q in result.rows if stock == index["long"]) == 3 * (copies - expected) <= quota
+        assert sum(v["primary_decrease"] for v in trace["consolidations"]) == copies * 1000 - key[0]
+        assert repair(cp, old, float("inf"), terminal=False)[0] is old
+
+
+def test_consolidation_releases_only_removed_local_copies_and_is_atomic():
+    from optimization.exact_purchase_r2 import _consolidate
+    from optimization.exact_k_budget import Stop
+
+    cp = canonical(dict(stocks=[dict(code=m, material=m, length_mm=12, quantity=4, unit_cost=1)
+                                for m in ("A", "B")],
+                        parts=[dict(code=m, material=m, length_mm=3, quantity=12) for m in ("A", "B")],
+                        objectives=["total_stock_length", "stock_count"]))
+    old = Counter({(i, ((i, 3),)): 4 for i in range(2)})
+    offers = {"A": [0], "B": [1]}
+    for limit in (1, 18, 36, 70, 90, 500):
+        plan, used = old.copy(), Counter({0: 4, 1: 4})
+        work = Budget(float("inf"), limit)
+        stats = {"evacuated_bars": 0}
+        try:
+            _consolidate(cp, plan, used, offers, [300, 300], "L", work, stats)
+        except Stop as exc:
+            assert str(exc) == "work_limit"
+        assert work.work <= limit
+        assert all(v >= 0 for v in plan.values())
+        for stock in range(2):
+            subset = [(shape, n) for (s, shape), n in plan.items() if stock == s and n]
+            assert used[stock] == sum(n for _, n in subset) in (3, 4)
+            assert subset == [(((stock, 12 // used[stock]),), used[stock])]
+        if limit == 500:
+            assert used == {0: 3, 1: 3} and stats["evacuated_bars"] == 2
+
+
+def test_bounded_consolidation_preserves_every_feasible_integer_multiset():
+    from optimization.exact_purchase_r2 import _pack_short_rows
+
+    weights = [2, 2, 3, 5]
+    hits = misses = 0
+    for counts in product(range(4), repeat=4):
+        pieces = [i for i, n in enumerate(counts) for _ in range(n)]
+        if not pieces:
+            continue
+        for slots in (2, 4):
+            for capacity in (4, 7, 11):
+                packed = _pack_short_rows(pieces, weights, capacity, slots, 3, Budget(float("inf"), 200_000))
+                if packed is None:
+                    misses += 1
+                    continue
+                hits += 1
+                assert 0 < len(packed) <= 3
+                assert sum((Counter(dict(row)) for row in packed), Counter()) == Counter(pieces)
+                assert all(0 < sum(n for _, n in row) <= slots
+                           and sum(weights[i] * n for i, n in row) <= capacity for row in packed)
+    assert hits and misses

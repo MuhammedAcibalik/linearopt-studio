@@ -381,6 +381,111 @@ def _repack_pairs(cp, plan, used, offers, weights, field, budget, stats):
                         stats["repacked_bars"] += number
 
 
+def _pack_short_rows(pieces, weights, capacity, slots, maximum, budget):
+    """Pack a bounded multiset into at most maximum equal bars, or give up."""
+    budget.tick(len(pieces))
+    ordered = sorted(pieces, key=lambda i: (-weights[i], i))
+    for best_fit in (True, False):
+        room, bins = [], []
+        for i in ordered:
+            budget.tick()
+            pick = None
+            for pos, spare in enumerate(room):
+                budget.tick()
+                if weights[i] <= spare and len(bins[pos]) < slots:
+                    if pick is None or spare < room[pick]:
+                        pick = pos
+                    if not best_fit or spare == weights[i]:
+                        break
+            if pick is None:
+                if len(bins) >= maximum or weights[i] > capacity:
+                    break
+                pick = len(bins)
+                bins.append([])
+                room.append(capacity)
+            room[pick] -= weights[i]
+            bins[pick].append(i)
+        else:
+            return [tuple(sorted(Counter(row).items())) for row in bins]
+    return None
+
+
+def _consolidate(cp, plan, used, offers, weights, field, budget, stats):
+    """Pool distributed slack, including capacity of replacement stock.
+
+    For a fixed number of bars, the lightest bars minimize the total load.
+    Capacity and cardinality are necessary tests only. A move needs a full
+    integer packing, enough stock after release, and a strict primary win.
+    """
+    stocks = cp["stocks"]
+    slots = cp["constraints"].get("max_pieces_per_pattern", 256)
+    groups = defaultdict(list)
+    for (j, shape), repeats in plan.items():
+        budget.tick(1 + len(shape))
+        if repeats:
+            load = sum(weights[i] * n for i, n in shape)
+            groups[stocks[j]["material"]].append((load, -stocks[j][field], j, shape))
+
+    for material in sorted(groups):
+        choices = sorted(offers[material], key=lambda j: (-stocks[j]["C"], stocks[j][field], j))
+        bars, pieces, released = [], [], Counter()
+        volume = price = widest = 0
+        changed = False
+        # Repeat counts can be large. Only expand the bounded neighborhood.
+        for load, negative_price, old, shape in sorted(groups[material]):
+            budget.tick(1 + len(shape))
+            count = sum(n for _, n in shape)
+            if len(pieces) + count > 256 or len(bars) == 64:
+                break
+            for _ in range(min(plan[old, shape], 64 - len(bars), (256 - len(pieces)) // count)):
+                budget.tick(1 + count)
+                bars.append((old, shape))
+                released[old] += 1
+                price -= negative_price
+                volume += load
+                for i, n in shape:
+                    pieces.extend([i] * n)
+                    widest = max(widest, weights[i])
+                if len(bars) < 2 or price <= 0:
+                    continue
+                for j in choices:
+                    budget.tick()
+                    stock = stocks[j]
+                    capacity = stock["C"]
+                    if capacity < widest or capacity * (len(bars) - 1) < volume:
+                        break
+                    maximum = len(bars) - 1
+                    if stock[field]:
+                        maximum = min(maximum, (price - 1) // stock[field])
+                    available = stock["avail"]
+                    if available is not None:
+                        maximum = min(maximum, available - used[j] + released[j])
+                    if maximum * capacity < volume or maximum * slots < len(pieces):
+                        continue
+                    packed = _pack_short_rows(pieces, weights, capacity, slots, maximum, budget)
+                    if packed is None:
+                        continue
+                    # Each occurrence consumes a physical copy. Release only
+                    # the stock in this very move, also for repeated batches.
+                    multiple = min(plan[row] // n for row, n in Counter(bars).items())
+                    extra = len(packed) - released[j]
+                    if available is not None and extra > 0:
+                        multiple = min(multiple, (available - used[j]) // extra)
+                    budget.tick(len(bars) + len(pieces))
+                    _move(plan, used, bars, [(j, row) for row in packed], multiple)
+                    stats["evacuated_bars"] += (len(bars) - len(packed)) * multiple
+                    stats.setdefault("consolidations", []).append({
+                        "before": len(bars), "after": len(packed), "batches": multiple,
+                        "primary_decrease": (price - len(packed) * stock[field]) * multiple,
+                    })
+                    changed = True
+                    break
+                if changed:
+                    break
+            if changed:
+                break
+
+
 def repair(cp, incumbent, deadline, *, work_limit=250_000, near_floor=False, indexed=True,
            terminal=False, is_cancelled=None):
     """Return a complete candidate after a bounded pass on an already checked plan."""
@@ -426,6 +531,7 @@ def repair(cp, incumbent, deadline, *, work_limit=250_000, near_floor=False, ind
             stats["repacked_bars"] = 0
             _finite_exchange(cp, plan, used, groups, weights, loads, offers, budget, stats, field=field)
             _repack_pairs(cp, plan, used, offers, weights, field, budget, stats)
+            _consolidate(cp, plan, used, offers, weights, field, budget, stats)
         elif near_floor and not cp["constraints"]:
             _wide_exchange(cp, plan, used, groups, weights, loads, offers, budget, stats, indexed)
         else:
