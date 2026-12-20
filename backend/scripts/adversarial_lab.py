@@ -33,26 +33,86 @@ def patterns(cp):
    rem=max(0,free-k);rem=rem if r['rmin'] and rem>=r['rmin'] else 0
    out.append((j,a,dict(zip(GOALS,(1,s['cost'],s['L'],s['L']-net-rem,rem,1)))))
  return out
-def oracle(cp,state_limit=100000,seconds=2):
- start=time.monotonic();ps=patterns(cp);d=tuple(p['d'] for p in cp['parts']);A=tuple(min(sum(d),s['avail']) if s['avail'] is not None else sum(d) for s in cp['stocks']);obj=cp['objectives'];distinct='distinct_patterns'in obj;states=0
- @lru_cache(None)
- def visit(R,avail,mask):
-  nonlocal states
-  states+=1
-  if states>state_limit or time.monotonic()-start>seconds:raise OracleLimit('oracle_resource_limit')
-  if not any(R):return (0,)*len(obj),()
-  i=next(i for i,x in enumerate(R) if x);best=None
-  for idx,(j,a,v) in enumerate(ps):
-   if not avail[j] or not a[i] or any(x>y for x,y in zip(a,R)):continue
-   aa=list(avail);aa[j]-=1;nxt=visit(tuple(y-x for x,y in zip(a,R)),tuple(aa),mask|(1<<idx) if distinct else 0)
-   if nxt is None:continue
-   inc=tuple((0 if mask>>idx&1 else 1) if o=='distinct_patterns' else -v[o] if o=='reusable_remnant' else v[o] for o in obj);cand=(tuple(x+y for x,y in zip(inc,nxt[0])),(idx,*nxt[1]))
-   if best is None or cand<best:best=cand
-  return best
- try:
-  result=visit(d,A,0)
-  return dict(states=states,patterns=len(ps),key=None if result is None else result[0],plan=None if result is None else [(ps[i][0],ps[i][1],q) for i,q in sorted(Counter(result[1]).items())])
- finally:visit.cache_clear()
+def oracle(cp, state_limit=100000, seconds=2):
+    """Find the first minimum (objective key, pattern path) within the tiny domain."""
+    deadline = time.monotonic() + seconds
+    ps = patterns(cp)
+    demand = tuple(p['d'] for p in cp['parts'])
+    total = sum(demand)
+    initial = tuple(total if s['avail'] is None else min(total, s['avail'])
+                    for s in cp['stocks'])
+    objectives = cp['objectives']
+    distinct = 'distinct_patterns' in objectives
+    costs = [key(cp, v) for _, _, v in ps]
+    reused = [tuple(0 if o == 'distinct_patterns' else value
+                    for o, value in zip(objectives, cost)) for cost in costs]
+    bits = [1 << idx for idx in range(len(ps))] if distinct else []
+    states = 0
+
+    def check_budget():
+        if states > state_limit or time.monotonic() > deadline:
+            raise OracleLimit('oracle_resource_limit')
+
+    @lru_cache(None)
+    def transitions(remaining):
+        # Every completion must supply the first outstanding part. Bars can
+        # be reordered without affecting quotas, feasibility, or any objective.
+        if not any(remaining):
+            return 0, ()
+        anchor = next(i for i, x in enumerate(remaining) if x)
+        live = 0
+        choices = []
+        for idx, (j, counts, _) in enumerate(ps):
+            if idx % 128 == 0:
+                check_budget()
+            if any(x > y for x, y in zip(counts, remaining)):
+                continue
+            # A pattern not serving this anchor may still recur later.
+            if distinct:
+                live |= bits[idx]
+            if counts[anchor]:
+                rest = tuple(y - x for x, y in zip(counts, remaining))
+                choices.append((idx, j, rest))
+        return live, tuple(choices)
+
+    @lru_cache(None)
+    def visit(remaining, available, used):
+        nonlocal states
+        states += 1
+        check_budget()
+        if not any(remaining):
+            return (0,) * len(objectives), ()
+        best = None
+        for idx, j, rest in transitions(remaining)[1]:
+            if not available[j]:
+                continue
+            stock = list(available)
+            stock[j] -= 1
+            # Residual demand decreases componentwise. A signature exceeding
+            # it is permanently unusable. Its first charge stays in the prefix.
+            next_used = (used | bits[idx]) & transitions(rest)[0] if distinct else 0
+            suffix = visit(rest, tuple(stock), next_used)
+            if suffix is None:
+                continue
+            cost = reused[idx] if distinct and used & bits[idx] else costs[idx]
+            candidate = (tuple(x + y for x, y in zip(cost, suffix[0])),
+                         (idx, *suffix[1]))
+            if best is None or candidate < best:
+                best = candidate
+        check_budget()
+        return best
+
+    try:
+        result = visit(demand, initial, 0)
+        plan = None if result is None else [
+            (ps[i][0], ps[i][1], q) for i, q in sorted(Counter(result[1]).items())]
+        check_budget()
+        return dict(states=states, patterns=len(ps),
+                    key=None if result is None else result[0], plan=plan)
+    finally:
+        visit.cache_clear()
+        transitions.cache_clear()
+
 def transform(cp,kind):
  c=copy.deepcopy(cp)
  if kind=='scale3':

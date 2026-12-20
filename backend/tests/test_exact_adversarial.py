@@ -67,3 +67,81 @@ def test_single_support_finite_stock_and_secondary_remnant():
  cp=canonicalize(ProblemIn(stocks=[dict(code='A',length_mm=10,quantity=2,unit_cost=1),dict(code='B',length_mm=8,quantity=4,unit_cost=0)],parts=[dict(code='P',length_mm=2,quantity=4),dict(code='Q',length_mm=1,quantity=4)],rules={'min_remnant_mm':1},objectives=['distinct_patterns','reusable_remnant','material_cost','stock_count']))
  ref=lab.oracle(cp);result=j.proportional(cp,time.monotonic()+1);assert result is not None
  assert lab.check_plan(cp,result[0].plan)[0]==ref['key']
+
+
+def exhaustive_tiny_plan(cp):
+    # Enumerate unordered multisets without residual-state pruning or a setup mask.
+    from itertools import combinations_with_replacement
+    from collections import Counter
+    patterns = lab.patterns(cp)
+    demand = [p['d'] for p in cp['parts']]
+    best = None
+    for n in range(1, sum(demand) + 1):
+        for chosen in combinations_with_replacement(range(len(patterns)), n):
+            uses = Counter(patterns[t][0] for t in chosen)
+            if any(s['avail'] is not None and uses[j] > s['avail']
+                   for j, s in enumerate(cp['stocks'])):
+                continue
+            if any(sum(patterns[t][1][i] for t in chosen) != d
+                   for i, d in enumerate(demand)):
+                continue
+            values = {o: sum(patterns[t][2][o] for t in chosen) for o in lab.GOALS}
+            values['distinct_patterns'] = len(set(chosen))
+            score = tuple(-values[o] if o == 'reusable_remnant' else values[o]
+                          for o in cp['objectives'])
+            # The least legal ordering for a fixed multiset uses the earliest
+            # index covering each successive outstanding part.
+            todo = list(chosen)
+            path = []
+            for i in range(len(demand)):
+                for t in chosen:
+                    if patterns[t][1][i] and t in todo:
+                        path.append(t)
+                        todo.remove(t)
+            candidate = score, tuple(path)
+            if best is None or candidate < best:
+                best = candidate
+    if best is None:
+        return None, None
+    return best[0], [(patterns[t][0], patterns[t][1], q)
+                     for t, q in sorted(Counter(best[1]).items())]
+
+
+@pytest.mark.parametrize('quota', [0, 1, 3, None])
+@pytest.mark.parametrize('objectives', [
+    ['distinct_patterns', 'stock_count', 'material_cost'],
+    ['reusable_remnant', 'material_cost', 'distinct_patterns', 'stock_count'],
+    ['material_cost', 'stock_count', 'total_stock_length', 'scrap_length'],
+])
+def test_oracle_residual_equivalence(quota, objectives):
+    cp = canonicalize(ProblemIn(
+        stocks=[dict(code='S', length_mm=5, quantity=quota, unit_cost=1),
+                dict(code='T', length_mm=6, quantity=1, unit_cost=2)],
+        parts=[dict(code='P', length_mm=2, quantity=3),
+               dict(code='Q', length_mm=2, quantity=2)],
+        constraints=[dict(type='max_pieces_per_pattern', value=2)],
+        rules={'min_remnant_mm': 1, 'kerf_mm': Decimal('0.25')},
+        objectives=objectives))
+    expected = exhaustive_tiny_plan(cp)
+    result = lab.oracle(cp)
+    assert (result['key'], result['plan']) == expected
+    if result['plan'] is not None:
+        assert lab.check_plan(cp, result['plan'])[0] == result['key']
+
+
+def test_oracle_keeps_repeated_signatures_and_limits():
+    cp = canonicalize(ProblemIn(
+        stocks=[dict(code='S', length_mm=4, quantity=3)],
+        parts=[dict(code='P', length_mm=2, quantity=4),
+               dict(code='Q', length_mm=2, quantity=2)],
+        rules={'kerf_mm': 0}, objectives=['distinct_patterns', 'stock_count']))
+    result = lab.oracle(cp)
+    assert (result['key'], result['plan']) == exhaustive_tiny_plan(cp)
+    assert result['key'] == (2, 3)
+    assert sorted(q for _, _, q in result['plan']) == [1, 2]
+    for limit in ({'state_limit': 0}, {'state_limit': result['states'] - 1}, {'seconds': 0}):
+        with pytest.raises(lab.OracleLimit, match='oracle_resource_limit'):
+            lab.oracle(cp, **limit)
+    cp['parts'][0]['d'] = 11
+    with pytest.raises(lab.OracleLimit, match='tiny_oracle_domain'):
+        lab.oracle(cp)
