@@ -98,7 +98,7 @@ def _greedy_bars(cp, strategy, stock_policy, deadline):
     return plan
 
 
-def propose(cp, incumbent, deadline, *, stats=None, prefer_flow=False, purchase_first=False):
+def propose(cp, incumbent, deadline, *, stats=None, prefer_flow=False, purchase_first=False, regroup_cancelled=None):
     """Run bounded constructive variants + exact integer stock reassignment, returning best checked plan."""
     t0 = time.monotonic()
     parts, stocks = cp["parts"], cp["stocks"]
@@ -197,6 +197,33 @@ def propose(cp, incumbent, deadline, *, stats=None, prefer_flow=False, purchase_
                             best_plan, best_key, best_src = chk.plan, k, f"{strategy}_{policy}_flow"
                 except (guard.PlanStop, MemoryError):
                     continue
+
+    # Use only the unspent Q1 window. A native solve can return after
+    # its nominal stop and consume the entire terminal support reserve.
+    if (regroup_cancelled is not None and best_key is not None and first_obj == "material_cost"
+            and "distinct_patterns" in cp["objectives"] and cp["constraints"].get("max_pieces_per_pattern")
+            and time.monotonic() < end and not regroup_cancelled()):
+        from .exact_k_budget import Budget, Stop
+        from .support_repack import regroup_purchase
+
+        phase = Budget(end, 200_000)
+        outcome = "outside_scope"
+        try:
+            candidate = regroup_purchase(cp, best_plan, phase, regroup_cancelled)
+            if candidate is not None:
+                tested += 1
+                checked = guard.check(cp, candidate, end, publication=True)
+                phase.tick(0)
+                outcome = "rejected"
+                if checked is not None and not regroup_cancelled():
+                    key = objective_key(cp["objectives"], checked.values)
+                    if key < best_key:
+                        best_plan, best_key, best_src = checked.plan, key, "capped_purchase"
+                        outcome = "retained"
+        except (Stop, guard.PlanStop, MemoryError):
+            outcome = "interrupted"
+        if stats is not None:
+            stats.update(regroup_work=phase.work, regroup_outcome=outcome)
 
     if stats is not None:
         stats.update(

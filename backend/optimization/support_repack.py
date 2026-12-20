@@ -90,7 +90,7 @@ def remnant_singletons(cp, budget, cancelled):
     return plan
 
 
-def capped_batches(cp, rows, budget, cancelled, *, compare_full_key=False):
+def capped_batches(cp, rows, budget, cancelled, *, compare_full_key=False, pair_odds=False):
     """Pack equal demands together, then stream residual codes in runs.
 
     For each material, only consider purchases with the minimum number of
@@ -129,6 +129,21 @@ def capped_batches(cp, rows, budget, cancelled, *, compare_full_key=False):
             for pos in range(0, offset, cap):
                 add([(i, 1) for i in ids[pos:pos + cap]], n)
             tail.extend((i, n) for i in ids[offset:])
+        if pair_odds and cap == 2:
+            # For odd demands a <= b, a mixed pairs followed by (b-a)/2
+            # double cuts use two signatures. Splitting each code at its
+            # own midpoint could need three. Keep the single unpaired tail.
+            odd = sorted((n, i) for i, n in tail if n % 2)
+            tail = [(i, n) for i, n in tail if n % 2 == 0]
+            for pos in range(0, len(odd) - 1, 2):
+                a, i = odd[pos]
+                b, j = odd[pos + 1]
+                add([(i, 1), (j, 1)], a)
+                if a < b:
+                    add([(j, 2)], (b - a) // 2)
+            if len(odd) % 2:
+                n, i = odd[-1]
+                tail.append((i, n))
         pending, free = [], cap
         for i, n in sorted(tail):
             if pending:
@@ -162,6 +177,29 @@ def capped_batches(cp, rows, budget, cancelled, *, compare_full_key=False):
     # Support alone cannot order a change in reusable material or scrap.
     # Only the caller with a full independent comparison may consider it.
     return result if compare_full_key or len(result) < len(rows) else None
+
+
+def regroup_purchase(cp, plan, budget, cancelled):
+    """Return a complete dense proposal at the seed's fixed stock counts."""
+    rows = Counter()
+    for stock, counts, reps in plan:
+        budget.tick(len(counts))
+        if cancelled():
+            raise Stop("cancelled")
+        rows[stock, tuple((i, n) for i, n in enumerate(counts) if n)] += reps
+    batch = capped_batches(cp, rows, budget, cancelled, compare_full_key=True, pair_odds=True)
+    if not batch:
+        return None
+    dense = []
+    for (j, shape), count in batch.items():
+        budget.tick(len(cp["parts"]))
+        if cancelled():
+            raise Stop("cancelled")
+        counts = [0] * len(cp["parts"])
+        for i, n in shape:
+            counts[i] = n
+        dense.append((j, tuple(counts), count))
+    return dense
 
 
 def absorb_pairs(cp, rows, budget, cancelled):

@@ -867,7 +867,9 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         q1_stats = {}
         q1_plan = exact_p06r_primal.propose(cp, inc, min(t0 + limit, deadline - .65), stats=q1_stats,
                                            prefer_flow=use_r2 and "reusable_remnant" in objs,
-                                           purchase_first=use_r3 and "distinct_patterns" in objs)
+                                           purchase_first=use_r3 and "distinct_patterns" in objs,
+                                           regroup_cancelled=(is_cancelled if research_mode == CLOSURE_MODE
+                                                              and "q3_support" in p06r else None))
         res["strategy"]["p06r_q1"] = q1_stats
         res["timings"]["p06r_q1_s"] = round(time.monotonic() - q1_started, 6)
         if q1_plan is not None and q1_plan is not inc and not is_cancelled():

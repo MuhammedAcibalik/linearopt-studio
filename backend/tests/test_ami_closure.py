@@ -702,3 +702,88 @@ def test_remnant_rejects_an_incomplete_or_overquota_proposal(monkeypatch):
     for bad in [[(0, (1, 0), 2)], [(0, (1, 0), 2), (0, (0, 1), 3)]]:
         monkeypatch.setattr(support_repack, "remnant_singletons", lambda *args: bad)
         assert hub._remnant_candidate(cp, None, monotonic() + 1, lambda: False, {}) is None
+
+
+def _paired_lots(amounts, lengths=None, quota=None, minimum=1):
+    lengths = lengths or [3] * len(amounts)
+    return canonical(dict(
+        stocks=[dict(code="s", length_mm=12, quantity=quota, unit_cost=1)],
+        parts=[dict(code=f"P{i}", length_mm=w, quantity=n)
+               for i, (w, n) in enumerate(zip(lengths, amounts))],
+        objectives=["material_cost", "distinct_patterns", "stock_count", "scrap_length"],
+        rules=dict(kerf_mm=1, min_remnant_mm=minimum),
+        constraints=[dict(type="max_pieces_per_pattern", value=2)]))
+
+
+def _consecutive_seed(cp):
+    pieces = [i for i, part in enumerate(cp["parts"]) for _ in range(part["d"])]
+    rows = Counter()
+    for pos in range(0, len(pieces), 2):
+        pair = pieces[pos:pos + 2]
+        rows[tuple(pair.count(i) for i in range(len(cp["parts"])))] += 1
+    return [(0, counts, reps) for counts, reps in sorted(rows.items())]
+
+
+def test_q1_protects_cost_and_odd_lot_pairing_before_portfolio():
+    from optimization import exact_p06r_primal as q1
+
+    cp = _paired_lots([3, 5, 7, 7], quota=11)
+    seed = _consecutive_seed(cp)
+    snapshot = deepcopy(seed)
+    old = q1.propose(cp, seed, monotonic() + 1, purchase_first=True)
+    stats = {}
+    new = q1.propose(cp, seed, monotonic() + 1, purchase_first=True,
+                     regroup_cancelled=lambda: False, stats=stats)
+    published, report, key = hub._evaluate(cp, new)
+    assert seed == snapshot and report["valid"] and published
+    assert key[:3] == (1100, 3, 11) and key < hub._evaluate(cp, old)[2]
+    assert stats["regroup_outcome"] == "retained" and stats["regroup_work"] <= 200_000
+    assert stats["q1_winner"] == "capped_purchase"
+    assert q1.propose(cp, seed, 0, regroup_cancelled=lambda: False) is seed
+
+
+def test_odd_lot_residuals_preserve_all_original_codes_and_units():
+    from optimization.support_repack import regroup_purchase
+
+    for amounts in product(range(1, 7), repeat=3):
+        cp = _paired_lots(amounts)
+        seed = _consecutive_seed(cp)
+        result = regroup_purchase(cp, seed, Budget(monotonic() + 1, 10_000), lambda: False)
+        _, report, key = hub._evaluate(cp, result)
+        assert report["valid"] and key[2] == (sum(amounts) + 1) // 2
+        assert key[0] == 100 * key[2]
+
+
+def test_regroup_rejects_physical_mismatch_and_does_not_mutate_on_interrupt():
+    from optimization.support_repack import regroup_purchase
+
+    # Balanced long/short bars fit. Two long pieces on a bar do not.
+    cp = _paired_lots([2, 2, 2, 2], lengths=[8, 8, 2, 2], quota=4)
+    seed = [(0, (1, 0, 1, 0), 2), (0, (0, 1, 0, 1), 2)]
+    original = deepcopy(seed)
+    assert hub._evaluate(cp, seed)[1]["valid"]
+    assert regroup_purchase(cp, seed, Budget(monotonic() + 1, 1000), lambda: False) is None
+    for stop in (Budget(0, 1000), Budget(monotonic() + 1, 6)):
+        with pytest.raises(Stop):
+            regroup_purchase(cp, seed, stop, lambda: False)
+    with pytest.raises(Stop):
+        regroup_purchase(cp, seed, Budget(monotonic() + 1, 1000), lambda: True)
+    assert seed == original
+
+
+def test_q1_regroup_interrupt_keeps_last_verified_seed(monkeypatch):
+    from optimization import exact_p06r_primal as q1, support_repack
+
+    cp = _paired_lots([3, 5])
+    seed = _consecutive_seed(cp)
+    original = q1.propose(cp, seed, monotonic() + 1)
+
+    def interrupted(*args):
+        raise Stop("work_limit")
+
+    monkeypatch.setattr(support_repack, "regroup_purchase", interrupted)
+    stats = {}
+    keep = q1.propose(cp, seed, monotonic() + 1, regroup_cancelled=lambda: False, stats=stats)
+    assert keep == original and stats["regroup_outcome"] == "interrupted"
+    monkeypatch.setattr(support_repack, "regroup_purchase", lambda *args: [(0, (2, 0), 1)])
+    assert q1.propose(cp, seed, monotonic() + 1, regroup_cancelled=lambda: False) == original
