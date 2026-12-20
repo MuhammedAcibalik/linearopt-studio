@@ -378,6 +378,33 @@ def _refine_residual(cp, best, proof, search_end, is_cancelled, *, protect_suppo
     return best, proof
 
 
+def _remnant_candidate(cp, incumbent_key, search_end, is_cancelled, stats):
+    """Keep a verified remnant-first seed in the parent, independent of native stops."""
+    from .exact_k_budget import Budget, Stop
+    from .support_repack import remnant_singletons
+
+    slot = Budget(min(search_end, time.monotonic() + .03), 25_000)
+    try:
+        plan = remnant_singletons(cp, slot, is_cancelled)
+        if not plan:
+            stats["stop"] = "outside_scope"
+            return None
+        pub, report, key = _evaluate(cp, plan)
+        slot.tick(0)
+        stats["stop"] = "complete"
+        if key is None or (incumbent_key is not None and key >= incumbent_key) or is_cancelled():
+            return None
+        stats["retained"] = True
+        return dict(solver="constructive", plan=plan, published=pub, report=report, key=key, levels=0)
+    except Stop as error:
+        stats["stop"] = str(error)
+    except (ValueError, MemoryError):
+        stats["stop"] = "resource_or_admission"
+    finally:
+        stats["work"] = slot.work
+    return None
+
+
 def _terminal_purchase(cp, best, search_end, is_cancelled, stats):
     """Try stock exchanges on the actual winning plan, including Exact replies."""
     from . import exact_p06r_primal as admission
@@ -856,6 +883,19 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                         res["strategy"].update(selected=[], stop_reason="verified_full_proof_before_launch")
                         on_event({"stage": "VERIFYING", "message": "Checking the independently proven incumbent"})
                         return _complete(cp, res, t0, "GLOBAL_OPTIMAL", candidates[-1], improved_proof, deadline=deadline, is_cancelled=is_cancelled)
+    if (research_mode == CLOSURE_MODE and "q3_support" in p06r and len(cp["parts"]) < 64
+            and objs[0] == "reusable_remnant" and "distinct_patterns" in objs and cp["rules"]["rmin"]
+            and not is_cancelled() and time.monotonic() < search_end):
+        stats = res["strategy"]["remnant_singletons"] = {}
+        proposal = _remnant_candidate(cp, inc_key, search_end, is_cancelled, stats)
+        if proposal is not None:
+            inc, inc_key = proposal["plan"], proposal["key"]
+            candidates.append(proposal)
+            elapsed = round(time.monotonic() - t0, 4)
+            res["timings"].setdefault("first_feasible_s", elapsed)
+            res["timings"]["best_incumbent_s"] = elapsed
+            on_event({"stage": "INCUMBENT", "message": "Verified remnant allocation",
+                      "objective": list(inc_key)})
     budget = max(0.5, limit - (time.monotonic() - t0))
     ctx = mp.get_context("spawn")
     from worker_resources import capacity

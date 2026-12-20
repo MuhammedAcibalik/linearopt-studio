@@ -624,3 +624,81 @@ def test_bounded_consolidation_preserves_every_feasible_integer_multiset():
                 assert all(0 < sum(n for _, n in row) <= slots
                            and sum(weights[i] * n for i, n in row) <= capacity for row in packed)
     assert hits and misses
+
+
+def _remnant_problem(quota, other=None):
+    return dict(
+        stocks=[dict(code="L", length_mm=17, quantity=quota, unit_cost=3),
+                dict(code="S", length_mm=16, quantity=other, unit_cost=1)],
+        parts=[dict(code="x", length_mm=4, quantity=2),
+               dict(code="y", length_mm=4, quantity=3)],
+        rules=dict(kerf_mm=1, head_trim_mm=1, tail_trim_mm=1, min_remnant_mm=7),
+        objectives=["reusable_remnant", "stock_count", "scrap_length",
+                    "distinct_patterns", "material_cost", "total_stock_length"],
+        constraints=[dict(type="max_pieces_per_pattern", value=3)])
+
+
+@pytest.mark.parametrize("quota", [0, 1, 2, 3, 4, 5, None])
+def test_remnant_lot_allocation_matches_piece_partitions(quota):
+    import independent_cutting_oracle as oracle
+
+    raw = _remnant_problem(quota)
+    cp = canonical(raw)
+    original = deepcopy(cp)
+    stats = {}
+    candidate = hub._remnant_candidate(cp, None, monotonic() + 1, lambda: False, stats)
+    assert candidate["key"] == oracle.solve(raw)["key"]
+    assert candidate["key"][3] == (3 if quota in (1, 4) else 2)
+    assert candidate["report"]["valid"] and candidate["levels"] == 0
+    assert stats["retained"] and stats["work"] <= 25_000 and cp == original
+    assert hub._remnant_candidate(cp, candidate["key"], monotonic() + 1, lambda: False, {}) is None
+
+
+def test_remnant_lot_reconstruction_minimizes_splits():
+    from optimization.support_repack import _allocate_lots
+
+    for demands in product(range(1, 5), repeat=3):
+        whole = {sum(x * y for x, y in zip(demands, flags)) for flags in product((0, 1), repeat=3)}
+        for target in range(sum(demands) + 1):
+            take = _allocate_lots(demands, target, Budget(monotonic() + 1, 100), lambda: False)
+            assert sum(take) == target and all(0 <= x <= n for x, n in zip(take, demands))
+            assert sum(0 < x < n for x, n in zip(take, demands)) == int(target not in whole)
+
+
+def test_remnant_multiple_materials_and_interruption():
+    from optimization.support_repack import remnant_singletons
+
+    data = _remnant_problem(3, 2)
+    data["stocks"].append(dict(code="B1", material="B", length_mm=17, quantity=2))
+    data["parts"].append(dict(code="z", material="B", length_mm=5, quantity=2))
+    cp = canonical(data)
+    candidate = hub._remnant_candidate(cp, None, monotonic() + 1, lambda: False, {})
+    assert candidate["key"][1:4] == (7, 3500, 3)
+    assert candidate["report"]["valid"]
+    for budget in (Budget(0, 1000), Budget(monotonic() + 1, 4)):
+        with pytest.raises(Stop):
+            remnant_singletons(cp, budget, lambda: False)
+    for deadline, cancelled in [(0, False), (monotonic() + 1, True)]:
+        assert hub._remnant_candidate(cp, None, deadline, lambda: cancelled, {}) is None
+    data["stocks"][-1]["quantity"] = 1
+    assert hub._remnant_candidate(canonical(data), None, monotonic() + 1, lambda: False, {}) is None
+
+
+def test_remnant_wrong_face_or_insufficient_full_bar_supply_abstains():
+    for rule, quota, swap in [(0, 3, False), (8, 3, False), (7, 1, False), (7, 3, True)]:
+        data = _remnant_problem(quota, 2)
+        data["rules"]["min_remnant_mm"] = rule
+        if swap:
+            data["objectives"].reverse()
+        stats = {}
+        assert hub._remnant_candidate(canonical(data), None, monotonic() + 1, lambda: False, stats) is None
+        assert "retained" not in stats
+
+
+def test_remnant_rejects_an_incomplete_or_overquota_proposal(monkeypatch):
+    from optimization import support_repack
+
+    cp = canonical(_remnant_problem(2))
+    for bad in [[(0, (1, 0), 2)], [(0, (1, 0), 2), (0, (0, 1), 3)]]:
+        monkeypatch.setattr(support_repack, "remnant_singletons", lambda *args: bad)
+        assert hub._remnant_candidate(cp, None, monotonic() + 1, lambda: False, {}) is None

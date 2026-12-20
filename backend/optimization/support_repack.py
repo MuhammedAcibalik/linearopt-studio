@@ -1,7 +1,93 @@
-"""Bounded, fixed-purchase pattern proposals. Never emit a proof or partial plan."""
+"""Bounded pattern proposals. Never emit a proof or partial plan."""
 from collections import Counter, defaultdict
 
 from .exact_k_budget import Stop
+
+
+def _allocate_lots(demands, target, budget, cancelled):
+    """Allocate target singleton bars to one offer with the fewest split codes."""
+    # A bit in reach[i] represents a sum of whole demands among the first
+    # i codes. Reconstruct without splitting if and only if target is reachable.
+    mask = (1 << (target + 1)) - 1
+    reach = [1]
+    for count in demands:
+        budget.tick(1 + target // 32)
+        if cancelled():
+            raise Stop("cancelled")
+        reach.append((reach[-1] | (reach[-1] << count)) & mask)
+    if reach[-1] >> target:
+        take = [0] * len(demands)
+        for i in reversed(range(len(demands))):
+            budget.tick()
+            if not (reach[i] >> target) & 1:
+                take[i] = demands[i]
+                target -= demands[i]
+        return take
+    # The boundary in any consecutive fill splits exactly one code here.
+    take = []
+    for count in demands:
+        budget.tick()
+        take.append(min(count, target))
+        target -= take[-1]
+    return take
+
+
+def remnant_singletons(cp, budget, cancelled):
+    """Primal proposal for small remnant-first instances, without proof authority.
+
+    With every singleton above the remnant threshold, the remnant sum is
+    independent of assignment for a fixed purchase. Minimize the number of
+    stock/code pairs for that purchase, separately for each material.
+    """
+    parts, stocks, rules = cp["parts"], cp["stocks"], cp["rules"]
+    if (not rules["rmin"] or cp["objectives"][0] != "reusable_remnant"
+            or "distinct_patterns" not in cp["objectives"]
+            or not 0 < len(parts) < 64 or len(stocks) > 128):
+        return None
+    if sum(p["d"] for p in parts) > 8192:
+        return None
+    groups, offers = defaultdict(list), defaultdict(list)
+    for i, part in enumerate(parts):
+        groups[part["material"]].append(i)
+    for j, stock in enumerate(stocks):
+        if stock["avail"] != 0:
+            offers[stock["material"]].append(j)
+    plan = []
+    for material, ids in groups.items():
+        budget.tick()
+        if cancelled():
+            raise Stop("cancelled")
+        eligible = offers[material]
+        if not 1 <= len(eligible) <= 2:
+            return None
+        eligible.sort(key=lambda j: (-stocks[j]["L"], stocks[j]["cost"], j))
+        # W excludes trims and their cuts. w includes the final separation.
+        if stocks[eligible[-1]]["W"] - max(parts[i]["w"] for i in ids) < rules["rmin"]:
+            return None
+        demands = [parts[i]["d"] for i in ids]
+        total = sum(demands)
+        quota = stocks[eligible[0]]["avail"]
+        target = total if quota is None else min(total, quota)
+        if target < total:
+            if len(eligible) < 2:
+                return None
+            other = stocks[eligible[1]]["avail"]
+            if other is not None and other < total - target:
+                return None
+            take = _allocate_lots(demands, target, budget, cancelled)
+        else:
+            take = demands
+        for i, count, first in zip(ids, demands, take):
+            budget.tick(len(parts))
+            shape = (0,) * i + (1,) + (0,) * (len(parts) - i - 1)
+            if first:
+                plan.append((eligible[0], shape, first))
+            if first < count:
+                plan.append((eligible[1], shape, count - first))
+    budget.tick(0)
+    if cancelled():
+        raise Stop("cancelled")
+    return plan
 
 
 def capped_batches(cp, rows, budget, cancelled, *, compare_full_key=False):
