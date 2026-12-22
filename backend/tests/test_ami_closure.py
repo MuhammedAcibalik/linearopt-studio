@@ -787,3 +787,120 @@ def test_q1_regroup_interrupt_keeps_last_verified_seed(monkeypatch):
     assert keep == original and stats["regroup_outcome"] == "interrupted"
     monkeypatch.setattr(support_repack, "regroup_purchase", lambda *args: [(0, (2, 0), 1)])
     assert q1.propose(cp, seed, monotonic() + 1, regroup_cancelled=lambda: False) == original
+
+
+def _stock_lots(*, quota=6, cap=3):
+    return canonical(dict(
+        stocks=[dict(code="s", length_mm=13, quantity=quota)],
+        parts=[dict(code=f"P{i}", length_mm=w, quantity=3)
+               for i, w in enumerate((6, 5, 5, 4, 3, 3))],
+        objectives=["stock_count", "distinct_patterns", "scrap_length"],
+        rules=dict(kerf_mm=0),
+        constraints=[dict(type="max_pieces_per_pattern", value=cap)]))
+
+
+def test_stock_first_q1_recovers_capacity_before_native_search():
+    from optimization import exact_p06r_primal as q1
+
+    cp = _stock_lots(quota=9)
+    seed = q1.propose(cp, None, monotonic() + 1)
+    snapshot = deepcopy(seed)
+    stats = {}
+    plan = q1.propose(cp, seed, monotonic() + 1, stats=stats, regroup_cancelled=lambda: False)
+    _, report, key = hub._evaluate(cp, plan)
+    # Eighteen pieces force six triples. Six codes force at least two signatures.
+    assert seed == snapshot and report["valid"] and key == (6, 2, 0)
+    assert hub._evaluate(cp, seed)[2] > key
+    assert stats["q1_winner"] == "capped_stock_count"
+    assert stats["regroup_outcome"] == "retained" and stats["regroup_work"] <= 200_000
+
+
+def test_stock_first_lots_keep_identity_material_quota_and_partial_tail():
+    from optimization.support_repack import stock_count_batches
+
+    for cap, a, b in product((2, 3), range(1, 7), range(1, 7)):
+        cp = canonical(dict(
+            stocks=[dict(code="big", material="A", length_mm=17, quantity=1),
+                    dict(code="other", material="B", length_mm=14, quantity=1),
+                    dict(code="small", material="A", length_mm=14, quantity=None)],
+            parts=[dict(code="first", quantity=a, length_mm=3, material="A"),
+                   dict(code="second", quantity=b, length_mm=3, material="A"),
+                   dict(code="last", quantity=1, length_mm=3, material="B")],
+            rules=dict(head_trim_mm=1, kerf_mm=1, min_remnant_mm=2),
+            constraints=[dict(type="max_pieces_per_pattern", value=cap)],
+            objectives=["stock_count", "distinct_patterns", "reusable_remnant"]))
+        base = deepcopy(cp)
+        plan = stock_count_batches(cp, Budget(monotonic() + 1, 10_000), lambda: False)
+        _, report, key = hub._evaluate(cp, plan)
+        assert cp == base and report["valid"] and key[0] == (a + b + cap - 1) // cap + 1
+
+
+def test_stock_first_lots_abort_without_a_partial_plan_or_claim():
+    from optimization.support_repack import stock_count_batches
+
+    cp = _stock_lots()
+    snapshot = deepcopy(cp)
+    for budget, cancelled in [(Budget(0, 1000), False), (Budget(monotonic() + 1, 8), False),
+                              (Budget(monotonic() + 1, 1000), True)]:
+        with pytest.raises(Stop):
+            stock_count_batches(cp, budget, lambda: cancelled)
+    assert cp == snapshot
+    for invalid in (_stock_lots(quota=5), _stock_lots(cap=4), _paired_lots([1, 1])):
+        assert stock_count_batches(invalid, Budget(monotonic() + 1, 1000), lambda: False) is None
+    # Two long cuts cannot share a bar. Missing the count floor is not infeasibility.
+    narrow = canonical(dict(
+        stocks=[dict(code="S", length_mm=10)],
+        parts=[dict(code="p", length_mm=6, quantity=2)],
+        rules=dict(kerf_mm=0), objectives=["stock_count", "distinct_patterns"],
+        constraints=[dict(type="max_pieces_per_pattern", value=2)]))
+    assert stock_count_batches(narrow, Budget(monotonic() + 1, 1000), lambda: False) is None
+    assert hub._evaluate(narrow, [(0, (1,), 2)])[1]["valid"]
+
+
+def test_stock_first_q1_rechecks_full_key_and_rejects_incomplete_proposals(monkeypatch):
+    from optimization import exact_p06r_primal as q1, support_repack
+
+    cp = _stock_lots(quota=9)
+    best = support_repack.stock_count_batches(cp, Budget(monotonic() + 1, 1000), lambda: False)
+    before = deepcopy(best)
+    for bad in (best[:-1], q1.propose(cp, None, monotonic() + 1)):
+        monkeypatch.setattr(support_repack, "stock_count_batches", lambda *args: bad)
+        plan = q1.propose(cp, best, monotonic() + 1, regroup_cancelled=lambda: False)
+        assert best == before and hub._evaluate(cp, plan)[2] == (6, 2, 0)
+
+
+def _tight_test(length=10, threshold=2):
+    return canonical(dict(
+        stocks=[dict(code="a", length_mm=length, quantity=1),
+                dict(code="b", length_mm=length, quantity=3)],
+        parts=[dict(code=f"P{i}", length_mm=w, quantity=2) for i, w in enumerate((5, 4, 2, 1))],
+        objectives=["stock_count", "scrap_length", "total_stock_length", "reusable_remnant", "distinct_patterns"],
+        rules=dict(kerf_mm=1, min_remnant_mm=threshold),
+        constraints=[dict(type="max_pieces_per_pattern", value=2)]))
+
+
+def test_scrap_priority_separates_short_final_cuts_and_reusable_tails():
+    from optimization.support_repack import stock_count_batches
+
+    for length, expected in [(10, 600), ("10.25", 650)]:
+        cp = _tight_test(length)
+        plan = stock_count_batches(cp, Budget(monotonic() + 1, 10_000), lambda: False)
+        _, report, key = hub._evaluate(cp, plan)
+        # Exactly two pairs of 5 + 4 can avoid a full final kerf. The two
+        # remaining pairs both leave salvage. The first offer has quota one.
+        assert report["valid"] and key[:2] == (4, expected)
+        assert sum(q for j, v, q in plan if j == 0) == 1
+        assert sum(q for j, v, q in plan if j == 1) == 3
+
+
+def test_tight_lots_abort_on_lost_salvage_or_cancellation():
+    from optimization.support_repack import stock_count_batches
+
+    for cp in (_tight_test(threshold=8), _tight_test(length=20)):
+        assert stock_count_batches(cp, Budget(monotonic() + 1, 10_000), lambda: False) is None
+    cp = _tight_test()
+    original = deepcopy(cp)
+    stop = iter([False] * 22 + [True])
+    with pytest.raises(Stop, match="cancelled"):
+        stock_count_batches(cp, Budget(monotonic() + 1, 10_000), lambda: next(stop, True))
+    assert cp == original

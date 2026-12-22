@@ -200,16 +200,25 @@ def propose(cp, incumbent, deadline, *, stats=None, prefer_flow=False, purchase_
 
     # Use only the unspent Q1 window. A native solve can return after
     # its nominal stop and consume the entire terminal support reserve.
-    if (regroup_cancelled is not None and best_key is not None and first_obj == "material_cost"
-            and "distinct_patterns" in cp["objectives"] and cp["constraints"].get("max_pieces_per_pattern")
+    cap = cp["constraints"].get("max_pieces_per_pattern")
+    stock_first = (first_obj == "stock_count" and "distinct_patterns" in cp["objectives"]
+                   and cp["objectives"][1] in ("distinct_patterns", "scrap_length")
+                   and cap in (2, 3) and len(parts) < 64)
+    purchase = first_obj == "material_cost" and "distinct_patterns" in cp["objectives"] and cap
+    if (regroup_cancelled is not None and best_key is not None and (stock_first or purchase)
             and time.monotonic() < end and not regroup_cancelled()):
         from .exact_k_budget import Budget, Stop
-        from .support_repack import regroup_purchase
+        from .support_repack import regroup_purchase, stock_count_batches
 
         phase = Budget(end, 200_000)
         outcome = "outside_scope"
         try:
-            candidate = regroup_purchase(cp, best_plan, phase, regroup_cancelled)
+            if stock_first:
+                candidate = stock_count_batches(cp, phase, regroup_cancelled)
+                source = "capped_stock_count"
+            else:
+                candidate = regroup_purchase(cp, best_plan, phase, regroup_cancelled)
+                source = "capped_purchase"
             if candidate is not None:
                 tested += 1
                 checked = guard.check(cp, candidate, end, publication=True)
@@ -218,7 +227,7 @@ def propose(cp, incumbent, deadline, *, stats=None, prefer_flow=False, purchase_
                 if checked is not None and not regroup_cancelled():
                     key = objective_key(cp["objectives"], checked.values)
                     if key < best_key:
-                        best_plan, best_key, best_src = checked.plan, key, "capped_purchase"
+                        best_plan, best_key, best_src = checked.plan, key, source
                         outcome = "retained"
         except (Stop, guard.PlanStop, MemoryError):
             outcome = "interrupted"

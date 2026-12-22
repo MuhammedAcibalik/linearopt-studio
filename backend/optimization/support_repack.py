@@ -1,5 +1,6 @@
 """Bounded pattern proposals. Never emit a proof or partial plan."""
 from collections import Counter, defaultdict
+from itertools import combinations_with_replacement
 
 from .exact_k_budget import Stop
 
@@ -177,6 +178,195 @@ def capped_batches(cp, rows, budget, cancelled, *, compare_full_key=False, pair_
     # Support alone cannot order a change in reusable material or scrap.
     # Only the caller with a full independent comparison may consider it.
     return result if compare_full_key or len(result) < len(rows) else None
+
+
+def _tight_lots(cp, ids, demand, supply, cap, budget, cancelled):
+    """Pack full bars whose last separation consumes less than one kerf.
+
+    Search physical widths at fixed stock counts. The mass bound is used
+    only to target a number of bars, never as an optimality certificate.
+    """
+    k = cp["rules"]["k"]
+    widths = defaultdict(list)
+    for i in ids:
+        widths[cp["parts"][i]["w"]].append(i)
+    left = {w: sum(demand[i] for i in group) for w, group in widths.items()}
+    recipes = []
+    targets = []
+    for j, slots in supply.items():
+        low = None
+        capacity = cp["stocks"][j]["C"]
+        for group in combinations_with_replacement(sorted(left), cap):
+            budget.tick(cap)
+            if cancelled():
+                raise Stop("cancelled")
+            load = sum(group)
+            if 0 <= capacity - load < k:
+                needs = Counter(group)
+                if all(left[w] >= n for w, n in needs.items()):
+                    recipes.append((j, group, needs))
+                    low = load if low is None else min(low, load)
+                    if len(recipes) > 64:
+                        return None
+        if low is not None:
+            targets.extend([low] * slots)
+
+    # The heaviest cap*b parts must suffice for the b lightest tight loads.
+    mass = sorted((w for w, count in left.items() for _ in range(count)), reverse=True)
+    budget.tick(len(mass))
+    total = bound = 0
+    for offset, required in enumerate(sorted(targets)):
+        total += sum(mass[offset * cap:(offset + 1) * cap]) - required
+        if total < 0:
+            break
+        bound += 1
+    # Prefer diverse triples before using several scarce pieces of one width.
+    recipes.sort(key=lambda r: (-sum(r[1]), -len(r[2]), r[1][-1] - r[1][0], r[1]))
+
+    def select(pos, target):
+        budget.tick(cap)
+        if cancelled():
+            raise Stop("cancelled")
+        if not target:
+            return []
+        # Independent maxima ignore shared parts, hence only overstate supply.
+        possible = 0
+        for stock_id, _, remaining in recipes[pos:]:
+            budget.tick(cap)
+            possible += min(supply[stock_id], *(left[w] // n for w, n in remaining.items()))
+            if possible >= target:
+                break
+        else:
+            return None
+        j, _, needs = recipes[pos]
+        largest = min(target, supply[j], *(left[w] // n for w, n in needs.items()))
+        for count in range(largest, -1, -1):
+            supply[j] -= count
+            for w, n in needs.items():
+                left[w] -= n * count
+            tail = select(pos + 1, target - count)
+            if tail is not None:
+                if count:
+                    tail.append((j, needs, count))
+                return tail
+            for w, n in needs.items():
+                left[w] += n * count
+            supply[j] += count
+        return None
+
+    # Spend only the shared Q1 budget. A miss leaves the incumbent intact.
+    packed = select(0, bound)
+    if not packed:
+        return None
+    patterns = Counter()
+    for j, needs, count in reversed(packed):
+        for repetition in range(count):
+            budget.tick(len(demand))
+            if cancelled():
+                raise Stop("cancelled")
+            row = [0] * len(demand)
+            for w, n in needs.items():
+                for offset in range(n):
+                    # Preserve whole code lots when expanding equal widths.
+                    budget.tick(len(widths[w]))
+                    needed = n * (count - repetition) - offset
+                    i = min((i for i in widths[w] if demand[i]),
+                            key=lambda i: (0, demand[i], i) if demand[i] >= needed else (1, -demand[i], i))
+                    row[i] += 1
+                    demand[i] -= 1
+            patterns[j, tuple(row)] += 1
+    return [(j, row, times) for (j, row), times in patterns.items()]
+
+
+
+def stock_count_batches(cp, budget, cancelled):
+    """Try the bar-count floor with repeated full pairs or triples.
+
+    Each repetition consumes the longest remaining part. Prefer completing
+    whole lots, then loading the bar tightly. Failure to pack the tail says
+    nothing about feasibility. The caller must check the complete plan.
+    """
+    cap = cp["constraints"].get("max_pieces_per_pattern")
+    parts, stocks = cp["parts"], cp["stocks"]
+    goals = cp["objectives"]
+    if (cap not in (2, 3) or len(parts) >= 64 or goals[0] != "stock_count"
+            or "distinct_patterns" not in goals or goals[1] not in ("distinct_patterns", "scrap_length")):
+        return None
+    salvage = goals[1] == "scrap_length"
+    if salvage and (not cp["rules"]["k"] or not cp["rules"]["rmin"] or sum(p["d"] for p in parts) > 8192):
+        return None
+
+    groups, offers = defaultdict(list), defaultdict(list)
+    demand = [p["d"] for p in parts]
+    for i, part in enumerate(parts):
+        groups[part["material"]].append(i)
+    for j, stock in enumerate(stocks):
+        if stock["avail"] != 0:
+            offers[stock["material"]].append(j)
+    plan = []
+    for material, ids in groups.items():
+        ids.sort(key=lambda i: (-parts[i]["w"], i))
+        left = sum(demand[i] for i in ids)
+        bars = (left + cap - 1) // cap
+        supply = {}
+        # For a scrap-first tie, try the shortest total purchase at this bar count.
+        for j in sorted(offers[material], key=lambda j: (stocks[j]["C"] if salvage else -stocks[j]["C"], j)):
+            budget.tick()
+            quota = stocks[j]["avail"]
+            supply[j] = min(bars, quota) if quota is not None else bars
+            bars -= supply[j]
+            if not bars:
+                break
+        if bars:
+            return None
+        if salvage:
+            if left % cap:
+                return None
+            tight = _tight_lots(cp, ids, demand, supply, cap, budget, cancelled)
+            if not tight:
+                return None
+            plan.extend(tight)
+            left = sum(demand[i] for i in ids)
+        for j, quota in supply.items():
+            stock = stocks[j]
+            ceiling = stock["W"] - cp["rules"]["rmin"] if salvage else stock["C"]
+            while left and quota:
+                budget.tick(len(ids))
+                active = [i for i in ids if demand[i]]
+                take = min(cap, left)
+                best = None
+                for tail in combinations_with_replacement(active, take - 1):
+                    budget.tick(take)
+                    if cancelled():
+                        raise Stop("cancelled")
+                    shape = Counter((active[0], *tail))
+                    load = sum(parts[i]["w"] * n for i, n in shape.items())
+                    if load > ceiling:
+                        continue
+                    reps = min(quota, min(demand[i] // n for i, n in shape.items()))
+                    if not reps:
+                        continue
+                    closed = sum(demand[i] == n * reps for i, n in shape.items())
+                    score = (closed, load, reps)
+                    if best is None or score > best[0]:
+                        best = score, shape, reps
+                if best is None:
+                    return None
+                _, shape, reps = best
+                budget.tick(len(parts))
+                counts = [0] * len(parts)
+                for i, n in shape.items():
+                    counts[i] = n
+                    demand[i] -= n * reps
+                plan.append((j, tuple(counts), reps))
+                left -= take * reps
+                quota -= reps
+            if not left:
+                break
+        if left:
+            return None
+    budget.tick(0)
+    return plan
 
 
 def regroup_purchase(cp, plan, budget, cancelled):
