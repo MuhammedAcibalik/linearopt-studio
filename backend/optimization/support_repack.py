@@ -457,3 +457,83 @@ def absorb_pairs(cp, rows, budget, cancelled):
     except Stop as exc:
         return moves, str(exc)
     return moves, "pass_complete"
+
+
+def _align_lots(widths, group, budget, cancelled):
+    """Overlay whole original-code lots on identical bars without expanding copies."""
+    demand = defaultdict(Counter)
+    bars = 0
+    for shape, repeat in group:
+        budget.tick(1 + len(shape))
+        bars += repeat
+        for i, n in shape:
+            demand[widths[i]][i] += repeat * n
+
+    # For each width, stream all its occurrences round-robin over [0, bars).
+    # Each full turn contributes to every bar. Residues are consecutive cyclic
+    # intervals, so adjacent lots share a boundary even across the wrap.
+    counts, changes = Counter(), defaultdict(Counter, {0: Counter()})
+    for lots in demand.values():
+        pos = 0
+        budget.tick(len(lots))
+        for i, quantity in sorted(lots.items(), key=lambda item: (-item[1], item[0])):
+            full, tail = divmod(quantity, bars)
+            end = (pos + tail) % bars
+            if full or end < pos:
+                counts[i] = full + int(end < pos)
+            if tail:
+                changes[pos][i] += 1
+                changes[end][i] -= 1
+            pos = end
+
+    # Every bar in the group has the same number of slots of each width.
+    # The sweep visits only change points; a quantity of millions costs
+    # exactly as many intervals as a small lot with the same residue.
+    packed = Counter()
+    edges = sorted(changes) + [bars]
+    for start, end in zip(edges, edges[1:]):
+        budget.tick(1 + len(counts) + len(changes[start]))
+        if cancelled():
+            raise Stop("cancelled")
+        for i, delta in changes[start].items():
+            counts[i] += delta
+            if not counts[i]:
+                del counts[i]
+        packed[tuple(sorted(counts.items()))] += end - start
+        if len(packed) >= len(group):
+            return None
+    return packed
+
+
+def align_equal_widths(rows, widths, budget, cancelled):
+    """Reduce support only within a fixed stock and physical cutting geometry."""
+    groups = defaultdict(list)
+    candidate = None
+    try:
+        for (stock, shape), repeat in rows.items():
+            budget.tick(1 + len(shape))
+            if cancelled():
+                raise Stop("cancelled")
+            slots = Counter()
+            for i, n in shape:
+                slots[widths[i]] += n
+            groups[stock, tuple(sorted(slots.items()))].append((shape, repeat))
+        for (stock, _), group in groups.items():
+            if len(group) < 2:
+                continue
+            packed = _align_lots(widths, group, budget, cancelled)
+            if packed is None:
+                continue
+            if candidate is None:
+                budget.tick(len(rows))
+                candidate = rows.copy()
+            for shape, _ in group:
+                del candidate[stock, shape]
+            for shape, repeat in packed.items():
+                candidate[stock, shape] = repeat
+        budget.tick(0)
+    except Stop as exc:
+        return None, str(exc)
+    except MemoryError:
+        return None, "memory"
+    return candidate, "pass_complete"

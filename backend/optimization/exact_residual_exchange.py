@@ -173,12 +173,20 @@ def refine_large(cp, plan, objective, budget, is_cancelled, *, parity_index=Fals
                                adaptive_moves=adaptive_moves, preserve_remnant=preserve_remnant, work_limited=work_limited,
                                weighted=weighted)
         if repack and preserve_remnant is None and not is_cancelled():
-            from .support_repack import absorb_pairs
+            from .support_repack import absorb_pairs, align_equal_widths
 
             moves, reason = absorb_pairs(cp, rows, budget, is_cancelled)
             changed |= moves > 0
             if stats is not None:
                 stats.update(absorbed=moves, absorption_stop=reason, work=budget.work)
+            if reason == "pass_complete" and not is_cancelled():
+                packed, stop = align_equal_widths(rows, widths, budget, is_cancelled)
+                if stats is not None:
+                    stats.update(alignment_stop=stop, aligned=len(rows) - len(packed) if packed else 0,
+                                 work=budget.work)
+                if packed is not None:
+                    rows = packed
+                    changed = True
     else:
         changed = _redistribute_remnants(cp, rows, widths, budget, is_cancelled) if cp["rules"]["rmin"] else False
     if changed and len(rows) <= MAX_SPARSE_ROWS and not is_cancelled():

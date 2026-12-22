@@ -904,3 +904,85 @@ def test_tight_lots_abort_on_lost_salvage_or_cancellation():
     with pytest.raises(Stop, match="cancelled"):
         stock_count_batches(cp, Budget(monotonic() + 1, 10_000), lambda: next(stop, True))
     assert cp == original
+
+
+def _aligned_grid(amounts):
+    return Counter({(0, ((i, 1), (j, 1))): n
+                    for (i, j), n in zip(product((0, 1), (2, 3)), amounts)})
+
+
+def test_same_geometry_alignment_improves_after_both_pair_neighborhoods_stop(monkeypatch):
+    from optimization import exact_residual_exchange as exchange, support_repack
+
+    cp = canonical(dict(stocks=[dict(code="bar", length_mm=24, quantity=10, unit_cost=3)],
+                        parts=[dict(code=name, quantity=n, length_mm=w)
+                               for name, n, w in zip("ABCD", (3, 7, 4, 6), (10, 10, 6, 6))],
+                        rules=dict(kerf_mm=1, head_trim_mm=1, min_remnant_mm=2),
+                        objectives=["material_cost", "stock_count", "distinct_patterns",
+                                    "scrap_length", "reusable_remnant"]))
+    rows = _aligned_grid((1, 2, 3, 4))
+    seed = [(j, tuple(dict(row).get(i, 0) for i in range(4)), q) for (j, row), q in rows.items()]
+    prior = deepcopy(seed)
+
+    def trial(stats):
+        return exchange.refine_large(cp, seed, "distinct_patterns", Budget(monotonic() + 1, 200_000),
+                                     lambda: False, parity_index=True, stats=stats, adaptive_moves=True,
+                                     work_limited=True, weighted=True, repack=True)
+
+    # Only this proposal changes. All four rows have different multiplicities.
+    with monkeypatch.context() as patch:
+        patch.setattr(support_repack, "align_equal_widths", lambda *args: (None, "off"))
+        assert trial({}) is None
+    stats = {}
+    result = trial(stats)
+    before = hub._evaluate(cp, seed)[2]
+    _, report, key = hub._evaluate(cp, result)
+    assert report["valid"] and seed == prior and stats["aligned"] == 1
+    assert key[2] == 3 and key[:2] == before[:2] and key[3:] == before[3:]
+    assert stats["absorbed"] == stats["moves"] == 0 and stats["work"] <= 200_000
+
+
+def test_alignment_preserves_every_code_and_physical_slot_without_expansion():
+    from optimization.support_repack import align_equal_widths
+
+    def totals(rows, widths):
+        demand, geometries = Counter(), Counter()
+        for (j, shape), q in rows.items():
+            assert q > 0 and tuple(sorted(dict(shape).items())) == shape
+            slots = Counter()
+            for i, n in shape:
+                assert n > 0
+                slots[widths[i]] += n
+                demand[j, i] += n * q
+            geometries[j, tuple(sorted(slots.items()))] += q
+        return demand, geometries
+
+    gains = 0
+    for amounts in product(range(1, 5), repeat=4):
+        for widths in [(10, 10, 6, 6), (10, 10, 10, 10)]:
+            rows = _aligned_grid(amounts)
+            rows[1, ((0, 2),)] = 10**9
+            rows[0, ((3, 1),)] = 11
+            snapshot = rows.copy()
+            result, stop = align_equal_widths(rows, widths, Budget(monotonic() + 1, 1000), lambda: False)
+            assert rows == snapshot and stop == "pass_complete"
+            if result is not None:
+                assert len(result) < len(rows)
+                assert totals(result, widths) == totals(snapshot, widths)
+                gains += 1
+    assert gains > 0
+
+
+def test_alignment_discards_incomplete_sweeps_and_keeps_distinct_widths():
+    from optimization.support_repack import align_equal_widths
+
+    rows = _aligned_grid((1, 2, 3, 4))
+    snapshot = rows.copy()
+    result, reason = align_equal_widths(rows, (11, 10, 9, 8), Budget(monotonic() + 1, 1000), lambda: False)
+    assert result is None and reason == "pass_complete"
+    for limit in (0, 14, 30):
+        result, reason = align_equal_widths(rows, (11, 11, 8, 8), Budget(monotonic() + 1, limit), lambda: False)
+        assert result is None and reason == "work_limit"
+    stop = iter([False] * 5 + [True])
+    result, reason = align_equal_widths(rows, (11, 11, 8, 8), Budget(monotonic() + 1, 1000), lambda: next(stop, True))
+    assert result is None and reason == "cancelled" and rows == snapshot
