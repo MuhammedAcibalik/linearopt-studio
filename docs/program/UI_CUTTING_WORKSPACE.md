@@ -43,6 +43,10 @@ foreach ($browser in @("chromium", "firefox")) {
 
 Yerel inceleme dizini `LinearOpt_Studio_UI_20261223` içindeki `incele.html` önceki ve yeni örnek ekranları açar. `kontroller` altında ilk denemeler, son tarayıcı makbuzları ve ek Türkçe boyut ölçümleri ayrı tutulur. İlk denemelerde ortak tarama deseni, düğmenin sesli etiketi ve ekran boyu değişiminde kısa süreli metin kırpılması düzeltildi.
 
+### Dar çubuklarda okunabilirlik
+
+Firefox’ta ekran dışındaki desenlerin çizimini ertelemek, satır görünür hale gelirken yeniden ölçüm uyarısı üretti. Desenler artık yerleşimde kalır. Boy değişirken 3 rem’den dar bölümlerde kod önceliklidir. Tam ölçü her durumda inceleyicide ve ölçü tablosunda bulunur. 32 desenli yerel denemede 256 etiket okundu. Yeniden boyutlandırma, tam genişlik ve yakınlaştırma sırasında pencereye gelen hata olayları da denetlenir.
+
 ## Sınırlar
 
 Gerçek kimlik sağlayıcısı, müşteri verileri ve canlı üretim süreçleri bu incelemenin kapsamı dışındadır. Otomatik erişilebilirlik sonuçları tüm yardımcı teknolojilerle insan kabulü sağlamaz. Motor, özgün eşikler ve 38/38 arşiv kaydı değiştirilmedi. Üretim NO-GO.

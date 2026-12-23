@@ -309,8 +309,14 @@
 .pattern-track { position: relative; }
 .pattern-svg { border-radius: 6px; cursor: crosshair; }
 .pattern-labels { position: absolute; inset: 0 0 auto; height: 52px; display: flex; align-items: center; pointer-events: none; }
+.pattern-labels > span { container-type: inline-size; }
 .pattern-labels [data-crowded] { position: absolute; visibility: hidden; }
-.pattern-card { padding: 16px 0; border-top: 1px solid var(--color-border); overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 13rem; }
+/* Prioritize the code on narrow pieces, even between resize notifications. */
+@container (width < 3rem) {
+  .pattern-labels [data-caption="length"] { display: none; }
+}
+/* Keep measured tracks in layout as rows enter the viewport. */
+.pattern-card { padding: 16px 0; border-top: 1px solid var(--color-border); overflow-wrap: anywhere; contain: layout; }
 .pattern-scroll { width: 100%; }
 .segment-field { display: none; }
 .segment-number { white-space: nowrap; }
@@ -413,6 +419,6 @@
   .yield-dial { display: none; }
   .pattern-scroll { overflow: visible !important; }
   .pattern-track { width: 100% !important; }
-  .pattern-card { content-visibility: visible; }
+  .pattern-card { contain: none; }
   body { background: white; print-color-adjust: exact; }
 }

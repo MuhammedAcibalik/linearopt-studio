@@ -980,7 +980,12 @@ try {
     const cut = page.getByTestId("cutting-bar-P01");
     const readout = page.getByTestId("measurement-P01");
     const firstBar = cut.locator("svg");
-    for (const width of [851, 1001, 320, 1440]) {
+    // Firefox may report a ResizeObserver cycle on window without a pageerror.
+    await page.evaluate(() => {
+      window.__resizeErrors = [];
+      window.addEventListener("error", event => window.__resizeErrors.push(event.message));
+    });
+    for (const width of [851, 1001, 320, 375, 1440]) {
       await page.setViewportSize({ width, height: 950 });
       await page.evaluate(() => document.fonts.ready);
       await expect(cut.locator("[data-caption=code]").first()).toBeVisible();
@@ -1009,6 +1014,8 @@ try {
     await expect(readout).toContainText("Head trim");
     await page.keyboard.press("Escape");
     await expect(readout).toHaveCount(0);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.deepEqual(await page.evaluate(() => window.__resizeErrors), []);
     await page.setViewportSize({ width: 320, height: 800 });
     await page.goto(origin + "/app/jobs/j3");
     const edgeBar = page.getByTestId("pattern-EDGE1");
