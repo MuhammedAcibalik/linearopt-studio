@@ -64,27 +64,35 @@ privileged container or a writable host-wide cgroup mount.
 
 `LINEAROPT_CGROUP_ROOT` must be an absolute real cgroup-v2 subtree containing that
 worker's control subgroup. The worker must own its job children and be allowed to
-write their controls and move its own descendants. `LINEAROPT_EXECUTION_MODE=cgroup`
-requires this even with Development credentials. `LINEAROPT_JOB_MEMORY_MB`, if
-specified, cannot exceed the scheduler's reserved budget. CPU and memory admission
-respect visible effective parent limits and affinity; kernel CPU quota, swap=0,
+write their controls and move its own descendants. Both `python -m worker` and
+the embedded Development worker require kernel isolation, including in `auto`
+mode. Use `WORKER_ENABLED=false` for a separate API. Configure the worker with
+`LINEAROPT_EXECUTION_MODE=cgroup` and the delegated root. Missing delegation,
+an unbounded parent hierarchy or a failed kernel probe blocks startup.
+`LINEAROPT_JOB_MEMORY_MB` defaults to the scheduler reservation and can only
+reduce it. CPU and memory admission respect visible effective parent limits
+and affinity. Kernel CPU quota, swap=0,
 pids limit and memory OOM-group controls apply to each job.
 
-The bootstrap waits on an inherited pipe before importing/launching solvers; the
-parent attaches and verifies its cgroup membership before releasing it. Forked
-descendants inherit the same group. Each UUID gets a new directory; kernel peak,
+The bootstrap waits on an inherited pipe before reading the job or importing
+solvers. The parent verifies membership and the configured controls before release.
+Each sample, including the last one before cleanup, checks the same inode and
+control values. Missing enforcement evidence blocks solver result publication.
+Forked descendants inherit the same group. Each UUID gets a new directory. Kernel peak,
 OOM events and memory limit are recorded. Cleanup uses the owned inode, cgroup.kill,
 empty-group verification and existing process ownership/fencing. Capacity cannot
 be reused while owned descendants remain. Startup's empty-domain kernel test is
 necessary but does not replace real oversized-job, timeout, cancellation, supervisor
 death and stale-generation tests in this deployment.
 
-The managed Codex environment cannot provide this delegation. Development may use
-explicit `supervised` mode with process-tree cleanup, address-space caps, live RSS
-and parent-pressure monitoring. Its metrics say hard enforcement is false. Live
-credentials forbid this mode. `/api/ready` returns 503 for a live configuration
-without fresh verified hard-worker evidence; Development reports the blocker in
-its JSON. `/api/live` proves only API process liveness; `/api/health` pings MongoDB.
+Only isolated development test drivers can explicitly select `supervised`
+for queue tests without delegation. They report hard enforcement as false.
+Live credentials, managed roles and configured cgroup or job memory settings
+forbid that override. Standalone solver profilers remain separate from queue workers.
+`/api/ready` returns 503 for a live configuration without recent hard-worker
+evidence. Development retains `production_ready=false` even with a healthy
+isolated worker. See the [local receipt](program/AMI_WORKER_CONTAINMENT.md)
+and the [protected deployment checks](STAGING_RELEASE_GATES.md).
 
 ## Encrypted synthetic backup/restore rehearsal
 

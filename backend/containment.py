@@ -15,12 +15,25 @@ class IsolationUnavailable(RuntimeError):
     pass
 
 
-def required():
+def required(*, worker=False):
+    """Workers default to hard isolation. Standalone profiling has no queue."""
     mode = os.environ.get("LINEAROPT_EXECUTION_MODE", "auto")
-    live = os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_")
-    if mode not in ("auto", "cgroup", "supervised") or (live and mode == "supervised"):
+    locked = (bool(os.environ.get("LINEAROPT_MANAGED_ROLE"))
+              or os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_")
+              or os.environ.get("CLERK_SECRET_KEY", "").startswith("sk_live_")
+              or "LINEAROPT_CGROUP_ROOT" in os.environ
+              or "LINEAROPT_JOB_MEMORY_MB" in os.environ)
+    if mode not in ("auto", "cgroup", "supervised") or (locked and mode == "supervised"):
         raise IsolationUnavailable("invalid_isolation_policy")
-    return mode == "cgroup" or live
+    return mode == "cgroup" or locked or (worker and mode == "auto")
+
+
+def service_ready():
+    """Both application entry points require a real kernel domain, even in Development."""
+    try:
+        return required(worker=True) and probe()
+    except IsolationUnavailable:
+        return False
 
 
 def _filesystem(path):
@@ -37,25 +50,35 @@ def root():
     if not value:
         raise IsolationUnavailable("cgroup_delegation_missing")
     candidate = Path(value)
-    if not candidate.is_absolute() or candidate.is_symlink():
+    if not candidate.is_absolute() or candidate.is_symlink() or candidate.resolve() != candidate:
         raise IsolationUnavailable("invalid_cgroup_root")
-    candidate = candidate.resolve()
+    if not hasattr(os, "geteuid") or os.geteuid() == 0:
+        raise IsolationUnavailable("nonprivileged_worker_required")
     if _filesystem(candidate) != 0x63677270 or os.statvfs(candidate).f_flag & os.ST_RDONLY:
         raise IsolationUnavailable("cgroup_delegation_unavailable")
-    if not os.access(candidate, os.W_OK | os.X_OK):
+    if not os.access(candidate, os.W_OK | os.X_OK) or not os.access(candidate / "cgroup.procs", os.W_OK):
         raise IsolationUnavailable("cgroup_delegation_unavailable")
     try:
-        relative = candidate.relative_to(Path("/sys/fs/cgroup").resolve())
+        hierarchy = Path("/sys/fs/cgroup").resolve()
+        relative = candidate.relative_to(hierarchy)
         member = Path("/proc/self/cgroup").read_text().strip()
-        expected = "/" + str(relative).strip(".").strip("/")
-        if not member.startswith("0::") or not (member[3:] == expected or member[3:].startswith(expected.rstrip("/") + "/")):
+        if not relative.parts or not member.startswith(f"0::/{relative}/"):
             raise IsolationUnavailable("worker_outside_delegated_domain")
         enabled = set((candidate / "cgroup.subtree_control").read_text().split())
         if not {"memory", "cpu", "pids"} <= enabled:
             raise IsolationUnavailable("cgroup_controllers_not_delegated")
+        for parent in (candidate, *candidate.parents):
+            if parent == hierarchy.parent:
+                break
+            path = parent / "memory.max"
+            if parent == hierarchy and not path.is_file():
+                break
+            limit = path.read_text().strip()
+            if limit != "max" and int(limit) > 0:
+                return candidate
+        raise IsolationUnavailable("finite_parent_capacity_required")
     except (OSError, ValueError):
         raise IsolationUnavailable("unsupported_cgroup_layout") from None
-    return candidate
 
 
 def status():
@@ -88,23 +111,24 @@ class Domain:
                 raise ValueError()
         except (ValueError, AttributeError):
             raise IsolationUnavailable("invalid_execution_identity") from None
-        if type(memory_bytes) is not int or memory_bytes < 32 * 1024**2 or cpu_units < 1:
+        if (type(memory_bytes) is not int or memory_bytes < 32 * 1024**2
+                or type(cpu_units) is not int or cpu_units < 1 or type(pids) is not int or pids < 1):
             raise IsolationUnavailable("invalid_execution_limits")
         self.root = root()
         self.name = "job-" + execution_id
         self.path = self.root / self.name
         self.fd = None
         self.last = {}
+        self.limit = memory_bytes
+        self.controls = {"memory.max": str(memory_bytes), "memory.swap.max": "0", "memory.oom.group": "1",
+                         "pids.max": str(pids), "cpu.max": f"{cpu_units * 100} 100000"}
         try:
             self.path.mkdir(mode=0o700)  # never reuse a pre-existing generation
             self.fd = os.open(self.path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             self.inode = os.fstat(self.fd).st_ino
-            for name, value in (("memory.max", memory_bytes), ("memory.swap.max", 0), ("memory.oom.group", 1),
-                                ("pids.max", pids), ("cpu.max", f"{cpu_units * 100} 100000")):
+            for name, value in self.controls.items():
                 self.write(name, value)
-            if int(self.read("memory.max")) != memory_bytes or self.read("memory.swap.max") != "0" or self.read("memory.oom.group") != "1":
-                raise IsolationUnavailable("cgroup_limits_not_enforced")
-            self.limit = memory_bytes
+            self.verify_limits()
         except (OSError, ValueError, IsolationUnavailable):
             if self.fd is not None:
                 self.cleanup()
@@ -124,18 +148,31 @@ class Domain:
     def identity(self):
         return {"root_inode": self.root.stat().st_ino, "inode": self.inode, "name": self.name}
 
+    def verify_limits(self):
+        if self.path.stat().st_ino != self.inode or any(self.read(k) != v for k, v in self.controls.items()):
+            raise IsolationUnavailable("cgroup_limits_not_enforced")
+
     def attach(self, pid):
-        self.write("cgroup.procs", pid)
-        expected = "/" + str(self.path.relative_to(Path("/sys/fs/cgroup").resolve()))
-        if Path(f"/proc/{pid}/cgroup").read_text().strip() != "0::" + expected:
-            raise IsolationUnavailable("cgroup_membership_not_enforced")
+        try:
+            self.write("cgroup.procs", pid)
+            expected = "/" + str(self.path.relative_to(Path("/sys/fs/cgroup").resolve()))
+            if Path(f"/proc/{pid}/cgroup").read_text().strip() != "0::" + expected:
+                raise IsolationUnavailable("cgroup_membership_not_enforced")
+            self.verify_limits()
+        except OSError:
+            raise IsolationUnavailable("cgroup_attachment_failed") from None
 
     def sample(self):
-        events = {key: int(value) for key, value in (line.split() for line in self.read("memory.events").splitlines())}
-        self.last = {"isolation_mode": "cgroup_v2", "hard_memory_enforced": True,
-            "hard_memory_limit_bytes": self.limit, "hard_memory_current_bytes": int(self.read("memory.current")),
-            "hard_memory_peak_bytes": int(self.read("memory.peak")), "oom_kills": events.get("oom_kill", 0),
-            "oom_events": events.get("oom", 0)}
+        # A stale positive sample must never authorize publication after a read failure.
+        self.last = {"isolation_mode": "cgroup_v2", "hard_memory_enforced": False}
+        try:
+            self.verify_limits()
+            events = {k: int(v) for k, v in (line.split() for line in self.read("memory.events").splitlines())}
+            self.last.update(hard_memory_limit_bytes=self.limit, hard_memory_current_bytes=int(self.read("memory.current")),
+                             hard_memory_peak_bytes=int(self.read("memory.peak")), oom_kills=events["oom_kill"],
+                             oom_events=events["oom"], hard_memory_enforced=True)
+        except (OSError, ValueError, KeyError):
+            raise IsolationUnavailable("cgroup_measurement_unavailable") from None
         try:
             cpu = dict(line.split() for line in self.read("cpu.stat").splitlines())
             self.last["cgroup_cpu_observed_us"] = int(cpu["usage_usec"])

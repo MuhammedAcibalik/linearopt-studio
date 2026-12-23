@@ -185,8 +185,11 @@ async def ready():
         "$expr": {"$gt": ["$last_seen", {"$dateSubtract": {"startDate": "$$NOW", "unit": "second", "amount": 30}}]}}, {"id": 1}))
     if identity["environment"] == "live" and not hard:
         raise HTTPException(503, "Hard job isolation unavailable; release blocked")
+    blockers = [] if hard else ["hard_job_isolation_unavailable"]
+    if hard and identity["environment"] != "live":
+        blockers.append("non_live_environment")
     return {"status": "ready", "database": "ready", "identity": "ready", "storage": "ready",
-            "production_ready": hard, "release_blockers": [] if hard else ["hard_job_isolation_unavailable"]}
+            "production_ready": not blockers, "release_blockers": blockers}
 
 
 def route_paths(target_app=app):
@@ -245,6 +248,10 @@ async def startup():
     enabled = os.environ.get("WORKER_ENABLED", "false" if live else "true") == "true"
     if live and enabled:
         raise RuntimeError("Production APIs require a separately isolated worker service")
+    if enabled:
+        import containment
+        if not await asyncio.to_thread(containment.service_ready):
+            raise RuntimeError("Hard isolation kernel self-test failed; embedded worker startup blocked")
     app.state.worker_task = asyncio.create_task(worker_loop()) if enabled else None
     app.state.history_task = asyncio.create_task(recovery_loop(db))
     app.state.project_task = asyncio.create_task(project_recovery_loop(sync_db))

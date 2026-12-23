@@ -1,0 +1,90 @@
+{
+  "status": "PASS",
+  "gate": "actual application cgroup v2",
+  "scenarios": [
+    {
+      "name": "native optimization and unrelated job health",
+      "status": "PASS",
+      "hard_limit_bytes": 402653184,
+      "kernel_peak_bytes": 97218560,
+      "oom_kills": 0,
+      "descendant_membership_samples": 6
+    },
+    {
+      "name": "kernel OOM controlled failure",
+      "status": "PASS",
+      "hard_limit_bytes": 402653184,
+      "kernel_peak_bytes": 402653184,
+      "oom_kills": 4,
+      "descendant_membership_samples": 9
+    },
+    {
+      "name": "API cancellation and full descendant cleanup",
+      "status": "PASS",
+      "hard_limit_bytes": 402653184,
+      "kernel_peak_bytes": 46747648,
+      "oom_kills": 0,
+      "descendant_membership_samples": 4
+    },
+    {
+      "name": "timeout cleanup",
+      "status": "PASS",
+      "hard_limit_bytes": 402653184,
+      "kernel_peak_bytes": 46780416,
+      "oom_kills": 0,
+      "descendant_membership_samples": 128
+    },
+    {
+      "name": "execution crash bounded retry",
+      "status": "PASS",
+      "hard_limit_bytes": 402653184,
+      "kernel_peak_bytes": 46710784,
+      "oom_kills": 0,
+      "descendant_membership_samples": 8
+    },
+    {
+      "name": "supervisor crash recovery and stale-generation rejection",
+      "status": "PASS",
+      "hard_limit_bytes": 402653184,
+      "kernel_peak_bytes": 47030272,
+      "oom_kills": 0,
+      "descendant_membership_samples": 4
+    }
+  ],
+  "solver_launched": true,
+  "preflight": {
+    "controllers": [
+      "memory",
+      "cpu",
+      "pids"
+    ],
+    "effective_parent_limit_bytes": 9663676416,
+    "cpu_units": 4000,
+    "nonprivileged": true
+  },
+  "application_worker": {
+    "status": "PASS",
+    "entrypoint": "python -m worker",
+    "authentication": "isolated RSA",
+    "result_status": "GLOBAL_OPTIMAL",
+    "stored_replay": true,
+    "production_ready": false,
+    "hard_memory_enforced": true,
+    "isolation_mode": "cgroup_v2",
+    "hard_memory_limit_bytes": 1879048192,
+    "hard_memory_peak_bytes": 97484800,
+    "reservation_memory_bytes": 1879048192,
+    "oom_kills": 0,
+    "orphans_remaining": 0
+  },
+  "limit_change": {
+    "status": "PASS",
+    "failure_code": "hard_isolation_unavailable",
+    "solver_result_published": false,
+    "orphans_remaining": 0
+  },
+  "unrelated_api_healthy": true,
+  "stale_fencing_rejected": true,
+  "admission_leaks": 0,
+  "reservation_leaks": 0
+}

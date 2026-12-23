@@ -500,7 +500,9 @@ class ResourcePool:
             raise
 
     def release(self, execution_id):
-        doc = self.c.find_one({"id": self.identifier}) or {}
+        doc = self.c.find_one({"id": self.identifier})
+        if doc is None:
+            return False
         entry = doc.get("entries", {}).get(execution_id)
         if entry is None:
             return True
@@ -515,8 +517,18 @@ class ResourcePool:
         if not reap(execution_id, entry.get("containment")):
             return False
         path = f"entries.{execution_id}"
-        return bool(self.c.update_one({"id": self.identifier, path: entry},
-            {"$unset": {path: ""}, "$inc": {"revision": 1}}).matched_count)
+        # A peer can retire a completed root between our snapshot and this CAS.
+        # Only the reaper's exact accounting transition is equivalent. All PID,
+        # start time, namespace and cgroup identity fields stay in the predicate.
+        snapshots = [entry]
+        if "root_pid" in entry and "root_start" in entry and "retired" not in entry:
+            snapshots.append({**entry, "retired": True, "memory_bytes": 0, "cpu_units": 0})
+        if self.c.update_one({"id": self.identifier, path: {"$in": snapshots}},
+                             {"$unset": {path: ""}, "$inc": {"revision": 1}}).matched_count:
+            return True
+        # An overlapping release may already have removed the same nonce.
+        # A replacement or a missing resource domain must still fail closed.
+        return self.c.find_one({"id": self.identifier, path: {"$exists": False}}, {"_id": 1}) is not None
 
     def summary(self):
         doc = self.c.find_one({"id": self.identifier}) or {"entries": {}}

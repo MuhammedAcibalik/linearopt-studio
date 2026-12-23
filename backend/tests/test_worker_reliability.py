@@ -25,6 +25,13 @@ def store(api):
     return JobStore(api.db)
 
 
+@pytest.fixture
+def local_worker_runtime(monkeypatch):
+    # These development race tests also run on hosts without a delegated subtree.
+    if not any(k in os.environ for k in ("LINEAROPT_CGROUP_ROOT", "LINEAROPT_JOB_MEMORY_MB", "LINEAROPT_EXECUTION_MODE")):
+        monkeypatch.setenv("LINEAROPT_EXECUTION_MODE", "supervised")
+
+
 def seed(store, api, key=None, org="A", **extra):
     jid = submission_id(org, key)
     body = {"id": jid, "org_id": org, "name": "Synthetic worker test", "state": "QUEUED", "attempt": 0,
@@ -47,6 +54,11 @@ def process(api, mode, job, uri=TEST_URI, execution_env=None):
     if execution_env:
         assert set(execution_env)<={'LINEAROPT_EXECUTION_MODE','LINEAROPT_CGROUP_ROOT','LINEAROPT_JOB_MEMORY_MB','LINEAROPT_EXACT_RESEARCH_MODE','LINEAROPT_FARLEY_V4_WRITE'}
         env.update(execution_env)
+    for key in ("LINEAROPT_EXECUTION_MODE", "LINEAROPT_CGROUP_ROOT", "LINEAROPT_JOB_MEMORY_MB"):
+        if key in os.environ:
+            env.setdefault(key, os.environ[key])
+    if "LINEAROPT_CGROUP_ROOT" not in env and "LINEAROPT_JOB_MEMORY_MB" not in env:
+        env.setdefault("LINEAROPT_EXECUTION_MODE", "supervised")
     return subprocess.Popen([sys.executable, str(Path(__file__).with_name("worker_process_tools.py")),
                              mode, uri, api.db.name, job["org_id"], job["id"]],
                             env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -980,7 +992,7 @@ def test_cancel_recovery_reassignment_race_always_preserves_cancellation(store, 
     assert not api.db.organizations.find_one({"id": "A"})["job_admissions"]
 
 
-def test_cancel_between_final_check_and_publication_is_acknowledged_promptly(store, api, monkeypatch):
+def test_cancel_between_final_check_and_publication_is_acknowledged_promptly(store, api, monkeypatch, local_worker_runtime):
     import asyncio
     import time
     from worker import Worker
@@ -1302,7 +1314,7 @@ def test_budget_accounts_for_all_possible_adaptive_solver_children():
     assert budget["cpu_units"] == 4000
 
 
-def test_smaller_worker_defers_without_failing_cluster_job_or_starting_solver(store, api, monkeypatch):
+def test_smaller_worker_defers_without_failing_cluster_job_or_starting_solver(store, api, monkeypatch, local_worker_runtime):
     import asyncio
     import worker as module
     from worker_resources import Capacity, MIB
@@ -1379,7 +1391,7 @@ def test_queue_retention_uses_server_timestamp_and_preserves_terminal_history(st
     assert not api.db.organizations.find_one({"id": "A"})["job_admissions"]
 
 
-def test_unknown_heartbeat_ack_stops_before_launch_and_requeues_safely(store, api, monkeypatch):
+def test_unknown_heartbeat_ack_stops_before_launch_and_requeues_safely(store, api, monkeypatch, local_worker_runtime):
     import asyncio
     from worker import Worker
     from worker_resources import execution_budget
@@ -1580,7 +1592,7 @@ def test_cpu_ceiling_recovers_after_transient_memory_pressure(monkeypatch):
     assert worker._job_slots() == 2  # Live reservation still refuses all allocations under that pressure.
 
 
-def test_slow_resource_sampling_does_not_starve_heartbeat_or_trigger_false_watchdog_kill(store, api, tmp_path):
+def test_slow_resource_sampling_does_not_starve_heartbeat_or_trigger_false_watchdog_kill(store, api, tmp_path, local_worker_runtime):
     import asyncio
     import time
     from execution_process import Execution
@@ -1642,7 +1654,7 @@ def test_slow_resource_sampling_does_not_starve_heartbeat_or_trigger_false_watch
     assert w.metrics["lease_renewal_failure"] == 0
 
 
-def test_suspended_worker_watchdog_exit_after_lease_expiry_is_classified_as_ownership_lost_not_crash(store, api):
+def test_suspended_worker_watchdog_exit_after_lease_expiry_is_classified_as_ownership_lost_not_crash(store, api, local_worker_runtime):
     import asyncio
     import time
     from execution_process import Execution
@@ -1690,7 +1702,7 @@ def test_suspended_worker_watchdog_exit_after_lease_expiry_is_classified_as_owne
     assert store.cancel("A", job["id"])["state"] == "CANCELLED"
 
 
-def test_user_cancellation_does_not_record_false_fence_rejection_or_lease_loss(store, api):
+def test_user_cancellation_does_not_record_false_fence_rejection_or_lease_loss(store, api, local_worker_runtime):
     import asyncio
     from execution_process import Execution
     import telemetry

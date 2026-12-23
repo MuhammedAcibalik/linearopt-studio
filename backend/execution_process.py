@@ -75,7 +75,9 @@ class Execution:
         self.claim = claim
         self.execution_id = claim["execution_id"]
         self.domain = None
-        hard_required = containment.required()
+        hard_required = containment.required(worker=on_domain_ready is not None)
+        if on_domain_ready is not None and not hard_required:
+            raise containment.IsolationUnavailable("isolation_policy_changed")
         if hard_required:
             containment.root()  # fail closed before creating private execution files
             from worker_resources import execution_budget, capacity, MIB
@@ -129,7 +131,8 @@ class Execution:
             command = [sys.executable, "-m", child_module, str(self.input_path), str(self.result_path)]
             passed = (self.child_socket.fileno(),)
             if self.domain:
-                command = [sys.executable, "-m", "execution_gate", child_module, str(self.input_path), str(self.result_path), str(gate_read)]
+                command = [sys.executable, "-m", "execution_gate", child_module, str(self.input_path),
+                           str(self.result_path), str(gate_read), str(os.getpid())]
                 passed += (gate_read,)
             self.process = subprocess.Popen(command,
                 env=env, cwd=Path(__file__).parent, start_new_session=True, pass_fds=passed,
@@ -224,8 +227,9 @@ class Execution:
     def stop(self):
         try:
             self.sample()
-        except OSError:
-            pass  # still kill/reap the owned domain and process tree on a read failure
+        except (OSError, containment.IsolationUnavailable):
+            if self.domain:
+                self.domain.last = {"isolation_mode": "cgroup_v2", "hard_memory_enforced": False}
         isolation = dict(self.domain.last) if self.domain else {"isolation_mode": "supervised", "hard_memory_enforced": False}
         contained_empty = self.domain.cleanup() if self.domain else True
         info = terminate_execution(self.execution_id, root_pid=self.root_pid, root_start=self.root_start, owned_identities=self.owned_identities)

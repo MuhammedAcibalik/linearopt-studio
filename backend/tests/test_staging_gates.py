@@ -114,6 +114,8 @@ def test_e2e_database_cleanup_failure_still_deletes_every_owned_identity(tmp_pat
     monkeypatch.setenv('CLERK_SECRET_KEY','sk_'+'test_fixture')
     monkeypatch.setenv('CLERK_PUBLISHABLE_KEY','pk_'+'test_fixture')
     monkeypatch.delenv('GITHUB_ACTIONS',raising=False)
+    # This unit fault must reach identity cleanup. Kernel enforcement has its own real-process gate.
+    monkeypatch.setattr(gate.containment,'service_ready',lambda:True)
     monkeypatch.setattr(gate.requests,'Session',Session)
     monkeypatch.setattr(gate,'MongoClient',Client)
     monkeypatch.setattr(gate.socket,'socket',lambda:nullcontext(SimpleNamespace(bind=lambda value:None,setsockopt=lambda *args:None)))

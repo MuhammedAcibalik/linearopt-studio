@@ -21,6 +21,7 @@ from uuid import uuid4
 
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 import requests
+import containment
 from pymongo import MongoClient
 from disaster_recovery import RecoveryError,_tool,backup,restore,create_key
 from recovery_integrity import recover_restored,validate
@@ -74,6 +75,8 @@ def run(args):
         report['reason']='authorized_ci_environment_required';private(args.output,report);return 2
     if not os.environ.get('CLERK_SECRET_KEY','').startswith('sk_test_') or not os.environ.get('CLERK_PUBLISHABLE_KEY','').startswith('pk_test_'):
         report['reason']='Clerk_Development_credentials_required';private(args.output,report);return 2
+    if not containment.service_ready():
+        report['reason']='worker_isolation_required';private(args.output,report);return 2
     session=requests.Session();session.headers['Authorization']='Bearer '+os.environ['CLERK_SECRET_KEY']
     try:
         instance=session.get('https://api.clerk.com/v1/instance',timeout=15)
@@ -168,7 +171,7 @@ def run(args):
             guarded_database(client,original)
             env={**os.environ,'MONGO_URL':'mongodb://127.0.0.1:27018','DB_NAME':original,
                  'CORS_ORIGINS':'http://127.0.0.1:3005','CLERK_AUTHORIZED_PARTIES':'http://127.0.0.1:3005',
-                 'WORKER_ENABLED':'true','ALLOW_FAILURE_INJECTION':'true','LINEAROPT_EXECUTION_MODE':'supervised',
+                 'WORKER_ENABLED':'true','ALLOW_FAILURE_INJECTION':'true',
                  'OPENBLAS_NUM_THREADS':'1','OMP_NUM_THREADS':'1','MKL_NUM_THREADS':'1','NUMEXPR_NUM_THREADS':'1'}
             browser_env={k:v for k,v in env.items() if not any(w in k.upper() for w in ('CLERK','TOKEN','PASSWORD','MONGO','DB_NAME'))}
             browser_env.update(E2E_IDENTITIES=str(manifest),E2E_REPORT=str(temporary/'journeys.json'),

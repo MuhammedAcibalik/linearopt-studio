@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 import containment
@@ -19,6 +19,7 @@ from worker_resources import capacity,marked_processes,terminate_execution
 
 
 def preflight():
+    if not __debug__:raise containment.IsolationUnavailable('assertions_required')
     if os.geteuid()==0:raise containment.IsolationUnavailable('nonprivileged_worker_required')
     root=containment.root();cap=capacity()
     finite=[]
@@ -49,11 +50,13 @@ def run(args):
     import httpx
     from test_authorization import SMALL
     workers=[];api_process=None;executions=set()
-    def start_worker(api):
-        env={'PATH':os.environ.get('PATH',''),'CLERK_SECRET_KEY':'','CLERK_PUBLISHABLE_KEY':'',
+    def worker_env(api):
+        return {'PATH':os.environ.get('PATH',''),'CLERK_SECRET_KEY':'','CLERK_PUBLISHABLE_KEY':'',
              'MONGO_URL':'mongodb://127.0.0.1:27018','DB_NAME':api.db.name,'CORS_ORIGINS':'http://127.0.0.1:3000',
-             'LINEAROPT_EXECUTION_MODE':'cgroup','LINEAROPT_CGROUP_ROOT':os.environ['LINEAROPT_CGROUP_ROOT'],
-             'LINEAROPT_JOB_MEMORY_MB':'384','OPENBLAS_NUM_THREADS':'1','OMP_NUM_THREADS':'1','MKL_NUM_THREADS':'1','NUMEXPR_NUM_THREADS':'1'}
+             'LINEAROPT_CGROUP_ROOT':os.environ['LINEAROPT_CGROUP_ROOT'],
+             'OPENBLAS_NUM_THREADS':'1','OMP_NUM_THREADS':'1','MKL_NUM_THREADS':'1','NUMEXPR_NUM_THREADS':'1'}
+    def start_worker(api):
+        env=dict(worker_env(api),LINEAROPT_EXECUTION_MODE='cgroup',LINEAROPT_JOB_MEMORY_MB='384')
         p=subprocess.Popen([sys.executable,str(ROOT/'scripts/staging_worker.py'),'mongodb://127.0.0.1:27018',api.db.name],
             env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
         workers.append(p)
@@ -62,8 +65,7 @@ def run(args):
         return p
     try:
         with database(2) as api,httpx.Client(timeout=10) as client:
-            store=JobStore(api.db);api_process,url=start_api_process(api)
-            first=start_worker(api);second=start_worker(api)
+            store=JobStore(api.db);api_process,url=start_api_process(api,startup=True)
             def submit(action=None,org='T0',limit=2):
                 key=str(uuid4());jid=submission_id(org,key)
                 store.submit({'id':jid,'org_id':org,'idempotency_key':key,'state':'QUEUED','mode':'exact','solvers':['exact'],
@@ -82,9 +84,43 @@ def run(args):
                     time.sleep(.05)
                 raise AssertionError('containment_scenario_timeout')
             def terminal(jid):return wait(jid,lambda j:j['state'] in TERMINAL)
+            # Exercise the application entry point without hooks, failure injection,
+            # an explicit mode or a test memory override. No observer can claim it.
+            from worker_resources import execution_budget
+            app_worker = subprocess.Popen([sys.executable, '-m', 'worker'], cwd=ROOT,
+                env=worker_env(api), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                auth = headers('T0-owner', 'T0')
+                request = client.post(url + '/api/jobs', headers={**auth, 'Idempotency-Key': str(uuid4())},
+                    json={'problem': SMALL, 'mode': 'exact', 'solvers': ['exact'], 'time_limit_s': 5})
+                assert request.status_code == 201
+                report['solver_launched'] = True
+                job = terminal(request.json()['id'])
+                assert app_worker.poll() is None and f'-{app_worker.pid}-' in job['worker_id']
+                assert job['state'] == 'COMPLETED' and job['result_status'] == 'GLOBAL_OPTIMAL'
+                assert verify_stored_result(job['canonical'], job['result'])
+                assert client.get(url + '/api/jobs/' + job['id'], headers=auth).status_code == 200
+                readiness = client.get(url + '/api/ready')
+                assert readiness.status_code == 200 and readiness.json()['production_ready'] is False
+                assert readiness.json()['release_blockers'] == ['non_live_environment']
+                m = job['execution_metrics']
+                assert m['hard_memory_enforced'] is True and m['isolation_mode'] == 'cgroup_v2'
+                assert m['hard_memory_limit_bytes'] == execution_budget(job)['memory_bytes'] == m['reservation_memory_bytes']
+                assert m['hard_memory_peak_bytes'] > 0 and m['oom_kills'] == m['orphans_remaining'] == 0
+                assert not marked_processes(job['execution_id'])
+                assert not (containment.root() / ('job-' + job['execution_id'])).exists()
+                report['application_worker'] = dict(status='PASS', entrypoint='python -m worker',
+                    authentication='isolated RSA', result_status=job['result_status'], stored_replay=True,
+                    production_ready=readiness.json()['production_ready'],
+                    **{k: m[k] for k in ('hard_memory_enforced', 'isolation_mode', 'hard_memory_limit_bytes',
+                                         'hard_memory_peak_bytes', 'reservation_memory_bytes', 'oom_kills', 'orphans_remaining')})
+            finally:
+                stop_worker(app_worker)
+            start_worker(api);start_worker(api)
             def check(job,kind):
                 m=job['execution_metrics']
                 assert m['hard_memory_enforced'] is True and m['hard_memory_limit_bytes']==384*1024**2
+                assert m['hard_memory_peak_bytes']>0 and m['isolation_mode']=='cgroup_v2'
                 assert m['gate_attachment_verified'] is True and m['orphans_remaining']==0
                 assert m['descendant_membership_samples']>0
                 assert not marked_processes(job['execution_id'])
@@ -96,6 +132,23 @@ def run(args):
             check(good,'native optimization and unrelated job health')
             failed=terminal(oom);assert failed['failure_code']=='execution_oom' and failed['execution_metrics']['oom_kills']>=1
             check(failed,'kernel OOM controlled failure')
+            # Tighten only this synthetic job's own memory limit. The supervisor
+            # must invalidate its earlier good sample and refuse publication.
+            drift = submit('hold', limit=30)
+            running = wait(drift, lambda j: j['state']=='RUNNING' and len(marked_processes(j['execution_id']))>=3)
+            key = str(UUID(running['execution_id']))
+            leaf = containment.root() / ('job-' + key)
+            entry = api.db.worker_resources.find_one({'entries.' + key: {'$exists': True}})['entries'][key]
+            assert leaf.stat().st_ino == entry['containment']['inode'] and not leaf.is_symlink()
+            assert int((leaf / 'memory.max').read_text()) == 384 * 1024**2
+            (leaf / 'memory.max').write_text(str(320 * 1024**2))
+            rejected = terminal(drift)
+            assert rejected['state']=='FAILED' and rejected['failure_code']=='hard_isolation_unavailable'
+            assert rejected['result'] == {'status': 'FAILED', 'diagnostics': ['hard_isolation_unavailable']}
+            assert rejected['execution_metrics']['hard_memory_enforced'] is False
+            assert rejected['execution_metrics']['orphans_remaining']==0 and not marked_processes(key)
+            report['limit_change'] = dict(status='PASS', failure_code=rejected['failure_code'],
+                                          solver_result_published=False, orphans_remaining=0)
             cancel=submit('hold',limit=30);claim=wait(cancel,lambda j:j['state']=='RUNNING' and len(marked_processes(j['execution_id']))>=3)
             response=client.post(url+'/api/jobs/'+cancel+'/cancel',headers=headers('T0-owner','T0'))
             assert response.status_code==200;done=terminal(cancel);assert done['state']=='CANCELLED'
@@ -111,8 +164,14 @@ def run(args):
             report.update(status='PASS',unrelated_api_healthy=True,stale_fencing_rejected=True,
                 admission_leaks=sum(len(o.get('job_admissions',{})) for o in api.db.organizations.find({})))
             assert report['admission_leaks']==0
-    except Exception:
+            for execution in executions:
+                assert not (containment.root() / ('job-' + execution)).exists()
+            report['reservation_leaks'] = sum(len(doc['entries']) for doc in api.db.worker_resources.find({}))
+            assert report['reservation_leaks'] == 0
+    except Exception as exc:
         report['status']='FAIL';report['reason']='application_containment_invariant_failed'
+        report['check_line'] = exc.__traceback__.tb_lineno
+        report['error_type'] = type(exc).__name__
     finally:
         for p in workers:stop_worker(p)
         if api_process:stop_worker(api_process)

@@ -1,4 +1,5 @@
 """Local HTTP, real MongoDB and Worker round-trip with opt-in and rollback."""
+import os
 from uuid import uuid4
 
 import httpx
@@ -38,6 +39,11 @@ def test_task021_worker_rollback_and_revision(api, store):
                 result = doc["result"]
                 assert doc["problem_hash"] == result["problem_hash"] and result["solution_hash"]
                 assert doc["execution_metrics"]["orphans_remaining"] == 0
+                if "LINEAROPT_CGROUP_ROOT" in os.environ:
+                    assert doc["execution_metrics"]["hard_memory_enforced"] is True
+                    assert doc["execution_metrics"]["isolation_mode"] == "cgroup_v2"
+                    assert doc["execution_metrics"]["hard_memory_peak_bytes"] > 0
+                    assert doc["execution_metrics"]["oom_kills"] == 0
                 assert verify_stored_result(doc["canonical"], result)
                 path = "/api/jobs/" + jid
                 status = client.get(path + "/status", headers=api.headers()).json()

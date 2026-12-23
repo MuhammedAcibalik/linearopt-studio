@@ -53,13 +53,22 @@ at least six GiB total). The existing APIs run separately. The delegated owner
 must provision these permissions through normal service-manager delegation, not
 sudo inside the test, a privileged container or writable host-wide cgroups.
 
-The harness uses the actual Worker/Execution/gate/domain/reaper code. An observational
+The harness first submits a signed request to a separate local API and starts
+`python -m worker` with the default memory reservation. It reads back the
+persisted MongoDB result, checks independent replay and verifies the kernel
+receipt before starting the fault workers. The test identities use ephemeral
+RSA signatures. This check contacts no identity provider.
+
+The fault workers use the actual Worker/Execution/gate/domain/reaper code. An observational
 hook verifies real kernel attachment before G releases the bootstrap and checks
 every sampled native/fault descendant's real membership. It runs native independently
 certified optimization alongside controlled real-process OOM, timeout, cancellation,
 execution crash and supervisor crash cases; checks kernel limit/peak/OOM evidence,
 API/unrelated-job health, no surviving descendants or leaked admission, and rejected
-old-generation publication. Fault children are selected only by the isolated staging
+old-generation publication. A separate synthetic hold job gets a tighter
+memory limit after attachment. The test requires a terminal isolation failure,
+an exact failure record, no solver plan and complete release of all reservations.
+Fault children are selected only by the isolated staging
 executable; no application route can select them. It writes no cgroup outside the
 explicitly delegated root. Positive-path claims require actual execution of every
 scenario, not the source review or an empty-domain self-test.

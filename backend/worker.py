@@ -43,7 +43,8 @@ class Worker:
         self.tasks = set()
         self.active = {}
         self.pending_resources = set()
-        self.isolation_verified = containment.required() and containment.probe()
+        self.hard_required = containment.required(worker=True)
+        self.isolation_verified = self.hard_required and containment.probe()
         self._needs_recovery = True
         self.metrics = {"running": 0, "processed": 0, "claim_success": 0, "claim_conflict": 0,
                         "lease_renewal_failure": 0, "recovered": 0, "retry_exhausted": 0,
@@ -51,6 +52,14 @@ class Worker:
 
     async def io(self, fn, *args, **kwargs):
         return await asyncio.to_thread(fn, *args, **kwargs)
+
+    def isolation_ready(self):
+        try:
+            if containment.required(worker=True) != self.hard_required:
+                return False
+            return not self.hard_required or (self.isolation_verified and containment.status()["available"])
+        except containment.IsolationUnavailable:
+            return False
 
     async def supervise(self, claim, budget, stop=None):
         from worker_resources import process_info
@@ -72,7 +81,9 @@ class Worker:
                 failure = "ownership_lost"
             else:
                 options = {"watchdog_s": min(10.0, self.store.lease_ms / 2000)}
-                if containment.required():
+                if not await self.io(self.isolation_ready):
+                    raise containment.IsolationUnavailable("isolation_preflight_failed")
+                if self.hard_required:
                     options["on_domain_ready"] = lambda identity: self.pool.bind_containment(key, identity)
                 starting = asyncio.create_task(self.io(self.execution_factory, claim, **options))
                 try:
@@ -81,6 +92,8 @@ class Worker:
                     execution = await starting
                     raise
                 identity = getattr(execution, "containment_identity", None)
+                if self.hard_required and not identity:
+                    raise containment.IsolationUnavailable("missing_execution_domain")
                 registered = await self.io(self.pool.register, key, execution.process.pid, identity) if identity else \
                              await self.io(self.pool.register, key, execution.process.pid)
                 if not registered:
@@ -204,11 +217,19 @@ class Worker:
             telemetry.safe_event("execution_supervision_error", error_type="unexpected")
         finally:
             if sample_task is not None:
-                await asyncio.gather(sample_task, return_exceptions=True)
+                sampled, = await asyncio.gather(sample_task, return_exceptions=True)
+                if self.hard_required and isinstance(sampled, BaseException):
+                    failure = failure or "hard_isolation_unavailable"
             if execution:
                 if trace is not None:
                     trace["cleanup_start"] = time.monotonic()
                 metrics = await self.io(execution.stop)
+                if self.hard_required:
+                    if metrics.get("hard_memory_enforced") is not True:
+                        failure = "hard_isolation_unavailable"
+                    elif metrics.get("oom_kills", 0) and not failure:
+                        failure = "execution_oom"
+                        telemetry.increment("oom")
                 if trace is not None:
                     trace.update(cleanup_end=time.monotonic(), reason=failure or "exited")
                     metrics["runtime_021r"] = trace
@@ -234,8 +255,10 @@ class Worker:
                         self.pending_resources.discard(key)
                         metrics["reservation_memory_bytes"] = budget["memory_bytes"]
                         metrics["reservation_observed_ms"] = round((time.monotonic() - supervision_started) * 1000)
-                else:
+                if metrics.get("orphans_remaining", 0):
                     failure = "orphan_cleanup_incomplete"
+                elif self.hard_required and key in self.pending_resources:
+                    failure = "resource_release_unconfirmed"
                 if claim.get("managed_attempt") and key in self.pending_resources:
                     raise RuntimeError("Managed cleanup has not been verified")
                 cancelled = await self.io(self.store.acknowledge_cancel, claim, metrics)
@@ -299,6 +322,8 @@ class Worker:
     async def run_attempt(self, token, stop=None):
         """Consume a single dispatch intent and reuse normal solver supervision."""
         from managed_jobs import consume_attempt
+        if not await self.io(self.isolation_ready):
+            return 2
         arm_subreaper()
         acquiring = time.monotonic()
         claim = await self.io(consume_attempt, self.store, token)
@@ -323,6 +348,8 @@ class Worker:
     async def tick(self):
         from worker_resources import terminate_execution
         for key in list(self.pending_resources):
+            if key in self.active:
+                continue  # supervise() still owns this release until its finally block exits.
             await self.io(terminate_execution, key)
             if await self.io(self.pool.release, key):
                 self.pending_resources.discard(key)
@@ -333,7 +360,7 @@ class Worker:
         for candidate in await self.io(self.store.candidates):
             if len(self.tasks) >= slots:
                 break
-            if containment.required() and (not self.isolation_verified or not (await self.io(containment.status))["available"]):
+            if not await self.io(self.isolation_ready):
                 claim = await self.io(self.store.claim, candidate, self.worker_id)
                 if claim:
                     await self.io(self.store.fail, claim, "hard_isolation_unavailable")
@@ -437,8 +464,7 @@ class Worker:
                   "oldest_queued_at": queued["oldest"], "oldest_queued_age_s": queued["age_s"],
                   "resource_domain": self.pool.identifier, "worker_rss_bytes": proc.get("rss", 0),
                   "active_executions": list(self.active.values())}
-        record["hard_isolation_available"] = containment.required() and containment.status()["available"]
-        record["hard_isolation_available"] = record["hard_isolation_available"] and self.isolation_verified
+        record["hard_isolation_available"] = self.hard_required and self.isolation_ready()
         record["operational_signals"] = telemetry.worker_signals()
         from worker_resources import pressure
         record["resource_pressure"] = pressure()
@@ -452,7 +478,7 @@ async def worker_loop():
     while True:
         try:
             worker = await asyncio.to_thread(Worker, sync_db)
-            if containment.required() and not worker.isolation_verified:
+            if not worker.hard_required or not await worker.io(worker.isolation_ready):
                 raise RuntimeError("Hard isolation kernel self-test failed; worker startup blocked")
             await worker.run()
         except PyMongoError as exc:
@@ -463,7 +489,7 @@ async def worker_loop():
 async def main():
     from managed_config import validate_managed_config
     validate_managed_config("worker")
-    if os.environ.get("LINEAROPT_MANAGED_ROLE") == "worker" and not containment.status()["available"]:
+    if not await asyncio.to_thread(containment.service_ready):
         raise RuntimeError("Hard job isolation is unavailable; worker startup blocked")
     from server import ensure_indexes, ensure_worker_storage, ensure_restore_ready
     from core import close_database
@@ -471,8 +497,6 @@ async def main():
         await ensure_restore_ready()
         await ensure_indexes()
         await ensure_worker_storage()
-        if containment.required() and not containment.status()["available"]:
-            raise RuntimeError("Hard job isolation is unavailable; worker startup blocked")
         loop = asyncio.get_running_loop()
         task = asyncio.current_task()
         for sig in (signal.SIGTERM, signal.SIGINT):
