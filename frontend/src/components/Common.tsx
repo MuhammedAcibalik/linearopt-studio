@@ -16,7 +16,7 @@ export const PageHeader = ({ title, subtitle, actions, crumbs, eyebrow }: PageHe
     <header className="page-header">
       <div className="min-w-0">
         {crumbs && <nav className="page-crumbs" aria-label={lang === "tr" ? "Sayfa yolu" : "Breadcrumb"} data-testid="breadcrumbs">{crumbs}</nav>}
-        <p className="page-kicker">{eyebrow ?? (lang === "tr" ? "LinearOpt / Çalışma alanı" : "LinearOpt / Workspace")}</p>
+        {eyebrow && <p className="page-kicker">{eyebrow}</p>}
         <h1 className="page-title" data-testid="page-title">{title}</h1>
         {subtitle && <div className="page-subtitle">{subtitle}</div>}
       </div>
@@ -53,7 +53,7 @@ export const Panel = ({ title, description, children, actions, className = "", t
 export interface KpiProps {
   label: string;
   value: ReactNode;
-  hint?: string;
+  hint?: ReactNode;
   style?: CSSProperties;
   testId?: string;
   icon?: LucideIcon;
@@ -61,11 +61,18 @@ export interface KpiProps {
 
 export const Kpi = ({ label, value, hint, testId, icon: Icon, style }: KpiProps) => (
   <div className="kpi" data-testid={testId} style={style}>
-    <div className="kpi-label">{label}{Icon && <Icon size={16} aria-hidden="true" />}</div>
+    <div className="kpi-label">{label}{Icon && <Icon size={18} style={{ color: style?.color ?? "var(--color-primary)" }} aria-hidden="true" />}</div>
     <div className="kpi-value tnum">{value}</div>
     {hint && <div className="mt-1.5 text-xs text-muted-foreground">{hint}</div>}
   </div>
 );
+
+export function ResetFilters({ onReset }: { onReset: () => void }) {
+  const { lang } = useI18n();
+  return <button type="button" className="text-link min-h-9 text-sm" onClick={onReset}>
+    {lang === "tr" ? "Filtreleri temizle" : "Clear filters"}
+  </button>;
+}
 
 export const Empty = ({ children, action }: { children: ReactNode; action?: ReactNode }) => (
   <div className="empty-state" data-testid="empty-state">

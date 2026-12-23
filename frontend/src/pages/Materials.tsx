@@ -2,7 +2,7 @@ import { useDeferredValue, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
+import { Empty, Field, inp, PageHeader, Panel, QueryState, ResetFilters } from "@/components/Common";
 import { DirectoryPagination } from "@/components/DirectoryPagination";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, errMsg } from "@/lib/api";
@@ -263,7 +263,9 @@ export default function Materials() {
           onChange={(e) => { setQ(e.target.value); setPage(1); }}
           data-testid="material-search"
         />
-        </span></Field></div>
+        </span></Field>
+          {q && <ResetFilters onReset={() => { setQ(""); setPage(1); }} />}
+        </div>
         {materials.isError ? <QueryState error={errMsg(materials.error)} retry={() => void materials.refetch()} />
           : !items ? <QueryState />
           : !items.length ? <Empty>{page > 1 && materials.data?.total

@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { UserButton } from "@clerk/react";
 import {
   BookOpen, Boxes, ChevronRight, Factory, FolderKanban, History, LayoutDashboard,
-  Menu, Scissors, Settings, ShieldCheck, Users, type LucideIcon,
+  Menu, Scissors, Search, Settings, ShieldCheck, Users, type LucideIcon,
 } from "lucide-react";
 import { uiLabel, useI18n, type I18nKey, type Lang } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
@@ -11,6 +11,7 @@ import { QueryState } from "./Common";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
 type NavItem = readonly [to: string, key: I18nKey, icon: LucideIcon, end?: boolean];
+const QuickNavigation = lazy(() => import("./QuickNavigation"));
 const MobileNavigation = lazy(() => import("./MobileNavigation"));
 const wideRail = () => matchMedia("(width > 1000px)");
 const subscribeRail = (update: () => void) => {
@@ -37,11 +38,7 @@ const ADMIN: NavItem = ["/app/admin", "nav_admin", ShieldCheck];
 
 export const Logo = () => (
   <Link to="/" className="brand" aria-label="LinearOpt Studio" data-testid="brand-logo">
-    <span className="brand-mark" aria-hidden="true">
-      <svg width="23" height="23" viewBox="0 0 24 24" fill="none">
-        <path d="M3 7h18v10H3zM9 5v14m6-14v14" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round" strokeLinecap="round" />
-      </svg>
-    </span>
+    <img width={32} height={32} src="/linearopt.svg" alt="" />
     <span className="brand-name">LinearOpt <span>Studio</span></span>
   </Link>
 );
@@ -126,7 +123,23 @@ function Navigation({ mobile = false, close }: { mobile?: boolean; close?: () =>
 
 export default function AppShell() {
   const { t, lang } = useI18n();
-  const { org, error, refresh } = useWorkspace();
+  const { org, me, error, refresh } = useWorkspace();
+  const [jump, setJump] = useState(false);
+  const previous = useRef<HTMLElement | null>(null);
+  const openJump = () => {
+    previous.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setJump(true);
+  };
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k" || event.altKey || event.shiftKey ||
+          event.defaultPrevented || event.repeat || document.querySelector('[role="dialog"],[role="listbox"]')) return;
+      event.preventDefault();
+      openJump();
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
   const { pathname } = useLocation();
   const [menu, setMenu] = useState(false);
   const railSwitcher = useSyncExternalStore(subscribeRail, () => wideRail().matches);
@@ -189,8 +202,22 @@ export default function AppShell() {
             {section && <span className="topbar-section">{railSwitcher && <span>{workspace}</span>}<ChevronRight size={13} aria-hidden="true" /><strong>{t(section[1])}</strong></span>}
           </div>
           <div className="topbar-account">
+            <button type="button" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog"
+              className="button hidden md:inline-flex" data-testid="quick-nav" onClick={openJump}>
+              <Search size={15} aria-hidden="true" />{lang === "tr" ? "Sayfaya git" : "Go to page"}
+              <kbd className="rounded-sm bg-muted px-1 text-xs text-muted-foreground" aria-hidden="true">Ctrl K</kbd>
+            </button>
+            {jump && <Suspense fallback={null}>
+              <QuickNavigation items={[...OPERATIONS, ...WORKSPACE, ...(me?.user.platform_role === "platform_admin" ? [ADMIN] : []), HELP]}
+                close={moved => {
+                  setJump(false);
+                  const destination = moved ? main.current : previous.current;
+                  requestAnimationFrame(() => destination?.focus({ preventScroll: true }));
+                }} />
+            </Suspense>}
             <LangToggle />
-            <UserButton />
+            <div className="grid shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold text-primary"
+              style={{ minWidth: 32, minHeight: 32 }}><UserButton /></div>
           </div>
         </header>
         <main id="main-content" ref={main} tabIndex={-1} className="app-main"

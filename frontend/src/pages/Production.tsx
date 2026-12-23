@@ -96,11 +96,20 @@ function InventoryRecords({ section, label, orgId }: {
               <thead><tr>{columns.map(name => <th scope="col" key={name}>{name}</th>)}</tr></thead>
               <tbody>{rows.map(row => <tr key={row.id}>
                 {"job_id" in row ? <>
-                  <td>{row.id}</td><td>{orderLabel[row.state]}</td>
+                  <td className="font-semibold">{row.id}</td>
+                  <td><span className={`status-pill ${row.state === "completed" ? "notice-success" :
+                    row.state === "cancelled" ? "notice-danger" : row.state === "partially_completed" ? "notice-warning" : "notice-info"}`}>
+                    {orderLabel[row.state]}
+                  </span></td>
                   <td>{can("job:read") ? <Link className="text-link" to={`/app/jobs/${encodeURIComponent(row.job_id)}${handoff}`}>{tr ? "Planı aç" : "Open plan"}</Link> : "—"}</td>
                 </> : "available" in row ? <>
                   <td>{row.material_code}</td><td>{row.location}</td><td>{mm(row.length_units)}</td>
-                  <td>{num(row.available)} / {num(row.reserved)}</td>
+                  <td>{num(row.available)} / {num(row.reserved)}
+                    {row.available + row.reserved > 0 && <div className="mt-1 overflow-hidden rounded-full" aria-hidden="true"
+                      style={{ background: "#ffda98", maxWidth: 110 }}>
+                      <div style={{ height: 5, width: `${row.available / (row.available + row.reserved) * 100}%`, background: "var(--success)" }} />
+                    </div>}
+                  </td>
                 </> : <>
                   <td>{movementLabel[row.action]}</td><td>{num(row.quantity)}</td><td>{date(row.at)}</td>
                 </>}

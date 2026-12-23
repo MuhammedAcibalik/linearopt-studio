@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -38 760 530" fill="none">
+  <defs>
+    <!-- Extrusion axes. The open end is square in local coordinates. -->
+    <linearGradient id="top" x2=".15" y2="1">
+      <stop stop-color="#adbed5"/><stop offset=".13" stop-color="#dee7f3"/>
+      <stop offset=".32" stop-color="#f8fcff"/><stop offset=".71" stop-color="#c1cfe0"/>
+      <stop offset=".91" stop-color="#f2f8ff"/><stop offset="1" stop-color="#b6c6db"/>
+    </linearGradient>
+    <linearGradient id="side" x2=".18" y2="1">
+      <stop stop-color="#617799"/><stop offset=".2" stop-color="#93a9c5"/>
+      <stop offset=".37" stop-color="#8095af"/><stop offset=".63" stop-color="#697f9c"/>
+      <stop offset=".83" stop-color="#adbed5"/><stop offset="1" stop-color="#8396af"/>
+    </linearGradient>
+    <linearGradient id="end" x1="0" y1=".2" x2=".7" y2="1">
+      <stop stop-color="#fff"/><stop offset=".65" stop-color="#b8c9e2"/><stop offset="1" stop-color="#f7fbff"/>
+    </linearGradient>
+    <linearGradient id="core" x2=".84" y2=".27">
+      <stop stop-color="#8194ae"/><stop offset=".54" stop-color="#324865"/><stop offset="1" stop-color="#14294a"/>
+    </linearGradient>
+    <linearGradient id="blue" x2=".12" y2="1">
+      <stop stop-color="#4d82fb"/><stop offset=".32" stop-color="#91c4ff"/><stop offset=".64" stop-color="#508eff"/>
+      <stop offset=".84" stop-color="#79b7ff"/><stop offset="1" stop-color="#225df6"/>
+    </linearGradient>
+    <linearGradient id="cobalt" x2=".12" y2="1">
+      <stop stop-color="#153cb8"/><stop offset=".25" stop-color="#3c74ed"/><stop offset=".47" stop-color="#174bc8"/>
+      <stop offset=".7" stop-color="#113ca3"/><stop offset="1" stop-color="#316af5"/>
+    </linearGradient>
+    <filter id="shadow" color-interpolation-filters="sRGB" x="-.5" y="-.5" width="2" height="2">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#85a3d7"/>
+    </pattern>
+    <radialGradient id="fade"><stop stop-color="white"/><stop offset="1"/></radialGradient>
+    <mask id="grid"><path fill="url(#fade)" d="M0 0h680v470H0z"/></mask>
+    <path id="chamber" d="M6 8Q6 6 8 6H28V21L21 28H6Z" fill="url(#core)" stroke="#f2f7ff" stroke-width="1.2"/>
+    <g id="slot" fill="url(#core)" stroke="#f8fbff">
+      <path d="M49 0v9H37v11l13 13h16l13-13V9H67V0"/>
+      <path d="M49 0v9H37m30 0h12v11L66 33" stroke="#6a86ad" stroke-width="2"/>
+    </g>
+    <g id="face" transform="matrix(1 .48 0 1 0 0)">
+      <rect width="116" height="116" rx="4" fill="url(#end)" stroke="#879cbb"/>
+      <use href="#slot"/><use href="#slot" transform="rotate(90 58 58)"/>
+      <use href="#slot" transform="rotate(180 58 58)"/><use href="#slot" transform="rotate(270 58 58)"/>
+      <use href="#chamber"/><use href="#chamber" transform="rotate(90 58 58)"/>
+      <use href="#chamber" transform="rotate(180 58 58)"/><use href="#chamber" transform="rotate(270 58 58)"/>
+      <path d="M31 31l11 11m32 0 11-11M31 85l11-11m32 0 11 11" stroke="#6a7e99" stroke-width="5"/>
+      <circle cx="58" cy="58" r="16" stroke="white" stroke-width="2" fill="url(#core)"/>
+      <circle cx="58" cy="58" r="13" stroke="#2a4367" stroke-dasharray="2 4" stroke-width="4"/>
+      <path d="M2 47V6q0-4 4-4h41M69 2h41q4 0 4 4v41M2 69v40q0 5 5 5h40m22 0h41q4 0 4-4V69" stroke="white" opacity=".84"/>
+    </g>
+    <g id="long-cut">
+      <g transform="matrix(1 -.48 1 .48 0 0)">
+        <path fill="url(#top)" d="M0 0h180v116H0z"/>
+        <path fill="#4b6385" d="M0 49h180v18H0z"/>
+        <path fill="#223856" d="M0 49h180v6H0z"/>
+        <path d="M0 2h180M0 48h180M0 68h180M0 114h180" stroke="white" stroke-width="1.8"/>
+        <path d="M0 7h180M0 43h180M0 74h180M0 108h180" stroke="#879eba" opacity=".55"/>
+      </g>
+      <g transform="matrix(1 -.48 0 1 116 55.68)">
+        <path fill="url(#side)" d="M0 0h180v116H0z"/>
+        <path fill="#1b3354" d="M0 49h180v18H0z"/>
+        <path d="M0 1h180M0 48h180M0 68h180M0 114h180" stroke="white" opacity=".77" stroke-width="1.5"/>
+        <path d="M0 8h180M0 42h180M0 63h180M0 73h180M0 108h180" stroke="#435c7b" opacity=".6"/>
+      </g>
+    </g>
+    <g id="accent-cut">
+      <g transform="matrix(1 -.48 1 .48 0 0)">
+        <path fill="url(#blue)" d="M0 0h110v116H0z"/>
+        <path fill="#103073" d="M0 49h110v18H0z"/>
+        <path d="M0 2h110M0 48h110M0 68h110M0 114h110" stroke="#c3e3ff" stroke-width="2"/>
+        <path d="M0 9h110M0 44h110M0 73h110M0 108h110" stroke="#1259db" opacity=".6"/>
+      </g>
+      <g transform="matrix(1 -.48 0 1 116 55.68)">
+        <path fill="url(#cobalt)" d="M0 0h110v116H0z"/>
+        <path fill="#082862" d="M0 49h110v18H0z"/>
+        <path d="M0 1h110M0 48h110M0 68h110M0 114h110" stroke="#9bcaff" stroke-width="1.5"/>
+        <path d="M0 8h110M0 42h110M0 63h110M0 73h110M0 108h110" stroke="#062e7a" opacity=".58"/>
+      </g>
+    </g>
+  </defs>
+  <path d="M0 0h680v470H0z" mask="url(#grid)" fill="url(#dots)" opacity=".65"/>
+  <g filter="url(#shadow)" fill="#32518d" opacity=".3" transform="translate(60 390) skewY(-25.64)">
+    <path d="M0 0h480l100 96H100z"/>
+  </g>
+  <g stroke="#799bd6" stroke-width="1" stroke-dasharray="4 5">
+    <path d="M12 286 560 23M19 402 550 147M141 455 665 203M145 338 664 89"/>
+  </g>
+  <g transform="translate(56 265)">
+    <g transform="translate(390 -187.2)">
+      <use href="#long-cut"/>
+      <use href="#face"/>
+    </g>
+    <g transform="translate(230 -110.4)">
+      <use href="#accent-cut"/><use href="#face"/>
+      <path d="M0 0l116 55.68v116L0 116z" fill="#0059ff" opacity=".42"/>
+    </g>
+    <use href="#long-cut"/><use href="#face"/>
+  </g>
+  <g stroke="#2b68df" stroke-width="1.2">
+    <path d="M244 165V97m40 48V78M232 119l64-30M240 109l8 9m32-29 8 9"/>
+    <path d="M406 349v44m108-96v46m-120 49 132-63m-124 52 8 9m100-61 8 9"/>
+    <path d="M44 258v-28l160-77m-149 76-8-3 3 9M196 153l8 0-3 8"/>
+    <circle cx="406" cy="386" r="3" fill="white"/><circle cx="514" cy="334" r="3" fill="white"/>
+  </g>
+</svg>

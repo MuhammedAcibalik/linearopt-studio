@@ -1,5 +1,7 @@
 # LinearOpt Studio — Proje Durumu
 
+23 Aralık 2026. [Açık tema, kesim inceleyicisi ve kanıt indeksi](program/UI_CUTTING_WORKSPACE.md) ile talep, sonuç, gezinme ve stok görünümleri güncellendi. Yerel derleme, API sözleşmesi, kod denetimi ve 54 birim testi geçti. Türkçe ek kontrolde 15 sayfa ve 14 genişlikte taşma ya da kırpılmış ölçü görülmedi. Sentetik tarayıcı kontrolleri gerçek kimlik sağlayıcısını kapsamaz. Motorun 38/38 arşiv sonucu ve üretim NO-GO kararı korundu.
+
 23 Aralık 2026. [Gerçek Worker ve bellek yalıtımı](program/AMI_WORKER_CONTAINMENT.md) yerel Linux ortamında geçti. Uygulama iş başına cgroup v2 zorunluluğunu başlangıçtan sonuç kaydına kadar denetliyor. [Ölçülen motorun 38/38 kabulü](program/AMI_QUALIFICATION_RECHECK.md) arşivden yeniden doğrulandı. Optimizasyon ağacı ve özgün eşikler korundu. Yeni Worker ile uzun seri tekrarlanmadı. Exact Support OPEN, A varsayılan, R3 teknik referans, TASK 020 ertelenmiş, üretim NO-GO.
 
 ## Önceki kararlar

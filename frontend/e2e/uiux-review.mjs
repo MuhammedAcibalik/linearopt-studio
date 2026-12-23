@@ -947,6 +947,84 @@ try {
       assert.deepEqual(scan.violations, []);
     }
     cases.push("production_directory_and_revision_scoped_input");
+
+    await page.setViewportSize({ width: 1440, height: 950 });
+    await open("dashboard");
+    const jump = page.getByTestId("quick-nav");
+    await jump.focus();
+    await page.keyboard.press("Control+k");
+    const chooser = page.getByRole("combobox", { name: "Go to page" });
+    await expect(chooser).toBeFocused();
+    await chooser.fill("no such page");
+    await expect(page.getByText("No matching pages.")).toBeVisible();
+    await chooser.press("Escape");
+    await expect(jump).toBeFocused();
+    await jump.click();
+    await chooser.fill("optimization");
+    await chooser.press("ArrowDown");
+    await chooser.press("Enter");
+    await expect(page.getByTestId("jobs-table")).toBeVisible();
+    await page.getByRole("searchbox", { name: "Search this page" }).fill("no-match");
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await expect(page.getByTestId("job-link-j1")).toBeVisible();
+    await open("optimize");
+    const preview = page.getByTestId("part-preview");
+    await expect(preview).toContainText("1,250 mm");
+    await page.getByTestId("part-0-length_mm").fill("2,45");
+    await expect(preview).toContainText("2.45 mm");
+    await page.getByTestId("part-0-length_mm").fill("2.451");
+    await expect(preview).toHaveCount(0);
+    cases.push("page_finder_filter_reset_and_demand_lengths");
+
+    await open("result");
+    const cut = page.getByTestId("cutting-bar-P01");
+    const readout = page.getByTestId("measurement-P01");
+    const firstBar = cut.locator("svg");
+    for (const width of [851, 1001, 320, 1440]) {
+      await page.setViewportSize({ width, height: 950 });
+      await page.evaluate(() => document.fonts.ready);
+      await expect(cut.locator("[data-caption=code]").first()).toBeVisible();
+      await expect.poll(() => cut.locator("[data-caption]").evaluateAll(labels =>
+        labels.filter(el => getComputedStyle(el).visibility === "visible" &&
+          el.getBoundingClientRect().width > el.parentElement.getBoundingClientRect().width + 1)
+          .map(el => el.textContent))).toEqual([]);
+    }
+    await expect(cut.getByText("588 mm", { exact: true })).toBeVisible();
+    const expand = page.getByTestId("pattern-width");
+    const originalWidth = (await firstBar.boundingBox()).width;
+    await expand.click();
+    await expect.poll(async () => (await firstBar.boundingBox()).width).toBeGreaterThan(originalWidth);
+    await expect(page.locator("#result-proof")).toBeVisible();
+    await expand.click();
+    const box = await firstBar.boundingBox();
+    await firstBar.click({ position: { x: box.width * .55, y: 20 } });
+    await expect(readout).toContainText("B240");
+    await expect(readout).toContainText("2,414 mm → 4,164 mm");
+    await page.keyboard.press("ArrowLeft");
+    await expect(readout).toContainText("Kerf");
+    await expect(readout).toContainText("2,410 mm → 2,414 mm");
+    await page.keyboard.press("End");
+    await expect(readout).toContainText("Tail trim");
+    await page.keyboard.press("Home");
+    await expect(readout).toContainText("Head trim");
+    await page.keyboard.press("Escape");
+    await expect(readout).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto(origin + "/app/jobs/j3");
+    const edgeBar = page.getByTestId("pattern-EDGE1");
+    await page.getByRole("button", { name: "Go to bars" }).click();
+    await edgeBar.getByRole("button", { name: /Inspect cut/ }).click();
+    await expect(page.getByTestId("measurement-EDGE1")).toContainText("TRANSVERSE-STRUCTURAL-CUT");
+    await edgeBar.getByRole("button", { name: "Next segment" }).click();
+    const tiny = page.getByTestId("measurement-EDGE1");
+    await expect(tiny).toContainText("0.01 mm");
+    await expect(tiny).toContainText("999,998.31 mm → 999,998.32 mm");
+    await page.getByTestId("zoom-in").click();
+    await expect.poll(() => edgeBar.locator(".pattern-scroll").evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "Reset zoom" }).click();
+    await expect.poll(() => edgeBar.locator(".pattern-scroll").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+    cases.push("cut_inspection_pointer_keyboard_and_subpixel_kerf");
     assert.deepEqual(errors, []);
     status = "PASS";
   } else {

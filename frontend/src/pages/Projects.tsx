@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Folder, Plus, Search } from "lucide-react";
-import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
+import { Empty, Field, inp, PageHeader, Panel, QueryState, ResetFilters } from "@/components/Common";
 import { DirectoryPagination } from "@/components/DirectoryPagination";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, errMsg, getActiveOrg } from "@/lib/api";
@@ -243,6 +243,7 @@ export default function Projects() {
             <option value="all">{tr ? "Tümü" : "All"}</option>
           </select>
           </Field>
+          {(q || status !== "active") && <ResetFilters onReset={() => { setQ(""); setStatus("active"); setPage(1); }} />}
         </div>
         {projects.isError ? <QueryState error={errMsg(projects.error)} retry={() => void projects.refetch()} />
           : !items ? <QueryState />

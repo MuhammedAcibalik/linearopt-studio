@@ -28,6 +28,11 @@ export default function Landing() {
     <div className="landing-screen">
       <header className="landing-header">
         <Logo />
+        <nav className="hidden items-center gap-6 text-sm font-semibold text-muted-foreground lg:flex" aria-label={tr ? "Ürün" : "Product"}>
+          <a className="py-2" href="#demo">{tr ? "Nasıl çalışır?" : "How it works"}</a>
+          <a className="py-2" href="#features">{tr ? "Özellikler" : "Features"}</a>
+          <a className="py-2" href="#pricing">{tr ? "Planlar" : "Plans"}</a>
+        </nav>
         <div className="landing-actions">
           <LangToggle />
           <Show when="signed-out">
@@ -60,13 +65,16 @@ export default function Landing() {
       <main>
       <section className="landing-hero">
         <div className="min-w-0">
-          <p className="page-kicker mb-4">
-            LinearOpt Studio / Atelier V3
+          <p className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-primary">
+            <ScanLine size={18} aria-hidden="true" />{tr ? "1 boyutlu kesim optimizasyonu" : "1D cutting optimization"}
           </p>
           <h1 className="landing-title">
-            {tr ? "Kesim planınızı güvenle üretime dönüştürün." : "Turn your cutting plan into production with confidence."}
+            {tr ? "Her çubuktan" : "Get more from"}
+            <span className="block text-primary">{tr ? "daha fazla verim." : "every bar."}</span>
           </h1>
-          <p className="mt-5 max-w-xl text-base leading-relaxed text-muted-foreground">{t("hero_sub")}</p>
+          <p className="mt-5 max-w-xl text-base leading-relaxed text-muted-foreground">{tr
+            ? "Profil, boru ve çubuk siparişlerini kesim planına dönüştürün. Her kesimin yerini, fireyi ve yeniden kullanabileceğiniz artığı üretimden önce görün."
+            : "Turn orders for profiles, tubes and bars into cutting plans. See every cut, the scrap and the reusable offcuts before production."}</p>
           <div className="mt-7 flex flex-wrap gap-2.5">
             <Link
               to={isSignedIn ? "/app" : "/sign-up"}
@@ -76,21 +84,36 @@ export default function Landing() {
               {t(isSignedIn ? "open_app" : "sign_up")} <ArrowRight size={16} aria-hidden="true" />
             </Link>
             <a
-              href="#features"
+              href="#demo"
               className="button"
             >
-              {tr ? "Özellikler" : "Features"}
+              {tr ? "Örnek planı incele" : "Explore a plan"}
             </a>
           </div>
         </div>
-        <section className="landing-demo-card navy-surface">
-          <p className="page-kicker">Atelier</p>
-          <h2>{tr ? "Doğrulanmış kesim planı" : "Verified cutting plan"}</h2>
-          <MaterialDrawing />
-        </section>
+        <img src="/profile.svg" alt="" className="w-full" width="760" height="530" style={{ height: "auto", minWidth: 0 }} />
+      </section>
+      <section id="demo" className="landing-hero" style={{ background: "var(--surface)" }}>
+        <div className="landing-demo-card panel p-5"><MaterialDrawing /></div>
+        <div className="min-w-0">
+          <h2 className="page-title">{tr ? "Kesim planını okuyun" : "Read a cutting plan"}</h2>
+          <ol className="mt-5 grid gap-4">
+            {(tr ? [
+              "Her satır 6.000 mm’lik bir stok çubuğunu gösterir.",
+              "Renkli bölümler parça boylarını milimetre cinsinden gösterir. Çizgili bölüm kalan malzemedir.",
+              "Gerçek işinizde testere payını, kırpmayı ve artığı çubuk üzerinde ayrı ayrı inceleyebilirsiniz.",
+            ] : [
+              "Each row shows one 6,000 mm stock bar.",
+              "Colored sections show part lengths in millimetres. Hatching marks the leftover material.",
+              "In your job you can inspect each saw cut, trim and remnant on the bar.",
+            ]).map((step, index) => <li key={index} className="flex items-start gap-3 text-muted-foreground">
+              <span className="proof-index font-semibold">{index + 1}</span>{step}
+            </li>)}
+          </ol>
+        </div>
       </section>
       <section id="features" aria-label={tr ? "Özellikler" : "Features"} className="landing-features">
-        <div className="grid gap-4 md:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {FEATS.map(([Icon, k, dk]) => (
             <div key={k} className="panel p-5">
               <span className="kpi-icon"><Icon size={18} strokeWidth={1.75} aria-hidden="true" /></span>
@@ -100,7 +123,7 @@ export default function Landing() {
           ))}
         </div>
       </section>
-      <section className="mx-auto max-w-[1240px] px-6 py-16" id="pricing">
+      <section className="landing-features" id="pricing">
         <h2 className="text-lg font-semibold text-foreground">
           {tr ? "Planlar" : "Plans"}
         </h2>
@@ -109,7 +132,7 @@ export default function Landing() {
             ? "Plan satın alma şu anda kapalı. Çalışma alanı planı erişim sınırlarını belirler."
             : "Plan purchases are currently unavailable. The workspace plan governs available capacity."}
         </p>
-        <div className="mt-6 grid gap-4 md:grid-cols-4">
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {TIERS.map(([n, m, c, tl]) => (
             <div
               key={n}

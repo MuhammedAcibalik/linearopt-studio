@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, Clock3, Download, Printer, Search, ShieldCheck, ZoomIn, ZoomOut } from "lucide-react";
+import { Check, Clock3, Download, Maximize2, Minimize2, Printer, Scissors, Search, ShieldCheck, ZoomIn, ZoomOut } from "lucide-react";
 import { Empty, Field, Kpi, PageHeader, Panel, QueryState, inp } from "@/components/Common";
 import { CuttingBar, CuttingPatternHatch, KIND_LABEL, Legend, SegmentDetails } from "@/components/CuttingPattern";
 import { DirectoryPagination } from "@/components/DirectoryPagination";
@@ -422,7 +422,8 @@ const Attempts = ({ r }: { r: JobResult }) => {
   );
 };
 
-const Patterns = ({ id, orgId, financial, revision, principal }: {
+const Patterns = ({ id, orgId, financial, revision, principal, wide, toggleWidth }: {
+  wide: boolean; toggleWidth: () => void;
   id: string; orgId: string; financial: boolean; revision: string; principal?: string;
 }) => {
   const { t, lang, mm, num, pct } = useI18n();
@@ -491,9 +492,10 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
 
   return (
     <div ref={heading} tabIndex={-1} role="region" aria-label={t("patterns")}>
+    <CuttingPatternHatch id={remnantPatternId} />
     <Panel
       title={t("patterns")}
-      description={tr ? "Gerçek stok ölçeği" : "Actual stock scale"}
+      description={tr ? "Ölçüleri görmek için çubukta bir kesim seçin." : "Select a cut on a bar for its dimensions."}
       testId="patterns-panel"
       actions={
         <div className="no-print flex flex-wrap items-center gap-1">
@@ -509,7 +511,8 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
           >
             <ZoomOut size={15} />
           </button>
-          <span className="tnum w-10 text-center text-xs">{Math.round(zoom * 100)}%</span>
+          <button type="button" className="text-link min-h-9 w-10 text-center text-xs" onClick={() => setZoom(1)}
+            aria-label={`${tr ? "Yakınlaştırmayı sıfırla" : "Reset zoom"} · ${Math.round(zoom * 100)}%`}>{Math.round(zoom * 100)}%</button>
           <button
             type="button" className="button button-icon" disabled={zoom === 8}
             onClick={() => setZoom(Math.min(8, zoom * 1.5))}
@@ -518,55 +521,53 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
           >
             <ZoomIn size={15} />
           </button>
+          <button type="button" className="button button-icon hidden min-[1001px]:inline-flex"
+            data-testid="pattern-width" aria-label={tr ? "Tam genişlik" : "Full width"}
+            title={tr ? "Tam genişlik" : "Full width"} aria-pressed={wide} onClick={toggleWidth}>
+            {wide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          </button>
         </div>
       }
     >
-      <div className="mb-4">
-        <Legend />
-      </div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <label className="builder-search no-print">
         <Search size={16} aria-hidden="true" />
         <input className={inp} type="search" maxLength={64} value={filter} onChange={event => setFilter(event.target.value)}
           aria-label={tr ? "Tüm desenlerde ara" : "Search all patterns"}
           placeholder={tr ? "Desen, stok veya parça kodu" : "Pattern, stock or part code"} />
       </label>
+      <Legend />
+      </div>
       {!filtering && query.isError ? <>
         <QueryState error={errMsg(query.error)} retry={cursor ? undefined : retryPage} />
         {cursor && <button type="button" className={btn2} onClick={retryPage}>{t("first_patterns")}</button>}
       </> : !page ? <p role="status" className="query-state">{t("loading_patterns")}</p> : <>
       {!page.items.length && <Empty>{search ? (tr ? "Eşleşen desen yok." : "No matching patterns.") : t("empty")}</Empty>}
-      <div className="space-y-3">
+      <div>
         {page.items.map((p) => (
           <article key={p.id} className="pattern-card print-break" data-testid={`pattern-${p.id}`}>
-            <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2 text-sm">
-              <div>
-                <span className="font-semibold text-foreground">{p.id}</span>{" "}
-                <span className="text-muted-foreground">
-                  · {p.stock} · {mm(p.stock_length)}
-                </span>{" "}
-                <span className="status-pill tnum ml-1 bg-muted text-primary">
-                  ×{num(p.repetitions)}
-                </span>
-              </div>
-              {p.metrics && (
-                <div className="tnum flex flex-wrap gap-3 text-xs text-muted-foreground">
-                  <span>{num(Object.values(p.counts ?? {}).reduce((sum, count) => sum + count, 0))} {tr ? "parça / çubuk" : "pieces / bar"}</span>
-                  <span>{KIND_LABEL[lang].kerf} {mm(p.metrics.kerf)}</span>
-                  <span className="text-[var(--danger)]">
-                    {t("scrap")} {mm(p.metrics.scrap)}
-                  </span>
-                  <span className="text-[var(--success)]">
-                    {t("remnant")} {mm(p.metrics.remnant)}
-                  </span>
-                  <span>{t("utilization")} {pct(p.metrics.parts_len / p.stock_length)}</span>
-                </div>
-              )}
+            <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+              <strong className="status-pill notice-info">{p.id}</strong>
+              <strong>{p.stock}</strong>
+              <span className="text-muted-foreground">{mm(p.stock_length)}</span>
+              <span className="status-pill ml-auto bg-muted">×{num(p.repetitions)} {tr ? "çubuk" : "bars"}</span>
             </div>
-            <CuttingBar pattern={p} zoom={zoom} remnantPatternId={remnantPatternId} />
-            <button type="button" className="text-link no-print mt-1 min-h-9 text-xs"
-              aria-expanded={activePattern === p.id} onClick={() => setActivePattern(activePattern === p.id ? null : p.id)}>
-              {tr ? "Kesim ölçüleri" : "Segment measurements"} <span className="sr-only">{p.id}</span>
-            </button>
+            <CuttingBar pattern={p} zoom={zoom} remnantPatternId={remnantPatternId} measurements={
+              <button type="button" className="text-link ml-auto min-h-9 text-xs"
+                aria-expanded={activePattern === p.id} onClick={() => setActivePattern(activePattern === p.id ? null : p.id)}>
+                {tr ? "Kesim ölçüleri" : "Segment measurements"} <span className="sr-only">{p.id}</span>
+                <span aria-hidden="true">{activePattern === p.id ? " −" : " +"}</span>
+              </button>
+            } />
+            {p.metrics && (
+              <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
+                <strong>{t("utilization")} {pct(p.metrics.parts_len / p.stock_length)}</strong>
+                <span>{num(Object.values(p.counts ?? {}).reduce((sum, count) => sum + count, 0))} {tr ? "parça / çubuk" : "pieces / bar"}</span>
+                <span>{KIND_LABEL[lang].kerf} {mm(p.metrics.kerf)}</span>
+                <span style={{ color: "var(--danger)" }}>{t("scrap")} {mm(p.metrics.scrap)}</span>
+                <span style={{ color: "var(--success)" }}>{t("remnant")} {mm(p.metrics.remnant)}</span>
+              </div>
+            )}
             {activePattern === p.id && <>
               <p className="text-xs text-muted-foreground">{Object.entries(p.counts ?? {}).map(([code, count]) => `${code} ×${num(count)}`).join(" · ")}</p>
               <SegmentDetails segments={p.segments} />
@@ -589,7 +590,6 @@ const Patterns = ({ id, orgId, financial, revision, principal }: {
       </div>
       </>}
     </Panel>
-    <CuttingPatternHatch id={remnantPatternId} />
     </div>
   );
 };
@@ -766,6 +766,7 @@ function JobResultPage({ id, orgId, financial, principal }: {
   const { t, lang, num, mm, pct, money, date } = useI18n();
   const tr = lang === "tr";
   const queryClient = useQueryClient();
+  const [wide, setWide] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const { hash } = useLocation();
   const section = ["#result-proof", "#job-input", "#production-handoff"].includes(hash) ? hash : "#cutting-patterns";
@@ -845,8 +846,14 @@ function JobResultPage({ id, orgId, financial, principal }: {
   return (
     <div>
       <PageHeader title={job.name}
-        eyebrow={tr ? "Optimizasyon / İş sonucu" : "Optimization / Job result"}
         subtitle={<><Link to="/app/jobs" className="text-link">{t("nav_jobs")}</Link> · {date(job.created_at)}
+            {plan && section === "#cutting-patterns" && <button type="button"
+              className="text-link no-print ml-1 min-h-9 text-xs min-[651px]:hidden"
+              onClick={() => {
+                const panel = document.getElementById("cutting-patterns");
+                panel?.focus({ preventScroll: true });
+                panel?.scrollIntoView({ block: "start" });
+              }}>{tr ? "Çubuklara git ↓" : "Go to bars ↓"}</button>}
           {!plan && <span className="mt-2 flex flex-wrap items-center gap-2" role="status">
             <StatusBadge status={job.state} testId={math ? "job-phase-badge" : "job-status-badge"} />
             {math && <StatusBadge status={math} testId="job-status-badge" />}
@@ -882,14 +889,13 @@ function JobResultPage({ id, orgId, financial, principal }: {
           : "A verified plan or an independent infeasibility proof is unavailable."}
       </p>}
       {k && view && (
-        <div className="result-band navy-surface">
+        <div className="result-band panel">
           <div className="result-yield">
             <span className="yield-dial" aria-hidden="true"
-              style={{ background: `conic-gradient(#aec3d3 ${Math.max(0, Math.min(k.utilization ?? 0, 1))}turn, #ffffff26 0)` }}>
-              <ShieldCheck size={27} />
+              style={{ background: `conic-gradient(var(--color-primary) ${Math.max(0, Math.min(k.utilization ?? 0, 1))}turn, var(--color-muted) 0)` }}>
+              <Scissors size={20} />
             </span>
-            <Kpi label={t("utilization")} value={pct(k.utilization)} testId="kpi-utilization"
-              hint={tr ? "Fiziksel planın malzeme verimi" : "Material utilization of the physical plan"} />
+            <Kpi label={t("utilization")} value={pct(k.utilization)} testId="kpi-utilization" />
           </div>
           <div className="result-kpis">
             <Kpi label={t("stock_count")} value={exactValue(k.stock_count) ? num(k.stock_count) : "—"}
@@ -938,9 +944,9 @@ function JobResultPage({ id, orgId, financial, principal }: {
             ["#production-handoff", tr ? "Üretime aktarım" : "Production handoff"],
           ] as const).map(([to, name]) => <Link key={to} to={to} aria-current={section === to ? "page" : undefined}>{name}</Link>)}
         </nav>
-        <div className={section === "#cutting-patterns" ? "result-grid" : undefined}>
+        <div className={section === "#cutting-patterns" ? (wide ? "result-grid wide" : "result-grid") : undefined}>
           <div id="cutting-patterns" tabIndex={-1} hidden={section !== "#cutting-patterns"}>
-            <Patterns key={revision} {...{ id, orgId, financial, revision, principal }} />
+            <Patterns key={revision} {...{ id, orgId, financial, revision, principal, wide }} toggleWidth={() => setWide(!wide)} />
           </div>
           <aside id="result-proof" tabIndex={-1} className="no-print proof-inspector"
             hidden={section !== "#cutting-patterns" && section !== "#result-proof"}>

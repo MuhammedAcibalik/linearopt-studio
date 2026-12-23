@@ -7,6 +7,7 @@ import { CATALOG_PAGE_SIZE, CatalogPicker } from "@/components/CatalogPicker";
 import { PartFileInput } from "@/components/PartFileInput";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, ApiError, errMsg, getActiveOrg } from "@/lib/api";
+import { partColor } from "@/components/partColor";
 import { parsePastedParts, parseQuantity, partIssueText, validateParts, type PartRow } from "@/lib/part-input";
 import { OBJECTIVE_LABELS, stockAvailability, uiLabel, useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
@@ -497,7 +498,7 @@ export default function Optimize() {
 }
 
 function OptimizeForm({ saleId }: { saleId: string | null }) {
-  const { t, lang, num, objLabel } = useI18n();
+  const { t, lang, num, mm, objLabel } = useI18n();
   const { can, org } = useWorkspace();
   const financial = can("cost:read");
   const nav = useNavigate();
@@ -625,7 +626,17 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
         if (part.code.trim()) codes.add(part.code);
       }
     }
-    return { total, types: codes.size, valid };
+    const lengths = new Map<string, { code: string; length: number; quantity: number }>();
+    for (const row of validateParts(parts).rows) {
+      const quantity = Number(row.quantity);
+      if (!quantity) continue;
+      lengths.set(row.code, {
+        code: row.code, length: Math.round(Number(row.length_mm) * 100),
+        quantity: quantity + (lengths.get(row.code)?.quantity ?? 0),
+      });
+    }
+    const longest = [...lengths.values()].sort((a, b) => b.length - a.length).slice(0, 4);
+    return { total, types: codes.size, valid, longest };
   }, [parts]);
 
   const loadMaterial = (m: Material) => {
@@ -849,12 +860,10 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
     }}>
       <PageHeader
         title={t("nav_optimize")}
-        eyebrow={tr ? "Kesim planı oluştur" : "Create a cutting plan"}
-        subtitle={
-          lang === "tr"
-            ? "Stok ve parçaları girin, kuralları ayarlayın, LinearOpt Solver Hub ile çözün."
-            : "Enter stock and parts, set rules, solve with LinearOpt Solver Hub."
-        }
+        subtitle={step === 0
+          ? (tr ? "Stok boylarını ve kesilecek parçaları girin." : "Enter your stock lengths and required parts.")
+          : step === 1 ? (tr ? "Kesim kurallarını ve hedef sırasını ayarlayın." : "Set cutting rules and objective order.")
+            : (tr ? "Göndermeden önce talebi ve sınırları kontrol edin." : "Review demand and limits before submission.")}
         actions={step === 2 && (
           <button type="button"
             onClick={() => void run()}
@@ -892,8 +901,7 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
       <div className="builder-grid">
         <div className="min-w-0">
           <div className="space-y-4" hidden={step !== 0}>
-            <Panel title={tr ? "İş tanımı" : "Job details"}
-              description={tr ? "İşi adlandırın ve bir projeye bağlayın." : "Name the job and link it to a project."}>
+            <Panel>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label={t("job_name")}>
                   <input
@@ -1171,7 +1179,21 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
                 aria-describedby={saleId ? "order-parts-state" : undefined} onClick={() => void run()}>{t("run")}</button>}
           </footer>
         </div>
-        <Panel title={tr ? "Problem özeti" : "Input review"} id="input-review" className="builder-review">
+        <Panel title={tr ? "İş özeti" : "Input review"} id="input-review" className="builder-review">
+          {partSummary.longest.length > 0 && <div className="mb-3 grid gap-3 text-xs" data-testid="part-preview">
+            <h3 className="font-semibold text-muted-foreground">{partSummary.types > 4
+              ? (tr ? "En uzun 4 parça" : "4 longest parts") : (tr ? "Parça boyları" : "Part lengths")}</h3>
+            {partSummary.longest.map(({ code, length, quantity }) =>
+              <div key={code} className="min-w-0" style={{ overflowWrap: "anywhere" }}>
+                <div className="mb-1 flex flex-wrap justify-between gap-1">
+                  <strong>{code}</strong><span>{mm(length)} × {num(quantity)}</span>
+                </div>
+                <div className="rounded-full bg-muted" aria-hidden="true">
+                  <div className="rounded-full" style={{ height: 8, background: partColor(code),
+                    width: `${length / (partSummary.longest[0]?.length ?? length) * 100}%` }} />
+                </div>
+              </div>)}
+          </div>}
           <dl className="builder-totals">
             {selectedProject && <div><dt>{t("project")}</dt><dd>{selectedProject.name}</dd></div>}
             {loadedMaterial && <div><dt>{t("material")}</dt><dd><a className="text-link" href="#stock-input">{loadedMaterial.code}</a></dd></div>}

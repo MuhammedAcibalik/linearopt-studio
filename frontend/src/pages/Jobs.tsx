@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { RefreshCw, Scissors, Search } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
-import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
+import { Empty, Field, inp, PageHeader, Panel, QueryState, ResetFilters } from "@/components/Common";
 import { DirectoryPagination } from "@/components/DirectoryPagination";
 import { JobsTable } from "@/components/JobsTable";
 import { statusLabel } from "@/components/StatusBadge";
@@ -55,6 +55,7 @@ export default function Jobs() {
                   {STAGES.map((value) => <option key={value} value={value}>{statusLabel(lang, value)}</option>)}
                 </select>
               </Field>
+              {(state || search) && <ResetFilters onReset={() => { setSearch(""); setState(""); }} />}
             </div>
             {items?.length ? <JobsTable items={items} /> : <Empty>{current.total ? (tr ? "Bu sayfada eşleşen iş yok." : "No jobs match on this page.") : (tr ? "Henüz optimizasyon işi yok." : "There are no optimization jobs yet.")}</Empty>}
             <DirectoryPagination label={t("nav_jobs")} page={page} size={PAGE_SIZE} total={current.total}

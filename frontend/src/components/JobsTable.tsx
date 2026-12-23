@@ -7,6 +7,10 @@ import type { Job, JobSummary } from "@/types/api";
 
 export type JobRow = Job | JobSummary;
 
+export const jobMetrics = (job: JobRow) =>
+  !job.result_status || job.result_status === "GLOBAL_OPTIMAL" || job.result_status === "FEASIBLE_NOT_PROVEN"
+    ? (job.result?.kpis ?? ("kpis" in job ? job.kpis : undefined)) : undefined;
+
 export const JobsTable = ({ items, mobileTime }: { items: JobRow[] | null | undefined; mobileTime?: boolean }) => {
   const { t, lang, date, num, pct } = useI18n();
   if (items == null) return <QueryState />;
@@ -26,7 +30,7 @@ export const JobsTable = ({ items, mobileTime }: { items: JobRow[] | null | unde
         </thead>
         <tbody>
           {items.map((j) => {
-            const kpis = j.result?.kpis ?? ("kpis" in j ? j.kpis : undefined);
+            const kpis = jobMetrics(j);
             const created = date(j.created_at);
             return (
               <tr key={j.id}>
@@ -46,7 +50,13 @@ export const JobsTable = ({ items, mobileTime }: { items: JobRow[] | null | unde
                   <StatusBadge status={j.result_status || j.state} />
                 </td>
                 <td className="job-metric text-right">{num(kpis?.stock_count)}</td>
-                <td className="job-metric text-right">{pct(kpis?.utilization)}</td>
+                <td className="job-metric text-right">
+                  {pct(kpis?.utilization)}
+                  {kpis?.utilization != null && <span className="ml-auto mt-1 block overflow-hidden rounded-full bg-muted"
+                    aria-hidden="true" style={{ width: 60 }}>
+                    <span className="block" style={{ height: 4, width: `${Math.max(0, Math.min(100, kpis.utilization * 100))}%`, background: "var(--color-primary)" }} />
+                  </span>}
+                </td>
                 <td className="job-metric text-xs text-muted-foreground">{created}</td>
               </tr>
             );

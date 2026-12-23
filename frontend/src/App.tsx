@@ -3,7 +3,6 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { Show, SignIn, SignUp } from "@clerk/react";
 import AppShell, { LangToggle, Logo } from "@/components/AppShell";
 import { QueryState } from "@/components/Common";
-import MaterialDrawing from "@/components/MaterialDrawing";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { I18nProvider, useI18n } from "@/lib/i18n";
@@ -51,12 +50,12 @@ const AuthLayout = ({ children, signUp = false }: { children: ReactNode; signUp?
           <div className="auth-widget">{children}</div>
         </section>
       </main>
-      <aside className="auth-side navy-surface">
+      <aside className="auth-side bg-muted">
         <div className="auth-story">
-          <p className="page-kicker">LinearOpt / Atelier V3</p>
-          <h2>{lang === "tr" ? "Matematiği görün. Kararı siz verin." : "See the mathematics. Make the decision."}</h2>
-          <p>{t("hero_sub")}</p>
-          <MaterialDrawing />
+          <img src="/profile.svg" alt="" className="w-full" width="760" height="530"
+            style={{ height: "auto", maxHeight: "46svh", objectFit: "contain" }} />
+          <h2>{lang === "tr" ? "Her çubuktan daha fazla verim." : "Get more from every bar."}</h2>
+          <p className="text-base leading-relaxed text-muted-foreground">{t("hero_sub")}</p>
         </div>
       </aside>
     </div>
