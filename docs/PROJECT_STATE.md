@@ -1,5 +1,9 @@
 # LinearOpt Studio — Proje Durumu
 
+23 Aralık 2026. [Bütünleşik motor kararı ve kanıt dizini](program/AMI_QUALIFICATION_RECHECK.md) ile d9e5711 teknik yeterliliği **38/38 PASS** olarak doğrulandı. Tam seri, ürün, okuyucu ve CI denetimleri tamamlandı. Exact Support OPEN, iş başına zorunlu bellek yalıtımı doğrulanmadı. A varsayılan, R3 teknik referans, TASK 020 ertelenmiş, üretim NO-GO.
+
+## Önceki kararlar
+
 17 Aralık 2026. [Hosted CI incelemesi ve kanıt indeksi](program/AMI_HOSTED_CI.md) dış Docker süre aşımını doğruladı. Hatanın iç aşaması kayıtlarda bulunamadı. Ayrı süreç denetimi ve ilk hata makbuzu için 17 çevrimdışı kontrol geçti. Ek ölçüm yapılmadı. Yedi FAIL korunuyor, tam seri MATRIX OPEN. Teknik ve üretim kararı NO-GO.
 
 17 Aralık 2026. Q3 ve F10-1 ile başlayan [motor düzeltmeleri ve kanıt indeksi](program/AMI_CORRECTIONS.md) yerel dalda kayıtlı. Sentetik doğrulamada 54 test geçti. Ek ölçüm yapılmadı. Son ölçülen 38 kapının 30’u PASS, 7’si FAIL, tam seri MATRIX OPEN. Düzeltmelerin teknik yeterliliği doğrulanmadı. Üretim NO-GO.
