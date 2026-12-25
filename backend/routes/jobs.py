@@ -12,6 +12,7 @@ from pymongo.errors import PyMongoError
 from starlette.concurrency import run_in_threadpool
 
 import core
+import local_runtime
 from cutting_reports import Pdf, ReportLimit, Workbook, XLSX, summary_rows
 from inventory import InventoryStore, identity as inventory_identity
 from infeasibility_view import (CONTRADICTORY_PLAN_PROJECTION, INFEASIBILITY_PROJECTION,
@@ -113,6 +114,7 @@ async def submit_job(body: JobIn, p: Principal = Depends(require("job:run")),
         raise HTTPException(403, "Financial optimization input requires cost:read")
     if body.inject_failures and not failure_injection_enabled():
         raise HTTPException(status_code=403, detail="Failure injection is disabled in this environment")
+    await local_runtime.require_worker(db)
     ts = now_iso()
     problem = body.problem.model_dump(mode="json")
     for stock, raw in zip(body.problem.stocks, problem["stocks"], strict=True):

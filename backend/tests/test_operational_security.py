@@ -1,14 +1,18 @@
 """Fail-closed identity, streamed limits and operational privacy regressions."""
 import base64
 import json
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
 from pymongo.errors import AutoReconnect
 
-from test_authorization import api, mongo_store, SMALL, no_money, clerk_auth, server
+from test_authorization import SMALL, api, clerk_auth, mongo_store, no_money, server
+import local_runtime
 import telemetry
 
+# Expose the shared pytest fixtures to this module's test collection.
+__all__ = ["api", "mongo_store"]
 REAL_CONFIGURATION = clerk_auth.configuration_status
 
 
@@ -105,6 +109,32 @@ def test_readiness_distinguishes_database_identity_and_release_blocker(api,monke
     assert api.client.get('/api/ready').status_code==503
     monkeypatch.setattr(clerk_auth,'configuration_status',lambda:{'configured':False,'environment':'development'})
     assert api.client.get('/api/ready').status_code==503
+
+
+def test_local_readiness_requires_only_matching_fresh_isolated_workers(api, monkeypatch):
+    tag = local_runtime.build_id("a" * 64)
+    assert tag != local_runtime.build_id("b" * 64)
+    monkeypatch.setattr(local_runtime, "BUILD", tag)
+    monkeypatch.setattr(server.app.state, "storage_ready", True, raising=False)
+    monkeypatch.setattr(server.app.state, "identity_ready", True, raising=False)
+    monkeypatch.setattr(clerk_auth, "configuration_status", lambda: {"configured": True, "environment": "development"})
+    workers = api.db.worker_telemetry
+    now = datetime.now(UTC)
+    assert api.client.get("/api/ready").status_code == 503
+    workers.insert_one({"id": "correct", "local_build": tag, "hard_isolation_available": True, "last_seen": now})
+    workers.insert_one({"id": "older", "hard_isolation_available": True, "last_seen": now})
+    assert api.client.get("/api/ready").status_code == 503
+    body = {"problem": SMALL, "time_limit_s": 10, "mode": "exact"}
+    assert api.client.post("/api/jobs", json=body, headers=api.headers()).status_code == 503
+    workers.update_one({"id": "older"}, {"$set": {"local_build": "c" * 64}})
+    assert api.client.get("/api/ready").status_code == 503
+    workers.update_one({"id": "older"}, {"$set": {"last_seen": now - timedelta(minutes=2)}})
+    good = api.client.get("/api/ready")
+    assert good.status_code == 200 and good.headers["X-LinearOpt-Build"] == tag
+    assert good.json()["production_ready"] is False
+    assert good.json()["release_blockers"] == ["non_live_environment"]
+    workers.update_one({"id": "correct"}, {"$set": {"hard_isolation_available": False}})
+    assert api.client.get("/api/ready").status_code == 503
 
 
 def test_worker_signal_export_rejects_unbounded_or_private_labels():

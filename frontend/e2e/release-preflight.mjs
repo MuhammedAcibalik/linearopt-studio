@@ -6,6 +6,7 @@ import path from "node:path";
 import { chromium, expect, firefox } from "@playwright/test";
 import react from "@vitejs/plugin-react";
 import { createServer } from "vite";
+import { checkPublishedPlan } from "./verified-result.cjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const virtual = "/__preflight_entry.js";
@@ -85,7 +86,8 @@ createRoot(document.getElementById("root")).render(h(QueryClientProvider,{client
             org_id: "fixture-org", name: "Synthetic job", state: complete || liveState === "COMPLETED" ? "COMPLETED" : liveState,
             mode: "exact", updated_at: negative === "older-status" ? "2026-11-18T10:29:00Z" : "2026-11-18T10:30:00Z", pattern_count: complete ? itemCount : 0,
             ...(complete ? {
-              result_revision, problem_hash: "same-input", result_status: "FEASIBLE_NOT_PROVEN",
+              result_revision: negative === "missing-revision" ? undefined : negative === "invalid-revision" ? "bad" : result_revision,
+              problem_hash: "same-input", result_status: "FEASIBLE_NOT_PROVEN",
               result: { status: "FEASIBLE_NOT_PROVEN", problem_hash: negative === "hash" ? "old-input" : "same-input",
                 verification: { valid: negative !== "unverified", checks: [] } },
             } : liveState === "COMPLETED" ? { result_status: "UNKNOWN", result: {status: "UNKNOWN"} } : {}),
@@ -178,6 +180,8 @@ try {
   await page.getByRole("button", { name: /Previous patterns|Önceki desenler/ }).click();
   await expect(page.getByTestId("pattern-P0")).toBeVisible();
   cases.push("full_export_from_second_page");
+  await checkPublishedPlan(page, "completed", "FEASIBLE_NOT_PROVEN");
+  cases.push("reload_verified_result_without_resubmission");
   status = "RUNNING";
   await page.goto(origin + "/app/jobs/active");
   await expect(page.getByTestId("job-status-badge")).toHaveAttribute("data-status", "RUNNING");
@@ -202,11 +206,16 @@ try {
   await expect(page.getByTestId("job-status-badge")).toHaveAttribute("data-status", "VERIFYING");
   cases.push("failed_status_has_explicit_retry");
 
-  for (const condition of ["hash", "unverified", "job-context", "pattern-revision"]) {
+  for (const condition of ["hash", "unverified", "job-context", "pattern-revision", "missing-revision", "invalid-revision"]) {
     negative = condition;
     await page.goto(origin + "/app/jobs/completed");
     if (condition === "pattern-revision") {
       await expect(page.getByRole("alert")).toHaveText(/revizyonu değişti|revision changed/);
+      await expect(page.getByTestId("pattern-P0")).toHaveCount(0);
+    } else if (condition.endsWith("-revision")) {
+      await expect(page.getByTestId("incompatible-result")).toContainText("API");
+      await expect(page.getByTestId("unpublished-result")).toHaveCount(0);
+      await expect(page.getByTestId("export-csv-btn")).toHaveCount(0);
       await expect(page.getByTestId("pattern-P0")).toHaveCount(0);
     } else {
       await expect(page.getByTestId(condition === "job-context" ? "job-error" : "unpublished-result")).toBeVisible();

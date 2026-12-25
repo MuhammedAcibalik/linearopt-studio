@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent / ".env")
 
-from fastapi import FastAPI, HTTPException, Request  # noqa: E402
+from fastapi import FastAPI, HTTPException, Request, Response  # noqa: E402
 from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 from pymongo import ASCENDING, DESCENDING, IndexModel  # noqa: E402
@@ -25,6 +25,7 @@ from material_history import recovery_loop  # noqa: E402
 from project_store import recovery_loop as project_recovery_loop
 from worker import worker_loop  # noqa: E402
 import telemetry
+import local_runtime
 from pymongo.errors import PyMongoError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -172,7 +173,7 @@ async def live():
 
 
 @app.get("/api/ready", responses={200: {"model": ReadyOut}, 503: ERROR_RESPONSES[503]})
-async def ready():
+async def ready(response: Response):
     from clerk_auth import configuration_status
     await health()
     identity = configuration_status()
@@ -181,6 +182,12 @@ async def ready():
         raise HTTPException(503, "Application prerequisites unavailable")
     if await db["_linearopt_recovery"].find_one({"_id": "restore", "state": {"$ne": "ready"}}, {"_id": 1}):
         raise HTTPException(503, "Restore quarantine active")
+    if local_runtime.BUILD:
+        if identity["environment"] != "development":
+            raise HTTPException(503, "Local build requires Development identity")
+        await local_runtime.require_worker(db)
+        response.headers["X-LinearOpt-Build"] = local_runtime.BUILD
+        response.headers["Cache-Control"] = "no-store"
     hard = bool(await db.worker_telemetry.find_one({"hard_isolation_available": True, "restore_quarantined": {"$ne": True},
         "$expr": {"$gt": ["$last_seen", {"$dateSubtract": {"startDate": "$$NOW", "unit": "second", "amount": 30}}]}}, {"id": 1}))
     if identity["environment"] == "live" and not hard:
@@ -226,6 +233,7 @@ for r in (account, team, projects, materials, jobs, admin, inventory):
 telemetry.register_routes(route_paths(app))
 
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ["CORS_ORIGINS"].split(","),
+                   expose_headers=["X-LinearOpt-Build"] if local_runtime.BUILD else [],
                    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["*"])
 app.add_middleware(telemetry.ExportBodyAccounting)
 

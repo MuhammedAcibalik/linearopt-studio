@@ -324,6 +324,7 @@ async function terminal(page, id) {
     await scenario('FEASIBLE_NOT_PROVEN stays distinct from global proof', async () => {
       unprovenJob = await optimize(owner, { stock:'10', parts:'A,6,7,DEFAULT\nB,5,7,DEFAULT', objectives:['distinct_patterns','stock_count'] });
       const job = await terminal(owner, unprovenJob); assert.equal(job.result_status, 'FEASIBLE_NOT_PROVEN');
+      await require('./verified-result.cjs').checkPublishedPlan(owner, unprovenJob, job.result_status);
       await owner.getByTestId('verification-result').waitFor();
       await expect(owner.getByTestId('job-status-badge')).not.toContainText(/Global/i);
       assert.equal(job.result.verification.valid, true);

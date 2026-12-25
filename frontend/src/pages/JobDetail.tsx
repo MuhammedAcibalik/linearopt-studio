@@ -806,11 +806,13 @@ function JobResultPage({ id, orgId, financial, principal }: {
   const isComplete = job.state === "COMPLETED";
   const validRevision = revision && /^[0-9a-f]{24}$/.test(revision);
   const validHash = !job.problem_hash || !r?.problem_hash || job.problem_hash === r.problem_hash;
-  const plan = isComplete && validHash && validRevision && job.pattern_count > 0 && r?.verification?.valid === true &&
+  const verifiedResult = isComplete && validHash && job.pattern_count > 0 && r?.verification?.valid === true &&
     (r.status === "FEASIBLE_NOT_PROVEN" || r.status === "GLOBAL_OPTIMAL") && r.status === job.result_status;
+  const plan = verifiedResult && validRevision;
+  const revisionMissing = verifiedResult && !validRevision;
   const view = plan ? proofView(r, financial) : null;
   const infeasible = isComplete && validHash && r?.status === "PROVEN_INFEASIBLE" && r.infeasibility;
-  const math = plan ? (view?.levels && view.levels === view.rows.length && r.status === "GLOBAL_OPTIMAL"
+  const math = revisionMissing ? null : plan ? (view?.levels && view.levels === view.rows.length && r.status === "GLOBAL_OPTIMAL"
     ? "GLOBAL_OPTIMAL" : "FEASIBLE_NOT_PROVEN")
     : infeasible ? "PROVEN_INFEASIBLE" : isComplete
       ? r?.status === "INVALID_INPUT" || r?.status === "UNSUPPORTED_CONSTRAINT" ? r.status : "UNKNOWN" : null;
@@ -884,6 +886,10 @@ function JobResultPage({ id, orgId, financial, principal }: {
         </div>} />
       {!terminal && <Live job={job} />}
       {infeasible && <InfeasibilityExplanation value={infeasible} />}
+      {revisionMissing && <div role="alert" className="notice-warning mb-5 p-3" data-testid="incompatible-result">
+        {tr ? "Plan doğrulandı ancak sunucu geçerli bir sonuç sürümü göndermedi. Arayüz ve API sürümlerini eşleştirip sayfayı yenileyin. İşi yeniden çalıştırmanız gerekmez."
+          : "The plan was verified, but the server did not return a valid result revision. Match the app and API versions and refresh. You do not need to rerun the job."}
+      </div>}
       {math === "UNKNOWN" && <p className="notice-warning mb-5 p-3" data-testid="unpublished-result">
         {tr ? "Doğrulanmış bir plan veya bağımsız çözümsüzlük kanıtı bulunamadı."
           : "A verified plan or an independent infeasibility proof is unavailable."}

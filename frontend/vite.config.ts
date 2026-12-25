@@ -15,7 +15,10 @@ export default defineConfig(({ command, mode, isPreview }) => {
     plugins: [react(), tailwindcss()],
     optimizeDeps: { include: ["zod/mini"] },
     envPrefix: [],
-    define: { "import.meta.env.VITE_BACKEND_URL": JSON.stringify(backendUrl) },
+    define: {
+      "import.meta.env.VITE_BACKEND_URL": JSON.stringify(backendUrl),
+      "import.meta.env.VITE_LINEAROPT_BUILD": JSON.stringify(development ? process.env.LINEAROPT_LOCAL_BUILD ?? "" : ""),
+    },
     resolve: {
       alias: {
         "@": path.resolve(import.meta.dirname, "./src"),

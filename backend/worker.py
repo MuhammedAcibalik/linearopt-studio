@@ -14,6 +14,7 @@ from job_store import JobStore
 from optimization.solver_process import TIMED_RESEARCH_MODES, exact_research_mode
 from worker_resources import ResourcePool, capacity, execution_budget
 import containment
+import local_runtime
 import telemetry
 
 log = logging.getLogger("linearopt.worker")
@@ -465,6 +466,8 @@ class Worker:
                   "resource_domain": self.pool.identifier, "worker_rss_bytes": proc.get("rss", 0),
                   "active_executions": list(self.active.values())}
         record["hard_isolation_available"] = self.hard_required and self.isolation_ready()
+        if local_runtime.BUILD:
+            record["local_build"] = local_runtime.BUILD
         record["operational_signals"] = telemetry.worker_signals()
         from worker_resources import pressure
         record["resource_pressure"] = pressure()
