@@ -1,8 +1,8 @@
 import { useDeferredValue, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { Empty, Field, inp, PageHeader, Panel, QueryState, ResetFilters } from "@/components/Common";
+import { Boxes, PackageOpen, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Empty, Field, inp, PageHeader, Panel, QueryState, ResetFilters, SectionSummary } from "@/components/Common";
 import { DirectoryPagination } from "@/components/DirectoryPagination";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, errMsg } from "@/lib/api";
@@ -183,9 +183,9 @@ export default function Materials() {
           )
         }
       />
-      <details className="mb-4" open={inventoryOpen} onToggle={({ currentTarget }) => setInventoryOpen(currentTarget.open)}>
-        <summary className="button">{tr ? "Fiziksel stok ve artıklar" : "Physical stock and remnants"}</summary>
-        {inventoryOpen && can("material:write") && profiles.length > 0 && <form className="grid gap-2 sm:grid-cols-3"
+      <details className="panel mb-4 px-4 py-2" open={inventoryOpen} onToggle={({ currentTarget }) => setInventoryOpen(currentTarget.open)}>
+        <SectionSummary icon={PackageOpen}>{tr ? "Fiziksel stok ve artıklar" : "Physical stock and remnants"}</SectionSummary>
+        {inventoryOpen && can("material:write") && profiles.length > 0 && <form className="my-3 grid gap-3 sm:grid-cols-3"
           onSubmit={async (event) => {
             event.preventDefault();
             if (receiving || !orgId) return;
@@ -241,7 +241,7 @@ export default function Materials() {
           : !inventory.data ? <QueryState />
           : !inventory.data.items.length ? <Empty>{tr ? "Stok partisi yok." : "No inventory lots."}</Empty>
           : <>
-            <ul className="divide-y rounded-md border text-sm">
+            <ul className="my-3 divide-y rounded-md border text-sm">
               {inventory.data.items.map((lot) => <li key={lot.id} className="p-2">
                 <b>{lot.material_code} · {num(lot.length_units / 100)} mm</b> · {lot.location}
                 <p>{tr ? "Mevcut / Rezerve / Tüketilen" : "Available / Reserved / Consumed"} · {num(lot.available)} / {num(lot.reserved)} / {num(lot.consumed)}</p>
@@ -253,12 +253,13 @@ export default function Materials() {
               onClick={() => setInventoryPage(inventoryPage + 1)}>{tr ? "Sonraki" : "Next"}</button>
           </>}
       </details>
-      <Panel title={tr ? "Stok kataloğu" : "Stock catalog"}>
-        <div className="filter-row"><Field label={t("search")}><span className="builder-search"><Search size={16} aria-hidden="true" />
+      <Panel icon={Boxes} title={tr ? "Stok kataloğu" : "Stock catalog"}
+        actions={materials.data && <span className="status-pill notice-info">{materials.data.total} {tr ? "malzeme" : "materials"}</span>}>
+        <div className="filter-row"><Field label={tr ? "Malzeme ara" : "Find material"}><span className="builder-search"><Search size={16} aria-hidden="true" />
         <input
           className={inp}
           type="search" maxLength={100}
-          placeholder={t("search")}
+          placeholder={tr ? "Kod veya açıklama" : "Code or description"}
           value={q}
           onChange={(e) => { setQ(e.target.value); setPage(1); }}
           data-testid="material-search"
@@ -294,10 +295,14 @@ export default function Materials() {
                       onClick={(event) => { trigger.current = event.currentTarget; openEditor(m); }}>
                       <Pencil size={14} className="shrink-0" aria-hidden="true" />{m.code}
                     </button>
-                  ) : m.code}</td>
+                  ) : m.code}
+                    <div className="material-info text-xs font-normal text-muted-foreground">
+                      {uiLabel(lang, m.family)} · {m.status === "active" ? (tr ? "Aktif" : "Active") : (tr ? "Pasif" : "Inactive")}
+                    </div>
+                  </td>
                   <td className="table-secondary text-muted-foreground">{m.description}</td>
                   <td className="table-secondary text-muted-foreground">{uiLabel(lang, m.family)}</td>
-                  <td className="tnum px-3 py-2">
+                  <td className="tnum px-3 py-2 font-medium">
                     {stockAvailability(m.stock_lengths, num, t("unlimited"))}
                   </td>
                   <td className="table-secondary"><span className={`status-pill ${m.status === "active" ? "notice-success" : "bg-muted text-muted-foreground"}`}>

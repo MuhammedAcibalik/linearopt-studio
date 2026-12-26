@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Boxes, ChevronDown, Folder } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { DirectoryPagination } from "@/components/DirectoryPagination";
 import { Field, inp, QueryState } from "@/components/Common";
@@ -35,10 +36,13 @@ export function CatalogPicker<T extends { id: string }>(props: PickerProps<T>) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <button type="button" className="button max-w-full text-left"
+        <button type="button" className="button max-w-full text-left" style={props.id === "project-select" ? { flex: "1 1 auto", justifyContent: "flex-start" } : undefined}
           data-testid={props.id} disabled={props.disabled} aria-invalid={props.invalid}
           aria-describedby={props.describedBy}>
-          <span className="[overflow-wrap:anywhere]">{props.triggerLabel}</span>
+          {props.id === "project-select" ? <Folder size={16} className="shrink-0 text-primary" aria-hidden="true" />
+            : <Boxes size={16} className="shrink-0 text-primary" aria-hidden="true" />}
+          <span className="wrap-anywhere">{props.triggerLabel}</span>
+          <ChevronDown size={15} className="ml-auto shrink-0 text-muted-foreground" aria-hidden="true" />
         </button>
       </DialogTrigger>
       <DialogContent>

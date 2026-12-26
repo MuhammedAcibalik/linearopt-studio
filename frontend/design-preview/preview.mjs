@@ -8,7 +8,7 @@ import { uiuxFixture } from "../e2e/uiux-fixtures.mjs";
 export const defaultTheme = "sky";
 export const themes = [defaultTheme, "datum", "folio", "gauge"];
 export const screens = [
-  { name: "landing", url: "/", ready: "cutting-bar-demo" },
+  { name: "landing", url: "/", ready: "hero-cta" },
   { name: "dashboard", url: "/app", ready: "jobs-table" },
   { name: "optimize", url: "/app/optimize", ready: "parts-panel" },
   { name: "result", url: "/app/jobs/j1", ready: "pattern-P01" },

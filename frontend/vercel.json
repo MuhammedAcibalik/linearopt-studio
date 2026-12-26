@@ -50,7 +50,8 @@
       "codex/task-021-r-mathematical-stabilization": false,
       "codex/task-021-r2-feasibility-portfolio-closure": false,
       "codex/task-021-r3-unified-portfolio-proof-retention": false,
-      "codex/mathematical-intelligence-1": false
+      "codex/mathematical-intelligence-1": false,
+      "codex/linearopt-enterprise-light-ux": false
     }
   },
   "rewrites": [

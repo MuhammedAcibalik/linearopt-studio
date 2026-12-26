@@ -2,8 +2,8 @@ import { useDeferredValue, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
-import { Folder, Plus, Search } from "lucide-react";
-import { Empty, Field, inp, PageHeader, Panel, QueryState, ResetFilters } from "@/components/Common";
+import { Archive, ClipboardList, Folder, FolderKanban, Plus, Search } from "lucide-react";
+import { Empty, Field, inp, PageHeader, Panel, QueryState, ResetFilters, SectionSummary } from "@/components/Common";
 import { DirectoryPagination } from "@/components/DirectoryPagination";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, errMsg, getActiveOrg } from "@/lib/api";
@@ -66,7 +66,7 @@ export function Sales({orgId, writable, embedded = false}: {orgId: string; writa
         void save("customers", () => ({name}), form);
       }}>
         <Field label={tr ? "Müşteri adı" : "Customer name"}><input className={inp} required name="name" maxLength={120} /></Field>
-        <button className="button" disabled={busy}>{tr ? "Müşteri ekle" : "Add customer"}</button>
+        <button className="button self-end" disabled={busy}>{tr ? "Müşteri ekle" : "Add customer"}</button>
       </form>}
       {writable && !!customers.data?.items.length && <form key={revision?.id ?? "new"} className="grid gap-2 sm:grid-cols-2"
         onSubmit={(event) => {
@@ -119,8 +119,8 @@ export function Sales({orgId, writable, embedded = false}: {orgId: string; writa
         <button className="button" disabled={offset + 20 >= (orders.data?.total ?? 0)} onClick={() => setOffset(offset + 20)}>{tr ? "Sonraki" : "Next"}</button>
       </>}
     </div>;
-  return embedded ? content : <details className="mb-4" onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary className="button">{tr ? "Sipariş merkezi" : "Sales orders"}</summary>
+  return embedded ? content : <details className="panel mb-4 px-4 py-2" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <SectionSummary icon={ClipboardList}>{tr ? "Sipariş merkezi" : "Sales orders"}</SectionSummary>
     {content}
   </details>;
 }
@@ -220,12 +220,13 @@ export default function Projects() {
         }
       />
       {orgId && can("project:read") && <Sales key={orgId} orgId={orgId} writable={can("project:write")} />}
-      <Panel title={tr ? "Proje listesi" : "Project directory"}>
+      <Panel icon={FolderKanban} title={tr ? "Proje listesi" : "Project directory"}
+        actions={projects.data && <span className="status-pill notice-info">{projects.data.total} {tr ? "proje" : "projects"}</span>}>
         <div className="filter-row">
-          <Field label={t("search")}><span className="builder-search"><Search size={16} aria-hidden="true"/>
+          <Field label={tr ? "Proje adı" : "Project name"}><span className="builder-search"><Search size={16} aria-hidden="true"/>
           <input
             type="search" className={inp}
-            placeholder={t("search")}
+            placeholder={tr ? "Proje ara" : "Search projects"}
             value={q}
             onChange={(e) => { setQ(e.target.value); setPage(1); }}
             data-testid="project-search"
@@ -250,18 +251,24 @@ export default function Projects() {
           : !items.length ? <Empty>{page > 1 && projects.data?.total
             ? (tr ? "Bu sayfada proje yok." : "There are no projects on this page.")
             : (tr ? "Bu filtrelerle eşleşen proje yok." : "No projects match these filters.")}</Empty>
-          : <ul className="grid gap-3 lg:grid-cols-3" data-testid="projects-table" aria-busy={projects.isPlaceholderData}>
+          : <ul className="divide-y border-t" data-testid="projects-table" aria-busy={projects.isPlaceholderData}>
             {items.map((p) => (
-              <li key={p.id} className="panel grid content-start gap-2 p-4">
-                <span className="kpi-icon"><Folder size={17} aria-hidden="true" /></span>
-                <Link to={`/app/projects/${p.id}`} className="text-link break-words" data-testid={`project-link-${p.id}`}>
-                  {p.name}
-                </Link>
-                <p className="break-words text-sm text-muted-foreground">{p.description}</p>
-                <p className="text-xs text-muted-foreground">{date(p.updated_at)}</p>
+              <li key={p.id} className="flex flex-wrap items-center gap-3 py-4">
+                <span className="kpi-icon shrink-0"><Folder size={18} aria-hidden="true" /></span>
+                <div className="min-w-0 wrap-anywhere" style={{ flex: "1 1 14rem" }}>
+                  <Link to={`/app/projects/${p.id}`} className="text-link text-base" data-testid={`project-link-${p.id}`}>
+                    {p.name}
+                  </Link>
+                  {p.description && <p className="my-1 text-sm text-muted-foreground">{p.description}</p>}
+                  <span className="text-xs text-muted-foreground">{tr ? "Güncelleme" : "Updated"} · {date(p.updated_at)}</span>
+                </div>
+                {p.status === "active" && can("job:run") && <Link className="button text-primary"
+                  to={`/app/optimize?project=${encodeURIComponent(p.id)}`} data-testid={`project-start-${p.id}`}>
+                  <Plus size={16} aria-hidden="true" />{t("nav_optimize")}
+                </Link>}
                 {can("project:write") && <button onClick={() => void toggle(p)}
-                  type="button" className="button justify-self-start whitespace-nowrap" data-testid={`project-toggle-${p.id}`}>
-                  {p.status === "active" ? t("archive") : t("restore")}
+                  type="button" className="button whitespace-nowrap" data-testid={`project-toggle-${p.id}`}>
+                  <Archive size={15} aria-hidden="true" />{p.status === "active" ? t("archive") : t("restore")}
                 </button>}
               </li>
             ))}

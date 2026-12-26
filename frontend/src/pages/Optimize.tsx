@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ClipboardPaste, Play, Plus, Search, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Boxes, ClipboardList, ClipboardPaste, Cpu, ListOrdered, Pencil, Play, Plus, Ruler, Scissors, Search, Trash2, X } from "lucide-react";
 import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
 import { CATALOG_PAGE_SIZE, CatalogPicker } from "@/components/CatalogPicker";
 import { PartFileInput } from "@/components/PartFileInput";
@@ -114,7 +114,7 @@ const EntryRow = memo(function EntryRow({ row, index, cols, prefix, invalid, sho
         );
       })}
       {!readOnly && <td role="cell" className="entry-remove">
-        <button type="button" className="button button-icon text-muted-foreground" onClick={() => onRemove(index)}
+        <button type="button" className="button button-icon text-muted-foreground" style={{ borderColor: "transparent" }} onClick={() => onRemove(index)}
           data-testid={`${prefix}-${index}-remove`}
           aria-label={lang === "tr" ? `${index + 1}. satırı kaldır` : `Remove row ${index + 1}`}>
           <Trash2 size={14} aria-hidden="true" />
@@ -217,7 +217,7 @@ const RowsTable = memo(function RowsTable({
       )}
       {!readOnly && <button
         type="button"
-        className={`${btn2} mt-2`}
+        className="button mt-2 text-primary" style={{ borderStyle: "dashed" }}
         onClick={() => {
           clearFilter?.();
           setRows([...rows, { ...blank, code: `${blank.code}${rows.length + 1}` }]);
@@ -467,7 +467,7 @@ const ObjectivesEditor = memo(function ObjectivesEditor({
         >
           <option value="">
             {lang === "tr"
-              ? "+ Hedef ekle (lexicographic)"
+              ? "+ Hedef ekle"
               : "+ Add objective (lexicographic)"}
           </option>
           {rest.map((o) => (
@@ -627,7 +627,8 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
       }
     }
     const lengths = new Map<string, { code: string; length: number; quantity: number }>();
-    for (const row of validateParts(parts).rows) {
+    const validated = validateParts(parts);
+    for (const row of validated.rows) {
       const quantity = Number(row.quantity);
       if (!quantity) continue;
       lengths.set(row.code, {
@@ -636,7 +637,7 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
       });
     }
     const longest = [...lengths.values()].sort((a, b) => b.length - a.length).slice(0, 4);
-    return { total, types: codes.size, valid, longest };
+    return { total, types: codes.size, valid, longest, issue: validated.issues[0] };
   }, [parts]);
 
   const loadMaterial = (m: Material) => {
@@ -841,13 +842,27 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
     "timeout",
     "invalid_output",
   ];
-  const steps = tr ? ["Talep ve stok", "Kurallar ve amaçlar", "Kontrol ve gönderim"]
+  const steps = tr ? ["Talep ve stok", "Kurallar ve hedefler", "Kontrol ve gönderim"]
     : ["Demand and stock", "Rules and objectives", "Review and submit"];
+  const editRows = (index: number) => {
+    setStep(0);
+    requestAnimationFrame(() => {
+      const panel = document.getElementById(index ? "part-input" : "stock-input");
+      panel?.scrollIntoView({ block: "start" });
+      const field = panel?.querySelector<HTMLElement>("tbody input") ?? panel?.querySelector("button");
+      field?.focus({ preventScroll: true });
+    });
+  };
   const move = (next: number) => {
     setStep(next);
-    stepHeading.current?.focus();
-    stepHeading.current?.scrollIntoView({ block: "nearest" });
+    stepHeading.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
   };
+  const nextAction = step < 2 && (
+    <button type="button" className="button button-primary" onClick={() => move(step + 1)}>
+      {tr ? "Devam et" : "Continue"}<ArrowRight size={16} aria-hidden="true" />
+    </button>
+  );
   const error = issue && (
     <div id="optimization-error" className="query-state query-error mb-4" role="alert" tabIndex={-1} ref={errorRef}>
       {issue.message}
@@ -864,7 +879,7 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
           ? (tr ? "Stok boylarını ve kesilecek parçaları girin." : "Enter your stock lengths and required parts.")
           : step === 1 ? (tr ? "Kesim kurallarını ve hedef sırasını ayarlayın." : "Set cutting rules and objective order.")
             : (tr ? "Göndermeden önce talebi ve sınırları kontrol edin." : "Review demand and limits before submission.")}
-        actions={step === 2 && (
+        actions={nextAction || (
           <button type="button"
             onClick={() => void run()}
             disabled={busy || !allowed || !orderReady}
@@ -946,7 +961,7 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
               </div>
             </Panel>
             <Panel
-              title={t("stocks")}
+              icon={Boxes} title={t("stocks")}
               id="stock-input"
               description={tr ? "Boş adet sınırsız stoku ifade eder." : "Leave quantity blank for unlimited stock."}
               testId="stocks-panel"
@@ -984,7 +999,7 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
               />
             </Panel>
             <Panel
-              title={t("parts")}
+              icon={Scissors} title={t("parts")}
               id="part-input"
               description={tr ? "Uzunluk milimetre, adet tam sayı olarak girilir." : "Enter lengths in millimetres and quantities as whole numbers."}
               testId="parts-panel"
@@ -1005,6 +1020,18 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
                     placeholder={tr ? "Kod veya malzeme ara" : "Find code or material"}
                     value={partFilter} onChange={(event) => { setPartFilter(event.target.value); setPartPage(0); }} />
                 </label>
+                {!saleId && parts === DEFAULT_PARTS &&
+                  <button type="button" data-testid="clear-sample" className="text-link ml-auto min-h-9 text-xs" onClick={() => {
+                    setParts([]);
+                    setUndoParts(null);
+                    setPartPage(0);
+                    setPartFilter("");
+                  }}>{tr ? "Örnek parçaları temizle" : "Clear sample parts"}</button>}
+                {!saleId && !parts.length && !undoParts &&
+                  <button type="button" className="text-link min-h-9 text-xs" onClick={() => {
+                    setParts(DEFAULT_PARTS);
+                    setPartFilter("");
+                  }}>{tr ? "Örnek parçaları yükle" : "Load sample parts"}</button>}
                 {!saleId && undoParts && <button type="button" className="button" onClick={() => {
                   setParts(undoParts); setUndoParts(null); setPartFilter(""); setPartPage(0);
                 }}>{tr ? "Yapıştırmayı geri al" : "Undo paste"}</button>}
@@ -1025,7 +1052,7 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
             </Panel>
           </div>
           <div className="space-y-4" hidden={step !== 1}>
-            <Panel title={t("rules")} id="cut-rules" testId="rules-panel">
+            <Panel icon={Ruler} title={t("rules")} id="cut-rules" testId="rules-panel">
               <div className="grid grid-cols-2 gap-3">
                 {ruleKeys.map(([k, l]) => (
                   <Field key={k} label={t(l)}>
@@ -1046,11 +1073,11 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
                   : "Policy lo-cut/1.0: one kerf between parts; no final cut if the last part ends at the bar end; trims are removed with their own cuts. Min remnant 0 = remnants are not retained (counted as scrap)."}
               </p>
             </Panel>
-            <Panel title={t("objectives")} id="priority"
+            <Panel icon={ListOrdered} title={t("objectives")} id="priority"
               description={tr ? "Önce en üstteki hedef ele alınır. Sonraki hedefler önceki seviyelerin önceliğini korur." : "The top objective comes first. Each following objective respects the priorities above it."}>
               <ObjectivesEditor value={objectives} onChange={setObjectives} />
             </Panel>
-            <Panel title={t("execution")} id="run-options" testId="execution-panel"
+            <Panel icon={Cpu} title={t("execution")} id="run-options" testId="execution-panel"
               description={tr ? `Çalışma alanı başına iş süresi üst sınırı ${num(timeMax)} saniye.` : `Jobs in this workspace have a ${num(timeMax)}-second time limit.`}>
               <div className="grid grid-cols-2 gap-3">
                 <Field label={t("mode")}>
@@ -1159,13 +1186,41 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
               </details>
             </Panel>
           </div>
-          {step === 2 && <Panel title={steps[2]} description={tr
-            ? "Göndermeden önce hedef sırasını, stokları ve kesim kurallarını gözden geçirin."
-            : "Review objective order, stock and cutting rules before submitting."}>
-            <h3 className="font-semibold">{t("objectives")}</h3>
-            <ol className="my-3 list-decimal space-y-1 pl-5 text-sm">
-              {objectives.map((objective) => <li key={objective}>{objLabel(objective)}</li>)}
+          {step === 2 && <Panel icon={ClipboardList} title={name.trim() || steps[2]} testId="submission-review">
+            {[stocks, parts].map((rows, index) => {
+              const label = t(index ? "parts" : "stocks");
+              return <div key={index} className="mb-4">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-semibold">{label} · {num(rows.length)}</h3>
+                  <button type="button" className="button min-h-9 text-xs" onClick={() => editRows(index)}
+                    aria-label={(tr ? "Düzenle · " : "Edit · ") + label}>
+                    <Pencil size={14} aria-hidden="true"/>{tr ? "Düzenle" : "Edit"}
+                  </button>
+                </div>
+                <dl className="builder-totals">
+                  {rows.slice(0, 4).map((row, i) => <div key={i}>
+                    <dt className="min-w-0 wrap-anywhere">{row.code || "—"} · {row.material || "DEFAULT"}</dt>
+                    <dd>{row.length_mm.trim() || "—"} mm × {row.quantity.trim() || (index ? "—" : t("unlimited"))}</dd>
+                  </div>)}
+                </dl>
+                {rows.length > 4 && <p className="mt-2 text-xs text-muted-foreground">
+                  {tr ? `İlk 4 satır gösteriliyor. ${num(rows.length)} satırın tamamı gönderilecek.`
+                    : `Showing the first 4 rows. All ${num(rows.length)} rows will be submitted.`}
+                </p>}
+              </div>;
+            })}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold">{t("objectives")}</h3>
+              <button type="button" className="button min-h-9 text-xs" onClick={() => move(1)}>
+                <Pencil size={14} aria-hidden="true"/>{tr ? "Kuralları düzenle" : "Edit rules"}
+              </button>
+            </div>
+            <ol className="my-3 flex flex-wrap gap-2">
+              {objectives.map((objective, i) => <li key={objective} className="status-pill notice-info">{i + 1}. {objLabel(objective)}</li>)}
             </ol>
+            <p className="mb-3 wrap-anywhere text-sm">{t("solvers")} · {solvers.length
+              ? solvers.map(key => uiLabel(lang, meta?.solvers.find(s => s.key === key)?.name ?? key)).join(", ")
+              : (tr ? "Otomatik" : "Automatic")}</p>
             <p className="result-note notice-info">{tr
               ? "Fiziksel doğrulama ve matematiksel kanıt iş tamamlandığında ayrı gösterilir."
               : "Physical verification and mathematical proof are shown separately when the job completes."}</p>
@@ -1173,13 +1228,15 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
           <footer className="editor-footer">
             <button type="button" className="button" disabled={!step} onClick={() => move(step - 1)}>{tr ? "Geri" : "Back"}</button>
             <span className="text-xs text-muted-foreground">{tr ? "Adım" : "Step"} {step + 1} / 3</span>
-            {step < 2
-              ? <button type="button" className="button button-primary" onClick={() => move(step + 1)}>{tr ? "Devam et" : "Continue"}</button>
-              : <button type="button" className="button button-primary" disabled={busy || !allowed || !orderReady}
+            {nextAction || <button type="button" className="button button-primary" disabled={busy || !allowed || !orderReady}
                 aria-describedby={saleId ? "order-parts-state" : undefined} onClick={() => void run()}>{t("run")}</button>}
           </footer>
         </div>
-        <Panel title={tr ? "İş özeti" : "Input review"} id="input-review" className="builder-review">
+        <Panel icon={ClipboardList} title={tr ? "İş özeti" : "Input review"} id="input-review" className="builder-review">
+          <div className="notice-info mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md p-3 text-sm">
+            {tr ? "Toplam fiziksel parça" : "Total pieces"}
+            <strong className="wrap-anywhere text-lg">{partSummary.valid ? num(partSummary.total) : "—"}</strong>
+          </div>
           {partSummary.longest.length > 0 && <div className="mb-3 grid gap-3 text-xs" data-testid="part-preview">
             <h3 className="font-semibold text-muted-foreground">{partSummary.types > 4
               ? (tr ? "En uzun 4 parça" : "4 longest parts") : (tr ? "Parça boyları" : "Part lengths")}</h3>
@@ -1188,19 +1245,18 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
                 <div className="mb-1 flex flex-wrap justify-between gap-1">
                   <strong>{code}</strong><span>{mm(length)} × {num(quantity)}</span>
                 </div>
-                <div className="rounded-full bg-muted" aria-hidden="true">
-                  <div className="rounded-full" style={{ height: 8, background: partColor(code),
+                <div className="rounded-sm bg-background" aria-hidden="true">
+                  <div className="rounded-sm" style={{ height: 12, background: partColor(code),
                     width: `${length / (partSummary.longest[0]?.length ?? length) * 100}%` }} />
                 </div>
               </div>)}
           </div>}
           <dl className="builder-totals">
             {selectedProject && <div><dt>{t("project")}</dt><dd>{selectedProject.name}</dd></div>}
-            {loadedMaterial && <div><dt>{t("material")}</dt><dd><a className="text-link" href="#stock-input">{loadedMaterial.code}</a></dd></div>}
+            {loadedMaterial && <div><dt>{t("material")}</dt><dd><button type="button" className="text-link min-h-9" onClick={() => editRows(0)}>{loadedMaterial.code}</button></dd></div>}
             <div><dt>{tr ? "Stok satırı" : "Stock rows"}</dt><dd>{num(stocks.length)}</dd></div>
             <div><dt>{tr ? "Talep satırı" : "Demand rows"}</dt><dd>{num(parts.length)}</dd></div>
             <div><dt>{tr ? "Benzersiz parça kodu" : "Distinct part codes"}</dt><dd>{partSummary.valid ? num(partSummary.types) : "—"}</dd></div>
-            <div><dt>{tr ? "Toplam fiziksel parça" : "Total pieces"}</dt><dd>{partSummary.valid ? num(partSummary.total) : "—"}</dd></div>
             <div><dt>{tr ? "İlk hedef" : "First objective"}</dt><dd>{objLabel(objectives[0] ?? "stock_count")}</dd></div>
             <div><dt>{t("mode")}</dt><dd className="capitalize">{uiLabel(lang, mode)}</dd></div>
             <div><dt>{t("time_limit")}</dt><dd>{timeLimit || "—"}</dd></div>
@@ -1211,8 +1267,8 @@ function OptimizeForm({ saleId }: { saleId: string | null }) {
               {ruleKeys.map(([key, label]) => <div key={key}><dt>{t(label)}</dt><dd>{rules[key] || "0"}</dd></div>)}
             </dl>
           </details>
-          {(!stocks.length || !parts.length || !partSummary.valid) && <p className="notice-warning mt-4 rounded-md p-2 text-sm">
-            {tr ? "Stok, parça ve adet alanlarını kontrol edin." : "Check the stock, part and quantity fields."}
+          {(!stocks.length || partSummary.issue) && <p className="notice-warning mt-4 rounded-md p-2 text-sm">
+            {partSummary.issue ? partIssueText(partSummary.issue, lang) : (tr ? "Stok satırı ekleyin." : "Add a stock row.")}
           </p>}
         </Panel>
       </div>

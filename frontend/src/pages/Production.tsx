@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { ArrowRight, Boxes, ClipboardList, Factory, History, Scissors } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Empty, PageHeader, Panel, QueryState } from "@/components/Common";
 import { DirectoryPagination } from "@/components/DirectoryPagination";
@@ -19,10 +20,10 @@ export default function Production() {
   const [search] = useSearchParams();
   const tr = lang === "tr";
   const sections = [
-    ["orders", tr ? "Üretim emirleri" : "Production orders", "material:read"],
-    ["sales", tr ? "Müşteri ve sipariş" : "Customers and sales", "project:read"],
-    ["lots", tr ? "Stok lotları" : "Stock lots", "material:read"],
-    ["movements", tr ? "Stok hareketleri" : "Stock movements", "material:read"],
+    ["orders", tr ? "Üretim emirleri" : "Production orders", "material:read", Factory],
+    ["sales", tr ? "Müşteri ve sipariş" : "Customers and sales", "project:read", ClipboardList],
+    ["lots", tr ? "Stok lotları" : "Stock lots", "material:read", Boxes],
+    ["movements", tr ? "Stok hareketleri" : "Stock movements", "material:read", History],
   ] as const;
   const available = sections.filter(([, , permission]) => can(permission));
   const active = available.find(([id]) => id === search.get("section")) ?? available[0];
@@ -30,10 +31,10 @@ export default function Production() {
   return <>
     <PageHeader title={t("nav_production")}
       subtitle={tr ? "Siparişleri, stok rezervasyonlarını ve üretim kayıtlarını izleyin." : "Track sales, stock reservations and production records."}
-      actions={can("job:read") && <Link className="button button-primary" to="/app/jobs">{tr ? "Kesim planlarını aç" : "Open cutting plans"}</Link>} />
+      actions={can("job:read") && <Link className="button button-primary" to="/app/jobs"><Scissors size={17} aria-hidden="true" />{tr ? "Kesim planlarını aç" : "Open cutting plans"}</Link>} />
     <Panel>
       <nav className="section-tabs" aria-label={t("nav_production")}>
-        {available.map(([id, label]) => <Link key={id} to={`?section=${id}`} aria-current={active?.[0] === id ? "page" : undefined}>{label}</Link>)}
+        {available.map(([id, label, , Icon]) => <Link key={id} className="gap-2" to={`?section=${id}`} aria-current={active?.[0] === id ? "page" : undefined}><Icon size={16} className="shrink-0" aria-hidden="true" />{label}</Link>)}
       </nav>
       {!active ? <Empty>{tr ? "Bu rolde üretim ve stok kayıtlarına erişim yok." : "Your role has no access to production and inventory."}</Empty>
         : active[0] === "sales" ? <Sales orgId={org.org.id} writable={can("project:write")} embedded />
@@ -101,7 +102,7 @@ function InventoryRecords({ section, label, orgId }: {
                     row.state === "cancelled" ? "notice-danger" : row.state === "partially_completed" ? "notice-warning" : "notice-info"}`}>
                     {orderLabel[row.state]}
                   </span></td>
-                  <td>{can("job:read") ? <Link className="text-link" to={`/app/jobs/${encodeURIComponent(row.job_id)}${handoff}`}>{tr ? "Planı aç" : "Open plan"}</Link> : "—"}</td>
+                  <td>{can("job:read") ? <Link className="text-link inline-flex items-center gap-1.5" to={`/app/jobs/${encodeURIComponent(row.job_id)}${handoff}`}>{tr ? "Planı aç" : "Open plan"}<ArrowRight size={14} className="shrink-0" aria-hidden="true" /></Link> : "—"}</td>
                 </> : "available" in row ? <>
                   <td>{row.material_code}</td><td>{row.location}</td><td>{mm(row.length_units)}</td>
                   <td>{num(row.available)} / {num(row.reserved)}

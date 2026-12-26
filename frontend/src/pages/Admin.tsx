@@ -25,7 +25,7 @@ export default function Admin() {
   return (
     <div>
       <PageHeader title={t("nav_admin")} subtitle={tr ? "Platform genelinde iş, kullanıcı ve çözücü metrikleri." : "Platform-wide job, user and solver metrics."} />
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="kpi-group">
         <Kpi label={tr ? "Çalışma alanları" : "Tenants"} value={num(d.tenants)} icon={Building2} testId="admin-tenants" />
         <Kpi label={tr ? "Kullanıcılar" : "Users"} value={num(d.users)} icon={Users} />
         <Kpi label={tr ? "İşlenen aktif işler" : "Active worker jobs"} value={num(d.worker.running)} icon={Activity} hint={d.worker.id} />
@@ -37,7 +37,7 @@ export default function Admin() {
         />
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
-        <Panel title={tr ? "İş ve sonuç durumları" : "Job and result states"}>
+        <Panel icon={Activity} title={tr ? "İş ve sonuç durumları" : "Job and result states"}>
           {([[t("state"), d.job_states], [t("outcome"), d.result_statuses]] as const).map(([label, states]) => (
             <div key={label} className="mb-4 last:mb-0">
               <h3 className="mb-2 font-semibold text-sm">{label}</h3>
@@ -51,7 +51,7 @@ export default function Admin() {
             </div>
           ))}
         </Panel>
-        <Panel title={tr ? "Çözücü sonuçları" : "Solver outcomes"}>
+        <Panel icon={Cpu} title={tr ? "Çözücü sonuçları" : "Solver outcomes"}>
           {!d.solver_outcomes.length ? <Empty>{t("empty")}</Empty> : <div className="table-wrap" tabIndex={0} role="region" aria-label={t("solvers")}>
           <table className="data-table" data-testid="admin-solver-outcomes">
             <thead><tr>
@@ -66,7 +66,7 @@ export default function Admin() {
                   <td className="py-1.5 text-xs">{uiLabel(lang, s.outcome)}</td>
                   <td className="tnum py-1.5 text-right">{s.count}</td>
                   <td className="tnum py-1.5 text-right text-xs text-muted-foreground">
-                    {s.avg_duration_s}s
+                    {num(s.avg_duration_s, 2)} {tr ? "sn" : "s"}
                   </td>
                 </tr>
               ))}

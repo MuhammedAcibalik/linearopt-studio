@@ -1,3 +1,4 @@
+import { partColors } from "./partColor";
 import { useId } from "react";
 import { useI18n } from "@/lib/i18n";
 
@@ -6,10 +7,10 @@ const start = 49;
 const span = 432;
 const scale = (value: number) => value / length * span;
 const ticks = [0, 1500, 3000, 4500, length];
-const rows = [[2100, 1650, 1800, 450], [1850, 1950, 1650, 550], [1350, 1800, 1600, 1250], [2400, 1350, 1800, 450]];
-const colors = ["#a6c6ff", "#97e0f1", "#d5c6ff"];
+export const rows = [[2100, 1650, 1800, 450], [1850, 1950, 1650, 550], [1350, 1800, 1600, 1250], [2400, 1350, 1800, 450]];
+const colors = [partColors[2], partColors[1], partColors[0]];
 
-export default function MaterialDrawing() {
+export default function MaterialDrawing({ selected }: { selected: number }) {
   const { lang, num } = useI18n();
   const tr = lang === "tr";
   const id = useId();
@@ -41,9 +42,9 @@ export default function MaterialDrawing() {
         {rows.map((parts, i) => {
           let x = start;
           const y = 43 + i * 41;
-          return <g key={y} data-drawing-row={i + 1}>
+          return <g key={y} data-drawing-row={i + 1} opacity={i === selected ? 1 : .82}>
             <text x="34" y={y + 15} textAnchor="end" fontSize="11" fill="#425778">0{i + 1}</text>
-            <rect x={start} y={y} width={span} height="25" fill="none" stroke="#9BB1C3" strokeWidth=".9" />
+            <rect x={start} y={y} width={span} height="25" fill="none" stroke={i === selected ? "#1853df" : "#9BB1C3"} strokeWidth={i === selected ? 3 : 1} />
             {parts.map((value, j) => {
               const left = x;
               const width = scale(value);
@@ -62,8 +63,7 @@ export default function MaterialDrawing() {
           <text y="221" textAnchor="middle" fontSize="9" fill="#425778">{num(tick)}</text>
         </g>)}
       </svg>
-      <figcaption><span id={id + "-caption"}>{tr ? "Temsili kesim geometrisi" : "Illustrative cutting geometry"}</span> <span>{tr ? "Ölçü / mm" : "Units / mm"}</span></figcaption>
+      <figcaption className="flex justify-between gap-2 text-xs text-muted-foreground"><span id={id + "-caption"}>{tr ? "Temsili kesim geometrisi" : "Illustrative cutting geometry"}</span> <span>{tr ? "Ölçü / mm" : "Units / mm"}</span></figcaption>
     </figure>
   );
 }
-

@@ -1,6 +1,7 @@
+import { useState } from "react";
 import { Link } from "react-router";
-import { Factory, Scissors, ShieldCheck } from "lucide-react";
-import { PageHeader, Panel } from "@/components/Common";
+import { BookOpen, Factory, Scissors, Search, ShieldCheck } from "lucide-react";
+import { Empty, PageHeader, Panel } from "@/components/Common";
 import { useI18n, type Lang } from "@/lib/i18n";
 
 const DOC: Record<Lang, readonly (readonly [string, string])[]> = {
@@ -45,6 +46,10 @@ const DOC: Record<Lang, readonly (readonly [string, string])[]> = {
 export default function Help() {
   const { t, lang } = useI18n();
   const tr = lang === "tr";
+  const [search, setSearch] = useState("");
+  const filter = search.trim().toLocaleLowerCase(lang);
+  const matches = DOC[lang].map(([heading, description], i) => ({ heading, description, id: "topic-" + (i + 1) }))
+    .filter(({ heading, description }) => (heading + " " + description).toLocaleLowerCase(lang).includes(filter));
   return <>
     <PageHeader title={t("nav_help")} subtitle={tr ? "Kesim kuralları, çözücüler ve sonuç kanıtları." : "Cutting rules, solvers and result certification."} />
     <div className="mb-4 grid gap-3 sm:grid-cols-3">
@@ -58,10 +63,15 @@ export default function Help() {
         </Link>
       ))}
     </div>
-    <Panel title={tr ? "Sık sorulanlar" : "Frequently asked questions"}>
-      {DOC[lang].map(([heading, description], index) => (
-        <details key={index} id={`topic-${index + 1}`} className="border-b py-3">
-          <summary className="text-link">{heading}</summary>
+    <Panel icon={BookOpen} title={tr ? "Sık sorulanlar" : "Frequently asked questions"}
+      actions={<label className="builder-search"><Search size={16} aria-hidden="true" />
+        <input type="search" className="field-input" value={search} onChange={e => setSearch(e.target.value)}
+          aria-label={tr ? "Yardımda ara" : "Search help"} placeholder={tr ? "Yardımda ara" : "Search help"} />
+      </label>}>
+      {!matches.length && <Empty>{tr ? "Eşleşen konu yok." : "No matching topics."}</Empty>}
+      {matches.map(({ heading, description, id }) => (
+        <details key={id} id={id} className="border-b py-3">
+          <summary className="cursor-pointer py-2 font-semibold">{heading}</summary>
           <p className="mt-2 max-w-prose text-sm text-muted-foreground">{description}</p>
         </details>
       ))}

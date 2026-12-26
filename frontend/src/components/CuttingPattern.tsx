@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n, type Lang } from "@/lib/i18n";
 import type { CuttingPatternData, SegmentKind } from "@/types/api";
-import { partColor } from "./partColor";
+import { partColor, partColors } from "./partColor";
 
 const FILL: Record<SegmentKind, string> = {
   part: "var(--cut-part)",
@@ -47,7 +47,7 @@ export const Legend = () => {
         <li key={k} className="inline-flex items-center gap-1.5">
           <span
             className="inline-block h-2.5 w-3.5 rounded-sm"
-            style={{ background: k === "part" ? "linear-gradient(90deg,#a6c6ff 33%,#97e0f1 33% 66%,#d5c6ff 66%)" : texture(k) }} aria-hidden="true"
+            style={{ background: k === "part" ? `linear-gradient(90deg,${partColors[2]} 33%,${partColors[1]} 33% 66%,${partColors[0]} 66%)` : texture(k) }} aria-hidden="true"
           />
           {k === "head_trim" ? (lang === "tr" ? "Kırpma" : "Trim") : KIND_LABEL[lang][k]}
         </li>
@@ -203,7 +203,7 @@ export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1, remnantP
           </div>
         </div>
       </div>
-      <div className="no-print flex flex-wrap items-center gap-2 text-xs">
+      <div className={`no-print flex flex-wrap items-center gap-2 text-xs ${selected ? "notice-info mt-2 rounded-md p-2" : ""}`}>
         <button type="button" ref={trigger} className="text-link min-h-9" aria-expanded={!!selected} aria-keyshortcuts="ArrowLeft ArrowRight Home End Escape"
           onClick={() => selected ? close() : select(Math.max(0, segments.findIndex(s => s.kind === "part")))}>
           {selected ? (tr ? "Kapat" : "Close") : (tr ? "Kesimi incele" : "Inspect cut")}
@@ -214,7 +214,7 @@ export const CuttingBar = memo(function CuttingBar({ pattern, zoom = 1, remnantP
           <button type="button" className="button button-icon" aria-label={tr ? "Önceki bölüm" : "Previous segment"}
             aria-disabled={index === 0} onClick={() => select(index - 1)}>←</button>
           <output className="min-w-0 flex-1 text-center" aria-live="polite" data-testid={`measurement-${pattern.id}`}>
-            <strong>{index + 1}/{segments.length} · {KIND_LABEL[lang][selected.kind]} {selected.part} · {mm(selected.length)}</strong>
+            <strong className="wrap-anywhere">{index + 1}/{segments.length} · {KIND_LABEL[lang][selected.kind]} {selected.part} · {mm(selected.length)}</strong>
             <span className="block"><span className="whitespace-nowrap">{mm(selected.start)}</span> → <span className="whitespace-nowrap">{mm(selected.start + selected.length)}</span></span>
           </output>
           <button type="button" className="button button-icon" aria-label={tr ? "Sonraki bölüm" : "Next segment"}

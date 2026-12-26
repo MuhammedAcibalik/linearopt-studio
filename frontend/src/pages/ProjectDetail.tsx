@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { Copy, FolderKanban, History, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
 import { JobsTable } from "@/components/JobsTable";
@@ -159,23 +160,23 @@ function ProjectEditor({ id }: { id: string }) {
                 className="button"
                 data-testid="duplicate-project-btn"
               >
-                {t("duplicate")}
+                <Copy size={16} aria-hidden="true" />{t("duplicate")}
               </button>
             )}
-            {can("job:run") && (
+            {can("job:run") && p.status === "active" && (
               <Link
                 to={`/app/optimize?project=${id}`}
                 className="button button-primary"
                 data-testid="project-new-optimization"
               >
-                {t("nav_optimize")}
+                <Plus size={16} aria-hidden="true" />{t("nav_optimize")}
               </Link>
             )}
           </>
         }
       />
       <div className="project-detail-grid">
-        <Panel title={lang === "tr" ? "Proje bilgileri" : "Project information"}>
+        <Panel icon={FolderKanban} title={lang === "tr" ? "Proje bilgileri" : "Project information"}>
           <div className="space-y-3">
             <Field label={t("name")}>
               <input
@@ -206,7 +207,7 @@ function ProjectEditor({ id }: { id: string }) {
             </Field>
           </div>
         </Panel>
-        <Panel title={t("history")} testId="project-history">
+        <Panel icon={History} title={t("history")} testId="project-history" className="panel-flush">
           <JobsTable items={p.jobs} />
         </Panel>
       </div>

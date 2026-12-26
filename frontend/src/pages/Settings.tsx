@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Activity, Building2, ChartPie } from "lucide-react";
 import { toast } from "sonner";
-import { Field, inp, PageHeader, Panel } from "@/components/Common";
+import { Field, inp, PageHeader, Panel, SectionSummary } from "@/components/Common";
 import { api, errMsg, setActiveOrg } from "@/lib/api";
 import { uiLabel, useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
@@ -21,8 +22,8 @@ function MeasuredUsage({orgId}: {orgId: string}) {
   const labels = tr ? ["Çalışma (ms)", "CPU (µs)", "Ölçülen bellek (bayt·ms)", "Bellek ölçüm süresi (ms)", "Sonuç (bayt)", "Ayrılan bellek (bayt·ms)"]
     : ["Runtime (ms)", "CPU (µs)", "Observed memory (byte·ms)", "Memory coverage (ms)", "Result (bytes)", "Reserved memory (byte·ms)"];
   const format = (value?: string | null) => value == null ? "—" : BigInt(value).toLocaleString(lang);
-  return <details className="mb-4" onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary className="button">{tr ? "Ölçülen kullanım" : "Measured usage"}</summary>
+  return <details className="panel mb-4 px-4 py-2" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <SectionSummary icon={Activity}>{tr ? "Ölçülen kullanım" : "Measured usage"}</SectionSummary>
     {open && <div className="space-y-2 p-3">
       <Field label={tr ? "UTC ayı" : "UTC month"}><input className={inp} type="month" value={month}
         onChange={(event) => setMonth(event.target.value)} /></Field>
@@ -128,7 +129,7 @@ export default function Settings() {
       />
       {can("cost:read") && <MeasuredUsage key={org.org.id} orgId={org.org.id} />}
       <div className="grid gap-5 lg:grid-cols-2">
-        <Panel title={t("workspace")} testId="workspace-panel">
+        <Panel icon={Building2} title={t("workspace")} testId="workspace-panel">
           <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void rename(); }}>
             <Field label={tr ? "Çalışma alanı adı" : "Workspace name"}>
             <input
@@ -169,7 +170,7 @@ export default function Settings() {
             </form>
           </div>
         </Panel>
-        <Panel title={`${t("plan")}: ${uiLabel(lang, org.org.plan)}`} testId="plan-panel">
+        <Panel icon={ChartPie} title={`${t("plan")}: ${uiLabel(lang, org.org.plan)}`} testId="plan-panel">
           <table className="data-table">
             <thead>
               <tr className="text-left text-xs text-muted-foreground">
@@ -183,7 +184,13 @@ export default function Settings() {
                 <tr key={k} className="border-t border-border">
                   <td>{limits[k]}</td>
                   <td className="tnum py-1.5 text-right">{num(org.entitlements[k])}</td>
-                  <td className="tnum py-1.5 text-right">{u ? num(used(u) ?? 0) : "—"}</td>
+                  <td className="tnum text-right">
+                    {u ? num(used(u) ?? 0) : "—"}
+                    {u && org.entitlements[k] > 0 && <span className="mt-1 block overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                      <span className="block" style={{ height: 4, background: "var(--color-primary)",
+                        width: Math.min(100, (used(u) ?? 0) / org.entitlements[k] * 100) + "%" }} />
+                    </span>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -193,7 +200,7 @@ export default function Settings() {
               : "A plan limit has been reached. Existing records stay available, and new work needs available capacity."}
           </p>}
           <div
-            className="mt-4 rounded-md border border-[var(--warning-soft)] bg-[var(--warning-soft)] p-3 text-xs text-[var(--warning)]"
+            className="notice-warning mt-4 rounded-md p-3 text-xs"
             data-testid="billing-status"
           >
             {sandbox

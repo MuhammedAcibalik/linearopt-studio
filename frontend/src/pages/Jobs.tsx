@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { RefreshCw, Scissors, Search } from "lucide-react";
+import { History, Plus, RefreshCw, Search } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { Empty, Field, inp, PageHeader, Panel, QueryState, ResetFilters } from "@/components/Common";
@@ -34,8 +34,8 @@ export default function Jobs() {
     <>
       <PageHeader title={t("nav_jobs")}
         subtitle={tr ? "İş durumunu izleyin ve tamamlanan kesim planlarını açın." : "Monitor jobs and open completed cutting plans."}
-        actions={can("job:run") && <Link to="/app/optimize" className="button button-primary"><Scissors size={16} aria-hidden="true" />{t("nav_optimize")}</Link>} />
-      <Panel title={tr ? "İş arşivi" : "Job history"}
+        actions={can("job:run") && <Link to="/app/optimize" className="button button-primary"><Plus size={18} aria-hidden="true" />{t("nav_optimize")}</Link>} />
+      <Panel icon={History} title={tr ? "İş arşivi" : "Job history"}
         actions={can("job:read") && <button type="button" className="button" disabled={jobs.isFetching} onClick={() => void jobs.refetch()}>
           <RefreshCw size={15} aria-hidden="true" />{tr ? "Yenile" : "Refresh"}
         </button>}>
@@ -46,7 +46,7 @@ export default function Jobs() {
             <div className="filter-row">
               <Field label={tr ? "Bu sayfada ara" : "Search this page"}>
                 <span className="builder-search"><Search size={16} aria-hidden="true" />
-                  <input className={inp} type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
+                  <input className={inp} type="search" placeholder={tr ? "İş adıyla ara" : "Search by job name"} value={search} onChange={(e) => setSearch(e.target.value)} />
                 </span>
               </Field>
               <Field label={t("state")}>
@@ -55,6 +55,7 @@ export default function Jobs() {
                   {STAGES.map((value) => <option key={value} value={value}>{statusLabel(lang, value)}</option>)}
                 </select>
               </Field>
+              <span role="status" className="status-pill notice-info">{items?.length} / {current.items.length} {tr ? "iş" : "jobs"}</span>
               {(state || search) && <ResetFilters onReset={() => { setSearch(""); setState(""); }} />}
             </div>
             {items?.length ? <JobsTable items={items} /> : <Empty>{current.total ? (tr ? "Bu sayfada eşleşen iş yok." : "No jobs match on this page.") : (tr ? "Henüz optimizasyon işi yok." : "There are no optimization jobs yet.")}</Empty>}

@@ -1,9 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { UserButton } from "@clerk/react";
 import {
-  BookOpen, Boxes, ChevronRight, Factory, FolderKanban, History, LayoutDashboard,
-  Menu, Scissors, Search, Settings, ShieldCheck, Users, type LucideIcon,
+  BookOpen, Boxes, Building2, Factory, FolderKanban, History, LayoutDashboard,
+  Menu, PanelLeft, Scissors, Search, Settings, ShieldCheck, Users, type LucideIcon,
 } from "lucide-react";
 import { uiLabel, useI18n, type I18nKey, type Lang } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
@@ -13,17 +13,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 type NavItem = readonly [to: string, key: I18nKey, icon: LucideIcon, end?: boolean];
 const QuickNavigation = lazy(() => import("./QuickNavigation"));
 const MobileNavigation = lazy(() => import("./MobileNavigation"));
-const wideRail = () => matchMedia("(width > 1000px)");
-const subscribeRail = (update: () => void) => {
-  const media = wideRail();
-  media.addEventListener("change", update);
-  return () => media.removeEventListener("change", update);
-};
-
 const OPERATIONS: readonly NavItem[] = [
   ["/app", "nav_dashboard", LayoutDashboard, true],
   ["/app/optimize", "nav_optimize", Scissors],
   ["/app/jobs", "nav_jobs", History],
+];
+const LIBRARY: readonly NavItem[] = [
   ["/app/projects", "nav_projects", FolderKanban],
   ["/app/materials", "nav_materials", Boxes],
   ["/app/production", "nav_production", Factory],
@@ -31,7 +26,6 @@ const OPERATIONS: readonly NavItem[] = [
 const WORKSPACE: readonly NavItem[] = [
   ["/app/team", "nav_team", Users],
   ["/app/settings", "nav_settings", Settings],
-
 ];
 const HELP: NavItem = ["/app/help", "nav_help", BookOpen];
 const ADMIN: NavItem = ["/app/admin", "nav_admin", ShieldCheck];
@@ -74,7 +68,7 @@ const WorkspaceSwitcher = ({ onOpenChange }: { onOpenChange: (open: boolean) => 
     }}>
       <SelectTrigger className="workspace-trigger" aria-label={label}
         data-testid="workspace-switcher" title={org.org.name}>
-        <span className="kpi-icon" aria-hidden="true"><Factory size={15} /></span>
+        <span className="kpi-icon" aria-hidden="true"><Building2 size={18} /></span>
         <div className="workspace-name">
           <SelectValue>{org.org.name}</SelectValue>
           <small>{uiLabel(lang, org.org.plan)}</small>
@@ -95,7 +89,8 @@ function Navigation({ mobile = false, close }: { mobile?: boolean; close?: () =>
   const { t, lang } = useI18n();
   const { me } = useWorkspace();
   const groups = [
-    { label: lang === "tr" ? "Operasyonlar" : "Operations", items: OPERATIONS },
+    { label: lang === "tr" ? "Planlama" : "Planning", items: OPERATIONS },
+    { label: lang === "tr" ? "Kaynaklar" : "Resources", items: LIBRARY },
     { label: lang === "tr" ? "Yönetim" : "Management", items: me?.user.platform_role === "platform_admin" ? [...WORKSPACE, ADMIN] : WORKSPACE },
   ];
   return (
@@ -107,7 +102,7 @@ function Navigation({ mobile = false, close }: { mobile?: boolean; close?: () =>
           {items.map(([to, key, Icon, end]) => (
             <NavLink key={to} to={to} end={end} onClick={close} className="rail-link" title={t(key)} aria-label={t(key)}
               data-testid={`${mobile ? "mobile-" : ""}nav-${key.replace("nav_", "")}`}>
-              <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
+              <Icon size={18} strokeWidth={1.7} aria-hidden="true" />
               <span>{t(key)}</span>
             </NavLink>
           ))}
@@ -115,14 +110,14 @@ function Navigation({ mobile = false, close }: { mobile?: boolean; close?: () =>
       ))}
       <NavLink to={HELP[0]} onClick={close} className="rail-link rail-help" title={t(HELP[1])} aria-label={t(HELP[1])}
         data-testid={mobile ? "mobile-nav-help" : "nav-help"}>
-        <BookOpen size={17} strokeWidth={1.8} aria-hidden="true" /><span>{t(HELP[1])}</span>
+        <BookOpen size={18} strokeWidth={1.7} aria-hidden="true" /><span>{t(HELP[1])}</span>
       </NavLink>
     </nav>
   );
 }
 
 export default function AppShell() {
-  const { t, lang } = useI18n();
+  const { lang } = useI18n();
   const { org, me, error, refresh } = useWorkspace();
   const [jump, setJump] = useState(false);
   const previous = useRef<HTMLElement | null>(null);
@@ -142,7 +137,7 @@ export default function AppShell() {
   }, []);
   const { pathname } = useLocation();
   const [menu, setMenu] = useState(false);
-  const railSwitcher = useSyncExternalStore(subscribeRail, () => wideRail().matches);
+  const [compact, setCompact] = useState(() => localStorage.getItem("lo.compact") === "true");
   const shell = useRef<HTMLDivElement>(null);
   const setWorkspacePopup = useCallback((open: boolean) => {
     if (shell.current) shell.current.inert = open;
@@ -170,15 +165,12 @@ export default function AppShell() {
     desktop.addEventListener("change", closeOnDesktop);
     return () => desktop.removeEventListener("change", closeOnDesktop);
   }, [menu]);
-  const section = [...OPERATIONS, ...WORKSPACE, HELP, ADMIN].find(([to, , , end]) =>
-    end ? pathname === to : pathname === to || pathname.startsWith(`${to}/`));
   const workspace = lang === "tr" ? "Çalışma alanı" : "Workspace";
   return (
-    <div className="app-shell" ref={shell}>
+    <div className="app-shell" ref={shell} data-compact={compact}>
       <a href="#main-content" className="skip-link">{lang === "tr" ? "Ana içeriğe geç" : "Skip to main content"}</a>
       <aside className="app-rail">
         <div className="rail-brand"><Logo /></div>
-        {railSwitcher && <WorkspaceSwitcher onOpenChange={setWorkspacePopup} />}
         <Navigation />
       </aside>
       <div className="app-column">
@@ -198,17 +190,24 @@ export default function AppShell() {
                 <Navigation mobile close={() => { menuDestination.current = true; setMenu(false); }} />
               </MobileNavigation>
             </Suspense>}
-            {!railSwitcher && <WorkspaceSwitcher onOpenChange={setWorkspacePopup} />}
-            {section && <span className="topbar-section">{railSwitcher && <span>{workspace}</span>}<ChevronRight size={13} aria-hidden="true" /><strong>{t(section[1])}</strong></span>}
+            <button className="button button-icon rail-toggle" type="button" data-testid="rail-toggle"
+              aria-label={lang === "tr" ? "Dar menü" : "Compact navigation"} aria-pressed={compact}
+              onClick={() => {
+                localStorage.setItem("lo.compact", String(!compact));
+                setCompact(!compact);
+              }}>
+              <PanelLeft size={18} aria-hidden="true"/>
+            </button>
+            <WorkspaceSwitcher onOpenChange={setWorkspacePopup} />
           </div>
           <div className="topbar-account">
             <button type="button" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog"
-              className="button hidden md:inline-flex" data-testid="quick-nav" onClick={openJump}>
+              className="button hidden md:inline-flex text-muted-foreground" style={{ minWidth: "clamp(160px, 19vw, 320px)", background: "var(--surface)" }} data-testid="quick-nav" onClick={openJump}>
               <Search size={15} aria-hidden="true" />{lang === "tr" ? "Sayfaya git" : "Go to page"}
-              <kbd className="rounded-sm bg-muted px-1 text-xs text-muted-foreground" aria-hidden="true">Ctrl K</kbd>
+              <kbd className="ml-auto rounded-sm border bg-white px-1 text-xs text-muted-foreground" aria-hidden="true">Ctrl K</kbd>
             </button>
             {jump && <Suspense fallback={null}>
-              <QuickNavigation items={[...OPERATIONS, ...WORKSPACE, ...(me?.user.platform_role === "platform_admin" ? [ADMIN] : []), HELP]}
+              <QuickNavigation items={[...OPERATIONS, ...LIBRARY, ...WORKSPACE, ...(me?.user.platform_role === "platform_admin" ? [ADMIN] : []), HELP]}
                 close={moved => {
                   setJump(false);
                   const destination = moved ? main.current : previous.current;
@@ -217,7 +216,11 @@ export default function AppShell() {
             </Suspense>}
             <LangToggle />
             <div className="grid shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold text-primary"
-              style={{ minWidth: 32, minHeight: 32 }}><UserButton /></div>
+              style={{ minWidth: 34, minHeight: 34 }}><UserButton /></div>
+            {me?.user.name && org && <div className="hidden text-xs lg:block" style={{ maxWidth: "12vw" }}>
+              <strong className="block truncate">{me.user.name}</strong>
+              <span className="text-muted-foreground">{uiLabel(lang, org.role)}</span>
+            </div>}
           </div>
         </header>
         <main id="main-content" ref={main} tabIndex={-1} className="app-main"

@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { BACKEND_URL } from "@/lib/api";
 import { clerkConfigSchema } from "@/lib/schemas";
 import { useI18n } from "@/lib/i18n";
-import { Logo } from "@/components/AppShell";
 import { QueryState } from "@/components/Common";
 import type { ClerkConfigResponse } from "@/types/api";
 import type { trTR } from "@clerk/localizations/tr-TR";
@@ -21,13 +20,13 @@ const appearance = {
   },
   elements: {
     rootBox: { width: "100%" },
-    cardBox: { width: "100%", border: "1px solid var(--color-border)", boxShadow: "none" },
+    cardBox: { width: "100%", border: "1px solid var(--color-border)", boxShadow: "0 8px 32px #1027590a" },
     card: { boxShadow: "none" },
     headerTitle: { fontSize: "1.25rem", fontWeight: 650, letterSpacing: "-.02em" },
   },
 } satisfies NonNullable<ComponentProps<typeof ClerkProvider>["appearance"]>;
 
-export default function ClerkAuthProvider({ children }: { children: ReactNode }) {
+export default function ClerkAuthProvider({ children, fallback }: { children: ReactNode; fallback: (status: ReactNode) => ReactNode }) {
   const navigate = useNavigate();
   const { lang } = useI18n();
   const [initialLang] = useState(lang);
@@ -84,12 +83,9 @@ export default function ClerkAuthProvider({ children }: { children: ReactNode })
   }, [lang, turkish]);
 
   if (!config || (initialLang === "tr" && turkish === undefined)) {
-    return (
-      <main className="mx-auto max-w-xl space-y-5 px-4 py-8">
-        <Logo />
-        <QueryState error={unavailable ? (lang === "tr" ? "Kimlik hizmetine ulaşılamıyor." : "Sign-in is currently unavailable.") : undefined}
-          retry={unavailable ? () => window.location.reload() : undefined} />
-      </main>
+    return fallback(
+      <QueryState error={unavailable ? (lang === "tr" ? "Kimlik hizmetine ulaşılamıyor." : "Sign-in is currently unavailable.") : undefined}
+        retry={unavailable ? () => window.location.reload() : undefined} />
     );
   }
 

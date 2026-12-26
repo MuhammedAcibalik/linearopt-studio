@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { ChevronRight } from "lucide-react";
+import { FileText } from "lucide-react";
 import { Empty, QueryState } from "@/components/Common";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useI18n } from "@/lib/i18n";
@@ -13,6 +13,7 @@ export const jobMetrics = (job: JobRow) =>
 
 export const JobsTable = ({ items, mobileTime }: { items: JobRow[] | null | undefined; mobileTime?: boolean }) => {
   const { t, lang, date, num, pct } = useI18n();
+  const tr = lang === "tr";
   if (items == null) return <QueryState />;
   if (!items.length) return <Empty>{t("empty")}</Empty>;
 
@@ -21,10 +22,10 @@ export const JobsTable = ({ items, mobileTime }: { items: JobRow[] | null | unde
       <table className="data-table jobs-table" data-testid="jobs-table">
         <thead>
           <tr>
-            <th scope="col">{t("name")}</th>
+            <th scope="col">{t("job_name")}</th>
             <th scope="col">{t("status")}</th>
-            <th scope="col" className="job-metric text-right">{t("stock_count")}</th>
-            <th scope="col" className="job-metric text-right">{t("utilization")}</th>
+            {!mobileTime && <th scope="col" className="job-metric text-right">{tr ? "Çubuk" : "Bars"}</th>}
+            <th scope="col" className="job-metric text-right">{tr ? "Verim" : "Yield"}</th>
             <th scope="col" className="job-metric">{t("created")}</th>
           </tr>
         </thead>
@@ -40,21 +41,21 @@ export const JobsTable = ({ items, mobileTime }: { items: JobRow[] | null | unde
                     className="job-link"
                     data-testid={`job-link-${j.id}`}
                   >
+                    {mobileTime && <FileText size={16} className="hidden shrink-0 text-muted-foreground lg:block" aria-hidden="true" />}
                     <span className="job-name">{j.name}{mobileTime &&
-                      <time className="job-time text-xs font-normal text-muted-foreground" dateTime={j.created_at}>{created}</time>}
+                      <time className="job-time mt-1 text-xs font-normal text-muted-foreground" dateTime={j.created_at}>{created}</time>}
                     </span>
-                    <ChevronRight className="job-arrow" size={14} aria-hidden="true" />
                   </Link>
                 </td>
                 <td>
                   <StatusBadge status={j.result_status || j.state} />
                 </td>
-                <td className="job-metric text-right">{num(kpis?.stock_count)}</td>
-                <td className="job-metric text-right">
+                {!mobileTime && <td className="job-metric text-right">{num(kpis?.stock_count)}</td>}
+                <td className="job-metric text-right font-medium">
                   {pct(kpis?.utilization)}
                   {kpis?.utilization != null && <span className="ml-auto mt-1 block overflow-hidden rounded-full bg-muted"
                     aria-hidden="true" style={{ width: 60 }}>
-                    <span className="block" style={{ height: 4, width: `${Math.max(0, Math.min(100, kpis.utilization * 100))}%`, background: "var(--color-primary)" }} />
+                    <span className="block" style={{ height: 5, width: `${Math.max(0, Math.min(100, kpis.utilization * 100))}%`, background: "var(--color-primary)" }} />
                   </span>}
                 </td>
                 <td className="job-metric text-xs text-muted-foreground">{created}</td>

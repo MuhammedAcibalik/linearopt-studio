@@ -1,167 +1,148 @@
+import { useState } from "react";
 import { Link } from "react-router";
-import { Show, useAuth } from "@clerk/react";
-import { ArrowRight, Cpu, GitBranch, ScanLine, ShieldCheck, type LucideIcon } from "lucide-react";
+import { ArrowRight, ChartNoAxesColumn, CirclePlay, Cpu, Download, Ruler, ShieldCheck, type LucideIcon } from "lucide-react";
 import { LangToggle, Logo } from "@/components/AppShell";
-import MaterialDrawing from "@/components/MaterialDrawing";
+import MaterialDrawing, { rows } from "@/components/MaterialDrawing";
+import { ProfileVisual } from "@/components/ProfileVisual";
 import { useI18n, type I18nKey } from "@/lib/i18n";
 
+const TIERS = [
+  ["Personal", 1, 1, 60],
+  ["Professional", 5, 2, 300],
+  ["Business", 25, 4, 900],
+  ["Enterprise", 500, 16, 3600],
+] as const;
 
-const TIERS: readonly (readonly [string, string, string, string])[] = [
-  ["Personal", "1", "1", "60 s"],
-  ["Professional", "5", "2", "300 s"],
-  ["Business", "25", "4", "900 s"],
-  ["Enterprise", "500", "16", "3600 s"],
-];
-
-const FEATS: readonly (readonly [LucideIcon, I18nKey, I18nKey])[] = [
-  [ShieldCheck, "f4", "f4d"],
+const FEATURES: readonly (readonly [LucideIcon, I18nKey, I18nKey])[] = [
   [Cpu, "f1", "f1d"],
-  [GitBranch, "f2", "f2d"],
-  [ScanLine, "f3", "f3d"],
+  [Ruler, "f2", "f2d"],
+  [ShieldCheck, "f3", "f3d"],
+  [Download, "f4", "f4d"],
 ];
 
-export default function Landing() {
-  const { t, lang } = useI18n();
-  const { isSignedIn } = useAuth();
+function SamplePlan() {
+  const { t, lang, num, pct } = useI18n();
   const tr = lang === "tr";
+  const [selected, setSelected] = useState(0);
+  const row = rows[selected]!;
+  const remainder = row[row.length - 1]!;
+  const used = row.slice(0, -1).reduce((a, b) => a + b, 0);
   return (
-    <div className="landing-screen">
-      <header className="landing-header">
-        <Logo />
-        <nav className="hidden items-center gap-6 text-sm font-semibold text-muted-foreground lg:flex" aria-label={tr ? "Ürün" : "Product"}>
-          <a className="py-2" href="#demo">{tr ? "Nasıl çalışır?" : "How it works"}</a>
-          <a className="py-2" href="#features">{tr ? "Özellikler" : "Features"}</a>
-          <a className="py-2" href="#pricing">{tr ? "Planlar" : "Plans"}</a>
-        </nav>
-        <div className="landing-actions">
-          <LangToggle />
-          <Show when="signed-out">
-            <Link
-              to="/sign-in"
-              className="button"
-              data-testid="landing-sign-in"
-            >
-              {t("sign_in")}
+    <section id="demo" className="landing-hero">
+      <div className="min-w-0">
+        <p className="page-kicker text-primary">{tr ? "Nasıl çalışır?" : "How it works"}</p>
+        <h2 className="page-title mt-3">{tr ? "Kesim planını keşfedin" : "Explore a cutting plan"}</h2>
+        <p className="mt-3 max-w-md leading-relaxed text-muted-foreground">{tr
+          ? "Bir çubuk seçin. Renkli alanlar parça boylarını, taralı alan kesimden kalan malzemeyi gösterir."
+          : "Choose a bar. Colors show the part lengths and hatching shows the leftover material."}</p>
+        <div className="my-5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap" role="group" aria-label={tr ? "Örnek çubuklar" : "Sample bars"}>
+          {rows.map((_, i) => <button key={i} type="button" aria-pressed={i === selected} onClick={() => setSelected(i)}
+            className={i === selected ? "button button-primary" : "button"}>
+            {tr ? "Çubuk" : "Bar"} {i + 1}
+          </button>)}
+        </div>
+        <div aria-live="polite" aria-atomic="true" className="flex flex-wrap gap-4">
+          {[[t("utilization"), pct(used / (used + remainder))], [tr ? "Parça toplamı" : "Total parts length", num(used) + " mm"],
+            [tr ? "Kalan" : "Leftover", num(remainder) + " mm"]].map(([label, value]) =>
+            <div key={label}><p className="text-xs text-muted-foreground">{label}</p><strong className="text-base">{value}</strong></div>)}
+        </div>
+      </div>
+      <div className="landing-demo-card panel p-5">
+        <div className="mb-3 flex items-center gap-2 font-semibold">
+          <ChartNoAxesColumn className="text-primary" size={18} aria-hidden="true"/>
+          {tr ? "Örnek plan" : "Sample plan"} · {num(6000)} mm
+        </div>
+        <MaterialDrawing selected={selected}/>
+        <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">{tr
+          ? "Örnekte testere payı ve uç kırpmalar sıfırdır."
+          : "This example uses zero kerf and no end trims."}</p>
+      </div>
+    </section>
+  );
+}
+
+export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
+  const { t, lang, num } = useI18n();
+  const tr = lang === "tr";
+  const destination = signedIn ? "/app" : "/sign-up";
+  const start = t(signedIn ? "open_app" : "sign_up");
+  return (
+    <div className="bg-white">
+      <header className="border-b">
+        <div className="landing-header">
+          <Logo />
+          <nav className="hidden items-center gap-6 font-medium lg:flex" aria-label={tr ? "Ürün" : "Product"}>
+            <a href="#features">{tr ? "Özellikler" : "Features"}</a>
+            <a href="#demo">{tr ? "Nasıl çalışır?" : "How it works"}</a>
+            <a href="#pricing">{tr ? "Planlar" : "Plans"}</a>
+          </nav>
+          <div className="landing-actions">
+            <LangToggle />
+            {!signedIn && <Link to="/sign-in" className="font-semibold" data-testid="landing-sign-in">{t("sign_in")}</Link>}
+            <Link to={destination} className="button button-primary hidden sm:inline-flex"
+              data-testid={signedIn ? "landing-open-app" : "landing-sign-up"}>
+              {start}<ArrowRight size={16} aria-hidden="true"/>
             </Link>
-            <Link
-              to="/sign-up"
-              className="button button-primary"
-              data-testid="landing-sign-up"
-            >
-              {t("sign_up")}
-            </Link>
-          </Show>
-          <Show when="signed-in">
-            <Link
-              to="/app"
-              className="button button-primary"
-              data-testid="landing-open-app"
-            >
-              {t("open_app")}
-            </Link>
-          </Show>
+          </div>
         </div>
       </header>
       <main>
-      <section className="landing-hero">
-        <div className="min-w-0">
-          <p className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-primary">
-            <ScanLine size={18} aria-hidden="true" />{tr ? "1 boyutlu kesim optimizasyonu" : "1D cutting optimization"}
-          </p>
-          <h1 className="landing-title">
-            {tr ? "Her çubuktan" : "Get more from"}
-            <span className="block text-primary">{tr ? "daha fazla verim." : "every bar."}</span>
-          </h1>
-          <p className="mt-5 max-w-xl text-base leading-relaxed text-muted-foreground">{tr
-            ? "Profil, boru ve çubuk siparişlerini kesim planına dönüştürün. Her kesimin yerini, fireyi ve yeniden kullanabileceğiniz artığı üretimden önce görün."
-            : "Turn orders for profiles, tubes and bars into cutting plans. See every cut, the scrap and the reusable offcuts before production."}</p>
-          <div className="mt-7 flex flex-wrap gap-2.5">
-            <Link
-              to={isSignedIn ? "/app" : "/sign-up"}
-              className="button button-primary"
-              data-testid="hero-cta"
-            >
-              {t(isSignedIn ? "open_app" : "sign_up")} <ArrowRight size={16} aria-hidden="true" />
-            </Link>
-            <a
-              href="#demo"
-              className="button"
-            >
-              {tr ? "Örnek planı incele" : "Explore a plan"}
-            </a>
+        <section className="landing-hero">
+          <div className="min-w-0">
+            <p className="page-kicker flex items-center gap-2 text-primary">
+              <span style={{ width: 28, height: 2, background: "currentColor" }} />
+              {tr ? "1D kesim optimizasyonu" : "1D cutting optimization"}
+            </p>
+            <h1 className="landing-title">
+              {tr ? "Daha az fire." : "Less waste."}
+              <span className="block text-primary">{tr ? "Daha çok verim." : "More yield."}</span>
+            </h1>
+            <p className="max-w-lg leading-relaxed text-muted-foreground" style={{ fontSize: "clamp(16px, 1.28vw, 20px)" }}>
+              {tr ? "Profil, boru ve çubuklar için kesim planları oluşturun. Malzeme kullanımını, fireyi ve kalan parçaları üretimden önce görün."
+                : "Create cutting plans for profiles, tubes and bars. See material usage, waste and reusable offcuts before production."}
+            </p>
+            <div className="mt-7 flex flex-wrap gap-2">
+              <Link to={destination} className="button button-primary" data-testid="hero-cta">
+                {start}<ArrowRight size={18} aria-hidden="true"/>
+              </Link>
+              <a href="#demo" className="button"><CirclePlay size={18} aria-hidden="true"/>{tr ? "Örnek planı incele" : "View sample plan"}</a>
+            </div>
           </div>
-        </div>
-        <img src="/profile.svg" alt="" className="w-full" width="760" height="530" style={{ height: "auto", minWidth: 0 }} />
-      </section>
-      <section id="demo" className="landing-hero" style={{ background: "var(--surface)" }}>
-        <div className="landing-demo-card panel p-5"><MaterialDrawing /></div>
-        <div className="min-w-0">
-          <h2 className="page-title">{tr ? "Kesim planını okuyun" : "Read a cutting plan"}</h2>
-          <ol className="mt-5 grid gap-4">
-            {(tr ? [
-              "Her satır 6.000 mm’lik bir stok çubuğunu gösterir.",
-              "Renkli bölümler parça boylarını milimetre cinsinden gösterir. Çizgili bölüm kalan malzemedir.",
-              "Gerçek işinizde testere payını, kırpmayı ve artığı çubuk üzerinde ayrı ayrı inceleyebilirsiniz.",
-            ] : [
-              "Each row shows one 6,000 mm stock bar.",
-              "Colored sections show part lengths in millimetres. Hatching marks the leftover material.",
-              "In your job you can inspect each saw cut, trim and remnant on the bar.",
-            ]).map((step, index) => <li key={index} className="flex items-start gap-3 text-muted-foreground">
-              <span className="proof-index font-semibold">{index + 1}</span>{step}
-            </li>)}
-          </ol>
-        </div>
-      </section>
-      <section id="features" aria-label={tr ? "Özellikler" : "Features"} className="landing-features">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {FEATS.map(([Icon, k, dk]) => (
-            <div key={k} className="panel p-5">
-              <span className="kpi-icon"><Icon size={18} strokeWidth={1.75} aria-hidden="true" /></span>
-              <h2 className="mt-3 text-sm font-bold">{t(k)}</h2>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(dk)}</p>
+          <ProfileVisual />
+        </section>
+        <section id="features" aria-label={tr ? "Özellikler" : "Features"} className="border-y" style={{ background: "var(--surface)" }}>
+          <div className="landing-features">
+            {FEATURES.map(([Icon, k, dk]) => <div key={k} className="flex gap-3">
+              <Icon size={24} strokeWidth={1.65} className="shrink-0 text-primary" aria-hidden="true"/>
+              <div>
+                <h2 className="text-base font-semibold">{t(k)}</h2>
+                <p className="mt-1 text-sm text-muted-foreground">{t(dk)}</p>
+              </div>
+            </div>)}
+          </div>
+        </section>
+        <SamplePlan />
+        <section className="border-t" id="pricing" style={{ background: "var(--surface)" }}>
+          <div className="landing-features">
+            <div style={{ gridColumn: "1 / -1" }}>
+              <h2 className="page-title">{tr ? "Çalışma alanı planları" : "Workspace plans"}</h2>
+              <p className="mt-2 text-muted-foreground">
+                {tr ? "Planınız çalışma alanı kapasitesini belirler. Plan satın alma şu anda kapalı."
+                  : "Your plan determines workspace capacity. Plan purchases are currently unavailable."}
+              </p>
             </div>
-          ))}
-        </div>
-      </section>
-      <section className="landing-features" id="pricing">
-        <h2 className="text-lg font-semibold text-foreground">
-          {tr ? "Planlar" : "Plans"}
-        </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {tr
-            ? "Plan satın alma şu anda kapalı. Çalışma alanı planı erişim sınırlarını belirler."
-            : "Plan purchases are currently unavailable. The workspace plan governs available capacity."}
-        </p>
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {TIERS.map(([n, m, c, tl]) => (
-            <div
-              key={n}
-              className="panel p-5"
-              data-testid={`tier-${n.toLowerCase()}`}
-            >
-              <div className="text-sm font-semibold text-foreground">{n}</div>
-              <ul className="mt-3 space-y-1.5 text-sm text-muted-foreground">
-                <li>
-                  {tr ? "Üye" : "Members"}:{" "}
-                  <span className="tnum font-medium text-foreground">{m}</span>
-                </li>
-                <li>
-                  {tr ? "Eşzamanlı iş" : "Concurrent jobs"}:{" "}
-                  <span className="tnum font-medium text-foreground">{c}</span>
-                </li>
-                <li>
-                  {tr ? "İş süresi" : "Job time"}:{" "}
-                  <span className="tnum font-medium text-foreground">{tl}</span>
-                </li>
-              </ul>
-            </div>
-          ))}
-        </div>
-      </section>
+            {TIERS.map(([name, members, jobs, limit]) => <div key={name} className="panel p-5" data-testid={`tier-${name.toLowerCase()}`}>
+              <h3 className="mb-3 text-lg font-semibold">{name}</h3>
+              <dl className="builder-totals">
+                <div><dt>{tr ? "Üye" : "Members"}</dt><dd>{num(members)}</dd></div>
+                <div><dt>{tr ? "Eşzamanlı iş" : "Concurrent jobs"}</dt><dd>{num(jobs)}</dd></div>
+                <div><dt>{tr ? "İş süresi" : "Job time"}</dt><dd>{num(limit)} {tr ? "sn" : "s"}</dd></div>
+              </dl>
+            </div>)}
+          </div>
+        </section>
       </main>
-      <footer className="border-t py-6 text-center text-xs text-muted-foreground">
-        © 2026 LinearOpt Studio
-      </footer>
+      <footer className="landing-header"><Logo /><span className="text-xs text-muted-foreground">© 2026 LinearOpt Studio</span></footer>
     </div>
   );
 }

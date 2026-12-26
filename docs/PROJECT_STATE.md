@@ -1,5 +1,7 @@
 # LinearOpt Studio — Proje Durumu
 
+26 Aralık 2026. [Kurumsal açık tema kararı ve kanıt dizini](program/UI_ENTERPRISE_LIGHT.md) ile 15 rotanın masaüstü ve mobil arayüzü yenilendi. 61/61 birim testi geçti. Chromium ve Firefox'ta ayrı ayrı 40/40 arayüz senaryosu, 120/120 yerleşim, 40/40 erişilebilirlik taraması ve 14/14 iş takibi ve dışa aktarma senaryosu geçti. Tarayıcı testleri yerel örnek verilerle çalıştı. API hazırlık uç noktası HTTP 503 döndürdüğü için gerçek oturum ve Worker akışı bu sürümde doğrulanmadı. Üretim NO-GO.
+
 26 Aralık 2026. [Yüksek adetli kesim kararı ve kanıt dizini](program/AMI_COMPLEMENTARY_CUTTING.md) ile iki ayrı 250.000 parçalık iş gerçek Worker üzerinde 62.500 ve 68.250 çubukta, iki hedef için bağımsız küresel optimum kanıtıyla tamamlandı. 159 seri karşılaştırmada 37 iyileşme ve 122 eşit sonuç alındı. 1.230 eski sonuç yeni okuyucuyla doğrulandı. 38/38, 23 Aralık sürümünün korunmuş kabulüdür. Yeni tam seri yapılmadı. Varsayılan A, üretim NO-GO.
 
 25 Aralık 2026. [Yerel başlatma kararı ve kanıt indeksi](program/AMI_LOCAL_RUNTIME.md) ile arayüz, API ve yalıtılmış Worker aynı `ami1` kaynağına bağlandı. Kayıtlı 250.000 parçalık sonuç yeniden hesaplanmadan açıldı. Gerçek 40 parçalık iş ve dışa aktarımlar doğrulandı. Özgün 38/38 kaydı korundu. Uzun seri tekrarlanmadı. A varsayılan, üretim NO-GO.

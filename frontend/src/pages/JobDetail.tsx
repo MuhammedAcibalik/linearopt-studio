@@ -2,8 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, Clock3, Download, Maximize2, Minimize2, Printer, Scissors, Search, ShieldCheck, ZoomIn, ZoomOut } from "lucide-react";
-import { Empty, Field, Kpi, PageHeader, Panel, QueryState, inp } from "@/components/Common";
+import { ChartPie, Check, ClipboardList, Clock3, Cpu, Download, Factory, ListOrdered, Maximize2, Minimize2, Printer, Ruler, Scissors, Search, ShieldCheck, ZoomIn, ZoomOut } from "lucide-react";
+import { Empty, Field, Kpi, PageHeader, Panel, QueryState, SectionSummary, inp } from "@/components/Common";
 import { CuttingBar, CuttingPatternHatch, KIND_LABEL, Legend, SegmentDetails } from "@/components/CuttingPattern";
 import { DirectoryPagination } from "@/components/DirectoryPagination";
 import { statusLabel, StatusBadge } from "@/components/StatusBadge";
@@ -96,8 +96,8 @@ function Production({ id, orgId, saleId, revision, financial }: {
     }
   };
   return (
-    <details className="no-print mb-5" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className={btn2}>{label}</summary>
+    <details className="panel no-print mb-5 px-4 py-2" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <SectionSummary icon={Factory}>{label}</SectionSummary>
       {open && <div className="space-y-3 p-3">
         {query.isError && <QueryState error={errMsg(query.error)} retry={() => void query.refetch()} />}
         {!query.isError && !data && <QueryState />}
@@ -324,7 +324,7 @@ function Proof({ r, view, compact }: { r: JobResult; view: ProofView; compact: b
   const bounds = compact ? (featuredBound ? [featuredBound] : []) : view.bounds;
 
   return (
-    <Panel title={tr ? "Matematiksel kanıt" : "Mathematical proof"} testId="objective-vector-panel"
+    <Panel icon={ListOrdered} title={tr ? "Matematiksel kanıt" : "Mathematical proof"} testId="objective-vector-panel"
       description={tr ? "İlk farklı hedef plan sıralamasını belirler." : "The first differing objective determines plan ranking."}>
       <div className="proof-meter" aria-hidden="true">
         {view.rows.map((_, index) => <i key={index} data-proven={index < view.levels} />)}
@@ -368,22 +368,22 @@ function Proof({ r, view, compact }: { r: JobResult; view: ProofView; compact: b
 const Attempts = ({ r }: { r: JobResult }) => {
   const { t, lang } = useI18n();
   return (
-    <Panel title={t("attempts")} testId="attempts-panel">
+    <Panel icon={Cpu} title={t("attempts")} testId="attempts-panel">
       {r.fallback_activated && (
         <div
-          className="mb-3 rounded-md border border-[var(--warning-soft)] bg-[var(--warning-soft)] px-3 py-2 text-xs text-[var(--warning)]"
+          className="notice-warning mb-3 rounded-md px-3 py-2 text-xs"
           data-testid="fallback-banner"
         >
           {t("fallback")}
         </div>
       )}
-      <div className="table-wrap">
-        <table className="data-table">
+      <div className="table-wrap" tabIndex={0} role="region" aria-label={t("attempts")}>
+        <table className="data-table" style={{ overflowWrap: "anywhere" }}>
           <thead>
             <tr className="text-left text-xs text-muted-foreground">
               <th className="pb-2 font-medium">{lang === "tr" ? "Çözücü" : "Solver"}</th>
-              <th className="pb-2 font-medium">{lang === "tr" ? "Çözücü bildirimi" : "Solver report"}</th>
-              <th className="pb-2 font-medium">{lang === "tr" ? "Plan doğrulaması" : "Primal check"}</th>
+              <th className="pb-2 font-medium">{lang === "tr" ? "Bildirim" : "Solver report"}</th>
+              <th className="pb-2 font-medium">{lang === "tr" ? "Plan kontrolü" : "Primal check"}</th>
               <th className="pb-2 text-right font-medium">{t("duration")}</th>
             </tr>
           </thead>
@@ -494,7 +494,7 @@ const Patterns = ({ id, orgId, financial, revision, principal, wide, toggleWidth
     <div ref={heading} tabIndex={-1} role="region" aria-label={t("patterns")}>
     <CuttingPatternHatch id={remnantPatternId} />
     <Panel
-      title={t("patterns")}
+      title={t("patterns")} icon={Scissors}
       description={tr ? "Ölçüleri görmek için çubukta bir kesim seçin." : "Select a cut on a bar for its dimensions."}
       testId="patterns-panel"
       actions={
@@ -547,7 +547,7 @@ const Patterns = ({ id, orgId, financial, revision, principal, wide, toggleWidth
         {page.items.map((p) => (
           <article key={p.id} className="pattern-card print-break" data-testid={`pattern-${p.id}`}>
             <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-              <strong className="status-pill notice-info">{p.id}</strong>
+              <strong className="status-pill notice-info rounded-sm">{p.id}</strong>
               <strong>{p.stock}</strong>
               <span className="text-muted-foreground">{mm(p.stock_length)}</span>
               <span className="status-pill ml-auto bg-muted">×{num(p.repetitions)} {tr ? "çubuk" : "bars"}</span>
@@ -560,8 +560,8 @@ const Patterns = ({ id, orgId, financial, revision, principal, wide, toggleWidth
               </button>
             } />
             {p.metrics && (
-              <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
-                <strong>{t("utilization")} {pct(p.metrics.parts_len / p.stock_length)}</strong>
+              <div className="flex flex-wrap gap-x-4 gap-y-2 rounded-md bg-background p-2 text-xs text-muted-foreground">
+                <strong className="text-foreground">{t("utilization")} {pct(p.metrics.parts_len / p.stock_length)}</strong>
                 <span>{num(Object.values(p.counts ?? {}).reduce((sum, count) => sum + count, 0))} {tr ? "parça / çubuk" : "pieces / bar"}</span>
                 <span>{KIND_LABEL[lang].kerf} {mm(p.metrics.kerf)}</span>
                 <span style={{ color: "var(--danger)" }}>{t("scrap")} {mm(p.metrics.scrap)}</span>
@@ -597,7 +597,7 @@ const Patterns = ({ id, orgId, financial, revision, principal, wide, toggleWidth
 const Verification = ({ v, compact }: { v: VerificationReport; compact: boolean }) => {
   const { t, lang } = useI18n();
   return (
-    <Panel title={t("verification")} testId="verification-panel">
+    <Panel icon={ShieldCheck} title={t("verification")} testId="verification-panel">
       <div
         className={`mb-2 text-sm font-semibold ${v.valid ? "text-[var(--success)]" : "text-[var(--danger)]"}`}
         data-testid="verification-result"
@@ -722,7 +722,7 @@ function JobInput({ job, orgId, financial, principal, reloadStatus }: {
   });
   const problem = input.data;
   const rules = problem?.rules;
-  return <Panel title={tr ? "İş girdisi" : "Job input"}
+  return <Panel icon={ClipboardList} title={tr ? "İş girdisi" : "Job input"}
     description={[job.project_id, job.sale_binding && `${job.sale_binding.sale_id} / v${job.sale_binding.version}`].filter(Boolean).join(" · ")}>
     {input.isError ? <QueryState error={errMsg(input.error)} retry={() => {
       if (input.error instanceof ApiError && input.error.status === 409) reloadStatus();
@@ -920,7 +920,7 @@ function JobResultPage({ id, orgId, financial, principal }: {
         </div>
       )}
       {plan && view && <>
-        <div className="result-states">
+        <div className="result-states panel">
           <div><span className="kpi-icon"><Clock3 size={16} aria-hidden="true" /></span>
             <div><StatusBadge status={job.state} testId="job-phase-badge" />
               <p>{tr ? "İş yürütme durumu" : "Job execution"}</p>
@@ -931,7 +931,7 @@ function JobResultPage({ id, orgId, financial, principal }: {
               <p>{tr ? "Bağımsız fiziksel kontrol" : "Independent physical verification"}</p>
             </div>
           </div>
-          <div><span className="kpi-icon"><Check size={16} aria-hidden="true" /></span>
+          <div><span className="kpi-icon"><ChartPie size={17} aria-hidden="true" /></span>
             <div><StatusBadge status={math ?? "UNKNOWN"} testId="job-status-badge" />
               <p data-testid="result-summary">
                 {view.levels > 0 ? (tr ? "İlk " + view.levels + "/" + view.rows.length + " amaç kanıtlandı"
@@ -944,11 +944,13 @@ function JobResultPage({ id, orgId, financial, principal }: {
         </div>
         <nav className="section-tabs no-print" aria-label={tr ? "Sonuç bölümleri" : "Result sections"}>
           {([
-            ["#cutting-patterns", t("patterns")],
-            ["#result-proof", tr ? "Doğrulama ve kanıt" : "Verification and proof"],
-            ["#job-input", tr ? "Girdi ve revizyon" : "Input and revision"],
-            ["#production-handoff", tr ? "Üretime aktarım" : "Production handoff"],
-          ] as const).map(([to, name]) => <Link key={to} to={to} aria-current={section === to ? "page" : undefined}>{name}</Link>)}
+            ["#cutting-patterns", t("patterns"), Ruler],
+            ["#result-proof", tr ? "Doğrulama ve kanıt" : "Verification and proof", ShieldCheck],
+            ["#job-input", tr ? "Girdi ve revizyon" : "Input and revision", ClipboardList],
+            ["#production-handoff", tr ? "Üretime aktarım" : "Production handoff", Factory],
+          ] as const).map(([to, name, Icon]) => <Link key={to} className="gap-2" to={to} aria-current={section === to ? "page" : undefined}>
+            <Icon size={16} className="shrink-0" aria-hidden="true" />{name}
+          </Link>)}
         </nav>
         <div className={section === "#cutting-patterns" ? (wide ? "result-grid wide" : "result-grid") : undefined}>
           <div id="cutting-patterns" tabIndex={-1} hidden={section !== "#cutting-patterns"}>

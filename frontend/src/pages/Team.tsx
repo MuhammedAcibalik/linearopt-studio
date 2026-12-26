@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MailPlus } from "lucide-react";
+import { MailPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Empty, Field, inp, PageHeader, Panel, QueryState } from "@/components/Common";
 import { api, errMsg } from "@/lib/api";
@@ -51,7 +51,8 @@ export default function Team() {
         : !data ? <QueryState /> : <>
       {error && <div className="mb-4"><QueryState error={error} /></div>}
       <div className="grid gap-5 xl:grid-cols-[2fr_1fr]">
-        <Panel title={t("members")} testId="members-panel">
+        <Panel title={t("members")} icon={Users} testId="members-panel"
+          actions={<span className="status-pill notice-info">{data.members.length} / {org?.entitlements.max_members}</span>}>
           {!data.members.length ? <Empty>{t("empty")}</Empty> : <div className="table-wrap" tabIndex={0} role="region" aria-label={t("members")}>
           <table className="data-table team-table" role="table" aria-label={t("members")} data-testid="members-table">
             <thead>
@@ -65,8 +66,15 @@ export default function Team() {
               {data.members.map((m) => (
                 <tr key={m.id} role="row">
                   <td role="cell" className="team-identity">
-                    <div className="font-medium">{m.name || m.email}</div>
-                    <div className="text-xs text-muted-foreground">{m.email}</div>
+                    <div className="flex items-center gap-3">
+                      <span className="kpi-icon shrink-0 rounded-full text-xs font-semibold" aria-hidden="true">
+                        {(m.name || m.email).trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join("").toLocaleUpperCase(lang)}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold">{m.name || m.email}</div>
+                        {m.name && <div className="mt-1 text-xs text-muted-foreground">{m.email}</div>}
+                      </div>
+                    </div>
                   </td>
                   <td role="cell" className="team-role">
                     <span className="team-role-label" aria-hidden="true">{t("role")}</span>
@@ -149,7 +157,7 @@ export default function Team() {
           )}
         </Panel>
         {manage && (
-          <Panel title={t("invite")} testId="invite-panel">
+          <Panel icon={MailPlus} title={t("invite")} testId="invite-panel">
             <form className="space-y-3" onSubmit={(event) => {
               event.preventDefault();
               void act(async () => {

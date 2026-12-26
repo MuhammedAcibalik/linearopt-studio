@@ -1,7 +1,8 @@
 import { lazy, Suspense, type ComponentProps, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
-import { Show, SignIn, SignUp } from "@clerk/react";
+import { Show, SignIn, SignUp, useAuth } from "@clerk/react";
 import AppShell, { LangToggle, Logo } from "@/components/AppShell";
+import { ProfileVisual } from "@/components/ProfileVisual";
 import { QueryState } from "@/components/Common";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import { Toaster } from "@/components/ui/sonner";
@@ -21,6 +22,11 @@ const Team = lazy(() => import("@/pages/Team"));
 const Settings = lazy(() => import("@/pages/Settings"));
 const Admin = lazy(() => import("@/pages/Admin"));
 const Help = lazy(() => import("@/pages/Help"));
+
+function Home() {
+  const { isSignedIn } = useAuth();
+  return <Landing signedIn={isSignedIn} />;
+}
 
 const authAppearance = {
   elements: {
@@ -44,23 +50,34 @@ const AuthLayout = ({ children, signUp = false }: { children: ReactNode; signUp?
       <main className="auth-form">
         <header className="auth-header"><Logo /><LangToggle /></header>
         <section className="auth-info">
-          <p className="page-kicker">{lang === "tr" ? "Güvenli çalışma alanı" : "Secure workspace"}</p>
-          <h1>{signUp ? (lang === "tr" ? "Hesabınızı oluşturun." : "Create your account.") : (lang === "tr" ? "Çalışma alanınıza dönün." : "Return to your workspace.")}</h1>
+          <p className="page-kicker text-primary">{lang === "tr" ? "Güvenli giriş" : "Secure access"}</p>
+          <h1>{signUp ? (lang === "tr" ? "Hesabınızı oluşturun" : "Create your account") : (lang === "tr" ? "Tekrar hoş geldiniz" : "Welcome back")}</h1>
           <p className="page-subtitle">{lang === "tr" ? "Kesim planlarına, projelere ve ekip iş akışlarına erişin." : "Access cutting plans, projects and team workflows."}</p>
           <div className="auth-widget">{children}</div>
         </section>
       </main>
-      <aside className="auth-side bg-muted">
+      <aside className="auth-side">
         <div className="auth-story">
-          <img src="/profile.svg" alt="" className="w-full" width="760" height="530"
-            style={{ height: "auto", maxHeight: "46svh", objectFit: "contain" }} />
-          <h2>{lang === "tr" ? "Her çubuktan daha fazla verim." : "Get more from every bar."}</h2>
+          <ProfileVisual />
+          <h2>{lang === "tr" ? "Daha az fire." : "Less waste."} <span className="text-primary">{lang === "tr" ? "Daha çok verim." : "More yield."}</span></h2>
           <p className="text-base leading-relaxed text-muted-foreground">{t("hero_sub")}</p>
         </div>
       </aside>
     </div>
   );
 };
+
+// Only these public routes can render while configuration is unavailable.
+function PendingSession({ status }: { status: ReactNode }) {
+  return <Routes>
+    <Route path="/" element={<Suspense fallback={<QueryState />}><Landing /></Suspense>} />
+    <Route path="/sign-in/*" element={<AuthLayout>{status}</AuthLayout>} />
+    <Route path="/sign-up/*" element={<AuthLayout signUp>{status}</AuthLayout>} />
+    <Route path="*" element={<main className="panel mx-auto my-12 max-w-lg space-y-4 p-6">
+      <Logo />{status}
+    </main>} />
+  </Routes>;
+}
 
 const Protected = ({ children }: { children: ReactNode }) => (
   <>
@@ -77,10 +94,10 @@ function App() {
   return (
     <I18nProvider>
       <BrowserRouter>
-        <ClerkAuthProvider>
+        <ClerkAuthProvider fallback={status => <PendingSession status={status} />}>
           <Suspense fallback={<QueryState />}>
             <Routes>
-              <Route path="/" element={<Landing />} />
+              <Route path="/" element={<Home />} />
               <Route
                 path="/sign-in/*"
                 element={

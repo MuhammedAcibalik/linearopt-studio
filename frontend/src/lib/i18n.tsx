@@ -11,23 +11,22 @@ const D = {
     nav_projects: "Projeler",
     nav_materials: "Malzeme kataloğu",
     nav_production: "Üretim ve stok",
-    nav_team: "Ekip ve Yetkiler",
-    nav_settings: "Çalışma Alanı ve Abonelik",
-    nav_admin: "Platform Operasyonları",
+    nav_team: "Ekip ve yetkiler",
+    nav_settings: "Alan ve abonelik",
+    nav_admin: "Platform yönetimi",
     nav_help: "Yardım merkezi",
     sign_in: "Giriş yap",
     sign_up: "Ücretsiz başla",
     open_app: "Uygulamayı aç",
-    hero_sub:
-      "Profil, boru, çubuk ve doğrusal malzemeler için çoklu çözücülü, bağımsız doğrulamalı kesim planları.",
-    f1: "LinearOpt Exact Engine",
-    f1d: "Dış kütüphane kullanmayan özgün dal-sınır motoru; yedek ve rakip çözücü.",
-    f2: "LinearOpt Solver Hub",
-    f2d: "OR-Tools CP-SAT, HiGHS ve Exact Engine'i ayrı süreçlerde yarıştırır, çökmeleri izole eder.",
+    hero_sub: "Parçaları ve stokları tanımlayın, kesim planını kontrol edin ve ekibinizle üretime aktarın.",
+    f1: "Çoklu çözücü",
+    f1d: "Aynı iş için farklı kesim planlarını karşılaştırın.",
+    f2: "Hassas ölçüm",
+    f2d: "Testere payını ve uç kırpmayı hesaba katın.",
     f3: "Bağımsız doğrulama",
-    f3d: "Her plan kesim payı, uç kırpma, malzeme dengesi ve talep açısından bağımsız olarak denetlenir.",
-    f4: "Kanıt odaklı durumlar",
-    f4d: "Etiketler, uygun planı ve bağımsız kanıtla doğrulanan optimumu ayırt eder.",
+    f3d: "Talebi ve malzeme dengesini kontrol edin.",
+    f4: "Üretime aktarım",
+    f4d: "Planı PDF, Excel veya CSV olarak paylaşın.",
     stocks: "Ham malzeme (stok)",
     parts: "Kesilecek parçalar",
     rules: "Kesim kuralları",
@@ -134,16 +133,15 @@ const D = {
     sign_in: "Sign in",
     sign_up: "Start free",
     open_app: "Open app",
-    hero_sub:
-      "Multi-solver, independently verified cutting plans for profiles, tubes, bars and linear materials. We never label an unproven result 'optimal'.",
-    f1: "LinearOpt Exact Engine",
-    f1d: "Proprietary branch-and-bound engine with no external solver dependency; fallback and competitor.",
-    f2: "LinearOpt Solver Hub",
-    f2d: "Races OR-Tools CP-SAT, HiGHS and Exact Engine in isolated processes and contains crashes.",
-    f3: "Independent verification",
-    f3d: "Every plan passes a separate verifier for kerf, trims, material balance and demand.",
-    f4: "Proof-aware statuses",
-    f4d: "GLOBAL_OPTIMAL only with proof. Otherwise explicitly 'feasible, not proven'.",
+    hero_sub: "Define parts and stock, review the cut layout and hand the plan to your team for production.",
+    f1: "Multiple solvers",
+    f1d: "Compare cutting plans for the same job.",
+    f2: "Precise dimensions",
+    f2d: "Account for saw kerf and end trims.",
+    f3: "Independent checks",
+    f3d: "Check demand and material balance.",
+    f4: "Production handoff",
+    f4d: "Share plans as PDF, Excel or CSV files.",
     stocks: "Raw stock",
     parts: "Required parts",
     rules: "Cutting rules",
@@ -372,7 +370,10 @@ const Ctx = createContext<I18nContextValue | null>(null);
 export function I18nProvider({ children }: { children: ReactNode }) {
   const initialLang: Lang = localStorage.getItem("lo.lang") === "en" ? "en" : "tr";
   const [lang, setLangState] = useState<Lang>(initialLang);
-  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.title = "LinearOpt Studio · " + (lang === "tr" ? "Kesim optimizasyonu" : "Cutting optimization");
+  }, [lang]);
 
   const setLang = (l: Lang) => {
     localStorage.setItem("lo.lang", l);

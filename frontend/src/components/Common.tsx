@@ -1,4 +1,4 @@
-import { AlertCircle, CircleDashed, Inbox, type LucideIcon } from "lucide-react";
+import { AlertCircle, ChevronDown, CircleDashed, Inbox, type LucideIcon } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { uiLabel, useI18n } from "@/lib/i18n";
 
@@ -15,7 +15,7 @@ export const PageHeader = ({ title, subtitle, actions, crumbs, eyebrow }: PageHe
   return (
     <header className="page-header">
       <div className="min-w-0">
-        {crumbs && <nav className="page-crumbs" aria-label={lang === "tr" ? "Sayfa yolu" : "Breadcrumb"} data-testid="breadcrumbs">{crumbs}</nav>}
+        {crumbs && <nav className="page-crumbs mb-2" aria-label={lang === "tr" ? "Sayfa yolu" : "Breadcrumb"} data-testid="breadcrumbs">{crumbs}</nav>}
         {eyebrow && <p className="page-kicker">{eyebrow}</p>}
         <h1 className="page-title" data-testid="page-title">{title}</h1>
         {subtitle && <div className="page-subtitle">{subtitle}</div>}
@@ -28,6 +28,7 @@ export const PageHeader = ({ title, subtitle, actions, crumbs, eyebrow }: PageHe
 export interface PanelProps {
   title?: string;
   description?: ReactNode;
+  icon?: LucideIcon;
   children: ReactNode;
   actions?: ReactNode;
   className?: string;
@@ -35,12 +36,14 @@ export interface PanelProps {
   id?: string;
 }
 
-export const Panel = ({ title, description, children, actions, className = "", testId, id }: PanelProps) => (
+export const Panel = ({ title, description, children, actions, icon: Icon, className = "", testId, id }: PanelProps) => (
   <section id={id} data-testid={testId} className={`panel ${className}`}>
     {title && (
       <div className="panel-header">
         <div className="min-w-0">
-          <h2 className="panel-title">{title}</h2>
+          <h2 className="panel-title flex items-center gap-2">
+            {Icon && <Icon size={18} className="shrink-0 text-primary" aria-hidden="true" />}{title}
+          </h2>
           {description && <div className="mt-1 text-sm text-muted-foreground">{description}</div>}
         </div>
         {actions}
@@ -60,10 +63,14 @@ export interface KpiProps {
 }
 
 export const Kpi = ({ label, value, hint, testId, icon: Icon, style }: KpiProps) => (
-  <div className="kpi" data-testid={testId} style={style}>
-    <div className="kpi-label">{label}{Icon && <Icon size={18} style={{ color: style?.color ?? "var(--color-primary)" }} aria-hidden="true" />}</div>
+  <div className="kpi" data-testid={testId} style={Icon ? undefined : style}>
+    <div className="kpi-label">{label}
+      {Icon && <span className="kpi-icon shrink-0" style={{ color: style?.color, background: "color-mix(in srgb,currentColor 10%,white)" }}>
+        <Icon size={18} aria-hidden="true" />
+      </span>}
+    </div>
     <div className="kpi-value tnum">{value}</div>
-    {hint && <div className="mt-1.5 text-xs text-muted-foreground">{hint}</div>}
+    {hint && <div className="mt-2 text-xs text-muted-foreground">{hint}</div>}
   </div>
 );
 
@@ -72,6 +79,14 @@ export function ResetFilters({ onReset }: { onReset: () => void }) {
   return <button type="button" className="text-link min-h-9 text-sm" onClick={onReset}>
     {lang === "tr" ? "Filtreleri temizle" : "Clear filters"}
   </button>;
+}
+
+export function SectionSummary({ children, icon: Icon }: { children: ReactNode; icon: LucideIcon }) {
+  return <summary className="flex min-h-10 items-center gap-3 font-semibold">
+    <Icon className="shrink-0 text-primary" aria-hidden="true" size={18} />
+    {children}
+    <ChevronDown className="ml-auto shrink-0 text-muted-foreground" size={16} aria-hidden="true" />
+  </summary>;
 }
 
 export const Empty = ({ children, action }: { children: ReactNode; action?: ReactNode }) => (
@@ -87,7 +102,7 @@ export const QueryState = ({ error, retry, testId }: { error?: string; retry?: (
   const Icon = error ? AlertCircle : CircleDashed;
   return (
     <div role={error ? "alert" : "status"} className={`query-state ${error ? "query-error" : ""}`} data-testid={testId}>
-      <Icon size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
+      <Icon size={17} className={error ? "shrink-0" : "shrink-0 animate-spin"} aria-hidden="true" />
       <span className="min-w-0 flex-1">{error ? uiLabel(lang, error) : (lang === "tr" ? "İçerik yükleniyor…" : "Loading content…")}</span>
       {retry && <button type="button" className="text-link" onClick={retry}>{lang === "tr" ? "Tekrar dene" : "Try again"}</button>}
     </div>

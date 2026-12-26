@@ -307,6 +307,24 @@ try {
     await expect(newProject).toBeFocused();
     await page.getByTestId("project-link-p1").click();
     await expect(page.getByTestId("autosave-status")).toContainText("Saved");
+
+    await open("projects");
+    await page.getByTestId("project-start-p1").click();
+    await expect(page.getByTestId("project-select")).toContainText("Warehouse profiles");
+    await page.getByTestId("clear-sample").click();
+    await expect(page.getByTestId("part-table")).toBeHidden();
+    await page.getByRole("button", { name: "Load sample parts" }).click();
+    await page.getByTestId("part-0-quantity").fill("123");
+    await expect(page.getByTestId("clear-sample")).toHaveCount(0);
+    const beforeReview = events.length;
+    await page.getByTestId("editor-step-3").click();
+    const reviewPanel = page.getByTestId("submission-review");
+    await expect(reviewPanel).toContainText("1250 mm × 123");
+    await reviewPanel.getByRole("button", { name: "Edit · Required parts" }).click();
+    await expect(page.getByTestId("part-0-quantity")).toHaveValue("123");
+    assert.equal(events.length, beforeReview);
+    cases.push("project_shortcut_sample_reset_and_non_submitting_review");
+
     await open("materials");
     const editMaterial = page.getByTestId("material-edit-AL-6063");
     await editMaterial.click();
@@ -1032,6 +1050,46 @@ try {
     await expect.poll(() => edgeBar.locator(".pattern-scroll").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
     cases.push("cut_inspection_pointer_keyboard_and_subpixel_kerf");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open("dashboard");
+    const rail = page.getByTestId("rail-toggle");
+    await rail.click();
+    await expect(page.getByTestId("nav-jobs").locator("span")).toBeHidden();
+    await page.reload();
+    await expect(rail).toHaveAttribute("aria-pressed", "true");
+    await rail.click();
+    await expect(page.getByTestId("nav-jobs").locator("span")).toBeVisible();
+    const active = page.getByTestId("recent-active");
+    await active.click();
+    await expect(page.getByTestId("jobs-table").locator("tbody tr")).toHaveCount(2);
+    await expect(page.getByTestId("job-link-j1")).toHaveCount(0);
+    await active.click();
+    await expect(page.getByTestId("job-link-j1")).toBeVisible();
+    cases.push("compact_navigation_persistence_and_recent_active_jobs");
+
+    await open("help");
+    const helpSearch = page.getByRole("searchbox", { name: "Search help" });
+    await helpSearch.fill("kerf");
+    await expect(page.locator("#topic-1")).toBeVisible();
+    await expect(page.locator("#topic-2")).toHaveCount(0);
+    await helpSearch.fill("no such topic");
+    await expect(page.getByTestId("empty-state")).toBeVisible();
+    cases.push("help_search_and_empty_state");
+
+    await page.route("**/api/clerk/config", route => route.fulfill({ status: 503 }));
+    await open("landing");
+    const sample = page.locator("#demo");
+    await sample.getByRole("button", { name: "Bar 3" }).click();
+    await expect(sample.locator("[aria-live]")).toContainText("4,750 mm");
+    await page.getByTestId("lang-tr").click();
+    await expect(sample.getByRole("button", { name: "Çubuk 3" })).toHaveAttribute("aria-pressed", "true");
+    await expect(sample.locator("[aria-live]")).toContainText("1.250 mm");
+    await page.goto(origin + "/app");
+    await expect(page.getByRole("status")).toContainText("Loading content");
+    await expect(page.getByTestId("sidebar-nav")).toHaveCount(0);
+    await expect(page.getByTestId("hero-cta")).toHaveCount(0);
+    await page.unroute("**/api/clerk/config");
+    cases.push("localized_sample_plan_and_protected_auth_outage");
     assert.deepEqual(errors, []);
     status = "PASS";
   } else {
