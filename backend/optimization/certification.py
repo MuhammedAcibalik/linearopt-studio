@@ -519,6 +519,26 @@ def _stock_prefix_lower(cp, prefix, objective, checkpoint):
     return min(0, negative_length + parts_length + fixed.get("scrap_length", mandatory_loss))
 
 
+def _stock_slack_lower(cp, prefix, objective):
+    """A reusable end would consume at least one final kerf plus the threshold."""
+    rules = cp["rules"]
+    if not rules["rmin"] or objective not in ("scrap_length", "reusable_remnant"):
+        return None
+    sizes = {(s["L"], s["C"]) for s in cp["stocks"] if s["avail"] != 0}
+    if len(sizes) != 1:
+        return None
+    length, capacity = sizes.pop()
+    bars = prefix[0]
+    slack = bars * capacity - sum(p["w"] * p["d"] for p in cp["parts"])
+    # Nonnegative slack on each bar cannot exceed their sum. At equality
+    # a remnant is reusable. The zero-slack case already has stock-prefix/v1.
+    if not 0 < slack < rules["rmin"] + rules["k"]:
+        return None
+    if objective == "reusable_remnant":
+        return 0
+    return bars * length - sum(p["l"] * p["d"] for p in cp["parts"])
+
+
 def _purchase_target(cp, objective):
     if objective in PURCHASE_OBJECTIVES:
         return objective, 0
@@ -596,7 +616,7 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
     finite. A root None is accepted only if all completions are impossible.
     """
     conditional = isinstance(certificate, dict) and certificate.get("format") in (
-        "stock-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1", "residual-prefix/v1",
+        "stock-prefix/v1", "stock-slack-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1", "residual-prefix/v1",
         "support-count-prefix/v1", "support-face/v1", stock_unit_proof.PREFIX)
     control = _check_conditional if conditional else _check_work
 
@@ -656,7 +676,7 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
                 return check(cp, certificate, lambda: _check_work(limit, is_cancelled))
             except ProofLimit as exc:
                 raise ValidationInterrupted("RESOURCE_LIMITED", str(exc)) from None
-        if kind == "stock-prefix/v1":
+        if kind in ("stock-prefix/v1", "stock-slack-prefix/v1"):
             prefix, objective, value = certificate["prefix"], certificate["objective"], certificate["value"]
             _require(isinstance(prefix, list) and 1 <= len(prefix) < len(cp["objectives"]))
             _require(cp["objectives"][0] == "stock_count" and objective == cp["objectives"][len(prefix)]
@@ -664,7 +684,11 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
             _require(all(integer(v) and v.bit_length() <= 128 for v in prefix)
                      and 1 <= prefix[0] <= sum(p["d"] for p in cp["parts"]))
             local_deadline = deadline if deadline is not None else time.monotonic() + 0.75
-            lower = _stock_prefix_lower(cp, prefix, objective, lambda: _check_conditional(local_deadline, is_cancelled))
+            if kind == "stock-slack-prefix/v1":
+                _require(set(certificate) == {"format", "canonical_hash", "prefix", "objective", "value"})
+                lower = _stock_slack_lower(cp, prefix, objective)
+            else:
+                lower = _stock_prefix_lower(cp, prefix, objective, lambda: _check_conditional(local_deadline, is_cancelled))
             _check_conditional(local_deadline, is_cancelled)
             _require(lower is not None and integer(value) and value == lower)
             return value
@@ -843,13 +867,14 @@ def _assess_checked(cp, checked, key):
             if o == "total_stock_length" and cp["rules"]["rmin"] == 0:
                 v = value - sum(p["l"] * p["d"] for p in cp["parts"])
                 lower["scrap_length"] = max(lower.get("scrap_length", v), v)
-        elif kind in ("stock-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1", "residual-prefix/v1",
+        elif kind in ("stock-prefix/v1", "stock-slack-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1", "residual-prefix/v1",
                       "support-count-prefix/v1", "support-face/v1", stock_unit_proof.PREFIX):
             prefix = certificate["prefix"]
             i = len(prefix)
             _require(key is not None and prefix == list(key[:i]))
             if i not in conditional or value > conditional[i][0]:
                 method = {"stock-prefix/v1": "fixed_stock_count_relaxation",
+                          "stock-slack-prefix/v1": "fixed_stock_count_relaxation",
                           stock_unit_proof.PREFIX: "saturated_stock_units",
                           "purchase-prefix/v1": "fixed_purchase_objective_relaxation",
                           "affine-purchase-prefix/v1": "affine_fixed_cost_inventory",
@@ -914,6 +939,10 @@ def _extend_stock_prefix(cp, certificates, key, assessment, deadline, is_cancell
                 value = assignment[objective]
             else:
                 value = _stock_prefix_lower(cp, prefix, objective, lambda: _check_conditional(deadline, is_cancelled))
+            slack = _stock_slack_lower(cp, prefix, objective) if assignment is None else None
+            use_slack = slack is not None and (value is None or slack > value)
+            if use_slack:
+                value = slack
             previous = assessment["unconditional_bounds"].get(objective)
             if value is None or (previous is not None and value <= previous):
                 break
@@ -921,6 +950,8 @@ def _extend_stock_prefix(cp, certificates, key, assessment, deadline, is_cancell
                          "prefix": prefix, "objective": objective, "value": value}
             if assignment is not None:
                 candidate.update(format=stock_unit_proof.PREFIX, scale=unit["scale"])
+            elif use_slack:
+                candidate["format"] = "stock-slack-prefix/v1"
             checked = evaluate_certificates(cp, certificates + [candidate], key, deadline, is_cancelled)
         except Uncertified as exc:
             return assessment, str(exc)

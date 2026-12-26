@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import certification, exact_engine, physical, verifier, primal, sparse_plan
+from . import certification, exact_engine, full_load, physical, verifier, primal, sparse_plan
 from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
 from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE,
@@ -244,7 +244,12 @@ def inspect_evidence(cp, solver, payload):
     if payload.get("plan") is not None:
         evaluation_started = time.monotonic()
         plan = payload["plan"]
-        if type(plan) is dict and ((solver == "exact" and exact_research_enabled())
+        recovery = (solver == "highs" and status == "feasible" and type(payload.get("model")) is dict
+                    and payload["model"].get("method") == "full_load_recovery"
+                    and type(claimed) is int and claimed == 0
+                    and not {"lower_bound", "lp_bound", "duals"}.intersection(payload)
+                    and full_load.scope(cp) is not None)
+        if type(plan) is dict and (recovery or (solver == "exact" and exact_research_enabled())
                                    or (solver == "cg" and exact_research_mode() in INDUSTRIAL_RESEARCH_MODES)):
             try:
                 plan = sparse_plan.decode(cp, plan)
@@ -567,7 +572,8 @@ def select(cp, mode, requested):
             n_pat = len(enumerate_patterns(cp, 20000, deadline=time.monotonic() + .05))
         except PatternLimit:
             n_pat = None
-        chosen = ["exact", "cg"] + (["highs"] if n_pat is not None else []) + (["ortools"] if pieces <= 600 else [])
+        use_highs = n_pat is not None or full_load.scope(cp) is not None
+        chosen = ["exact", "cg"] + (["highs"] if use_highs else []) + (["ortools"] if pieces <= 600 else [])
         chosen = [c for c in chosen if c in compat]
         if not chosen and "highs" in compat:
             chosen = ["highs"]
@@ -1197,6 +1203,16 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                               "objective": list(candidate["key"])})
                     if proof_on_improvement and "proof" not in features:
                         proof = proof_probe(inc_key)
+                        if proof is not None:
+                            proved_candidate = candidate, proof
+                            full_proof = True
+                    # At the count floor, replay the conditional objectives
+                    # immediately. A restricted LP never contributes a bound.
+                    if (not use_exact_research and not inject and not requested
+                            and inc_key[0] == count_floor and time.monotonic() < search_end):
+                        proof = certification.early_stock_proof(
+                            cp, initial, inc_key, min(search_end, time.monotonic() + certification.CONDITIONAL_SECONDS),
+                            is_cancelled)
                         if proof is not None:
                             proved_candidate = candidate, proof
                             full_proof = True

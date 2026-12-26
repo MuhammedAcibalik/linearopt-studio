@@ -1,5 +1,7 @@
 # LinearOpt Studio — Proje Durumu
 
+26 Aralık 2026. [Tam dolu çubuk araması ve kanıt dizini](program/FULL_LOAD_RECOVERY.md) ile 2.000 farklı boy ve 7.103 parçalık siparişin sonucu 2.136 çubuktan kanıtlanmış minimum 1.999 çubuğa indi. Kesim ve fire hedefleri bağımsız denetlendi. Yalıtılmış Excel, API, Worker, MongoDB ve CSV akışı geçti. 13 ek örnekte iki hedef doğrulandı. Seçili regresyon grubunda 11.057 test geçti, 5.942 test atlandı. Süreli arama her girdide optimum garantisi vermez. Üretim NO-GO.
+
 26 Aralık 2026. [Kurumsal açık tema kararı ve kanıt dizini](program/UI_ENTERPRISE_LIGHT.md) ile 15 rotanın masaüstü ve mobil arayüzü yenilendi. 61/61 birim testi geçti. Chromium ve Firefox'ta ayrı ayrı 40/40 arayüz senaryosu, 120/120 yerleşim, 40/40 erişilebilirlik taraması ve 14/14 iş takibi ve dışa aktarma senaryosu geçti. Tarayıcı testleri yerel örnek verilerle çalıştı. API hazırlık uç noktası HTTP 503 döndürdüğü için gerçek oturum ve Worker akışı bu sürümde doğrulanmadı. Üretim NO-GO.
 
 26 Aralık 2026. [Yüksek adetli kesim kararı ve kanıt dizini](program/AMI_COMPLEMENTARY_CUTTING.md) ile iki ayrı 250.000 parçalık iş gerçek Worker üzerinde 62.500 ve 68.250 çubukta, iki hedef için bağımsız küresel optimum kanıtıyla tamamlandı. 159 seri karşılaştırmada 37 iyileşme ve 122 eşit sonuç alındı. 1.230 eski sonuç yeni okuyucuyla doğrulandı. 38/38, 23 Aralık sürümünün korunmuş kabulüdür. Yeni tam seri yapılmadı. Varsayılan A, üretim NO-GO.

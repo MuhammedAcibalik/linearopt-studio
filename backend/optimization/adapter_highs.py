@@ -1,9 +1,10 @@
-"""HiGHS adapter — exact pattern-based integer program over the complete feasible pattern set."""
+"""HiGHS complete pattern MIP and a separate, primal-only recovery path."""
 import time
 from collections import Counter
 from math import ceil
 
-from . import physical
+from . import full_load, physical
+from .exact_k_budget import Stop
 from .patterns import PatternLimit, enumerate_patterns
 
 SUPPORTED_OBJECTIVES = {"stock_count", "material_cost", "total_stock_length", "scrap_length",
@@ -32,12 +33,27 @@ def solve(cp, time_limit, incumbent=None, *, pattern_limit=PATTERN_LIMIT, build_
     top = max([s["cost"] for s in cp["stocks"]] + [s["L"] for s in cp["stocks"]]) * sum(p["d"] for p in cp["parts"])
     if top >= 2**52:
         return {"status": "incompatible", "reason": "total objective magnitude exceeds safe double-precision range"}
-    try:
+    domain = full_load.scope(cp) if build_deadline is None else None
+    pats = None
+    if domain is None or not domain.exceeds(pattern_limit):
         enumeration_end = t0 + max(0, time_limit) * .25
         if build_deadline is not None:
             enumeration_end = min(enumeration_end, build_deadline)
-        pats = enumerate_patterns(cp, pattern_limit, enumeration_end)
-    except PatternLimit:
+        try:
+            pats = enumerate_patterns(cp, pattern_limit, enumeration_end)
+        except PatternLimit:
+            pass
+    if pats is None:
+        if domain:
+            try:
+                plan = full_load.propose(cp, domain, t0 + time_limit - .1)
+            except Stop:
+                plan = None
+            if plan is not None:
+                elapsed = round(time.monotonic() - t0, 4)
+                return {"status": "feasible", "plan": plan, "levels_proven": 0,
+                        "model": {"method": "full_load_recovery", "patterns": len(plan.rows)},
+                        "first_feasible_s": elapsed, "duration_s": elapsed}
         return {"status": "incompatible", "reason": f"complete pattern set unavailable within {pattern_limit} patterns / enumeration budget"}
     parts, stocks = cp["parts"], cp["stocks"]
     h = highspy.Highs()
