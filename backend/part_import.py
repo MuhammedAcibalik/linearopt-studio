@@ -113,6 +113,26 @@ def number(cell, locale):
     return Decimal(raw.replace(separator, "."))
 
 
+def _length(cell, locale):
+    """Decode only round-trip serializations of native XLSX numeric cells.
+
+    Some writers emit 16 or 17 significant digits for a binary64 cell.
+    Accept the shorter spelling only if it denotes the identical binary64
+    value, is already on the hundredth grid and reproduces the XML exactly.
+    No absolute tolerance, rounding of arbitrary decimals or quantity repair.
+    """
+    value, native = cell
+    raw = value.strip()
+    if native and re.fullmatch(r"[0-9]{1,7}\.[0-9]{3,18}", raw):
+        typed = float(raw)
+        shortest = str(typed)
+        if (re.fullmatch(r"[0-9]{1,7}\.[0-9]{1,2}", shortest)
+                and float(shortest) == typed
+                and raw in (format(typed, ".16g"), format(typed, ".17g"))):
+            return Decimal(shortest)
+    return number(cell, locale)
+
+
 def parse(data, file_format, locale):
     rows = []
     errors = []
@@ -147,8 +167,9 @@ def parse(data, file_format, locale):
                 continue
             material = material or "DEFAULT"
             try:
-                length, count = number(fields[1], locale), number(fields[2], locale)
-                units = length * 100
+                length, count = _length(fields[1], locale), number(fields[2], locale)
+                sign, digits, exponent = length.as_tuple()
+                units = Decimal((sign, digits, exponent + 2))
                 if not 0 < length <= 1_000_000 or units != units.to_integral_value():
                     raise InvalidOperation()
                 if not 0 <= count <= 10**12 or count != count.to_integral_value():
@@ -161,8 +182,10 @@ def parse(data, file_format, locale):
                 errors.append({"line": line, "code": "conflicting_code"})
                 continue
             definitions[code] = signature
+            decimal = format(length, "f")
             rows.append({"line": line, "code": code, "material": material,
-                         "length_mm": format(length.normalize(), "f"), "quantity": int(count)})
+                         "length_mm": decimal.rstrip("0").rstrip(".") if "." in decimal else decimal,
+                         "quantity": int(count)})
     except (BadZipFile, UnicodeError, csv.Error, ElementTree.ParseError, KeyError,
             RuntimeError, OverflowError, CompressionError) as exc:
         raise InvalidImport("invalid_file") from exc

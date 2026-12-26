@@ -175,18 +175,29 @@ def refine_large(cp, plan, objective, budget, is_cancelled, *, parity_index=Fals
         if repack and preserve_remnant is None and not is_cancelled():
             from .support_repack import absorb_pairs, align_equal_widths
 
-            moves, reason = absorb_pairs(cp, rows, budget, is_cancelled)
-            changed |= moves > 0
-            if stats is not None:
-                stats.update(absorbed=moves, absorption_stop=reason, work=budget.work)
-            if reason == "pass_complete" and not is_cancelled():
-                packed, stop = align_equal_widths(rows, widths, budget, is_cancelled)
+            # Each pass indexes the original multiplicities. New residual
+            # signatures and aligned lots may admit fresh exchanges. Rebuild
+            # only after a strict reduction and keep the same work ledger.
+            absorbed = aligned = passes = 0
+            while not is_cancelled():
+                before = len(rows)
+                moves, reason = absorb_pairs(cp, rows, budget, is_cancelled)
+                absorbed += moves
+                passes += 1
+                changed |= moves > 0
                 if stats is not None:
-                    stats.update(alignment_stop=stop, aligned=len(rows) - len(packed) if packed else 0,
-                                 work=budget.work)
+                    stats.update(absorbed=absorbed, absorption_stop=reason, repack_passes=passes, work=budget.work)
+                if reason != "pass_complete" or is_cancelled():
+                    break
+                packed, stop = align_equal_widths(rows, widths, budget, is_cancelled)
                 if packed is not None:
+                    aligned += len(rows) - len(packed)
                     rows = packed
                     changed = True
+                if stats is not None:
+                    stats.update(alignment_stop=stop, aligned=aligned, work=budget.work)
+                if stop != "pass_complete" or len(rows) >= before:
+                    break
     else:
         changed = _redistribute_remnants(cp, rows, widths, budget, is_cancelled) if cp["rules"]["rmin"] else False
     if changed and len(rows) <= MAX_SPARSE_ROWS and not is_cancelled():

@@ -52,7 +52,8 @@ def capabilities():
 
 
 def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=None, solver_deadline=None,
-           requested_time_limit=None, legacy_fallback=False, quality_primal=False, purchase_features=()):
+           requested_time_limit=None, legacy_fallback=False, quality_primal=False, purchase_features=(),
+           skip_unreachable_leaves=False):
     # Release reserved headroom after traceback unwinding so a MemoryError
     # can still be reported synchronously under the unchanged RLIMIT_AS.
     emergency = bytearray(MIB)
@@ -95,6 +96,8 @@ def _child(key, cp, budget, incumbent, inject, mailbox, mem_mb=None, parent_pid=
                 options["checkpoint"] = checkpoint
         if key == "exact" and research and legacy_fallback:
             options["legacy_fallback"] = True
+        if key == "exact" and not research and skip_unreachable_leaves:
+            options["skip_unreachable_leaves"] = True
         if strict and budget <= 0:
             res = {"status": "unknown", "stop_reason": "nominal_budget_exhausted"}
         else:
@@ -771,6 +774,37 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     original_seed = inc
     if early_candidate is not None and (inc_key is None or early_candidate["key"] < inc_key):
         inc, inc_key = early_candidate["plan"], early_candidate["key"]
+    # A verified seed remains eligible even if the bounded partition, a
+    # later solver or its transport fails. Never replace it on a tie.
+    complement_stats, band_stats = {}, {}
+    count_floor = initial["certificates"][0]["bounds"]["stock_count"] if objs[0] == "stock_count" else None
+    if not inject and count_floor is not None and primal.needs_sparse(cp) and not is_cancelled():
+        from . import band_fill, exact_balanced_fill
+
+        started = time.monotonic()
+        end = min(search_end, started + min(1.5, max(0, search_end - started) * .20))
+        for name, stats in (("complementary", complement_stats), ("band_fill", band_stats)):
+            now = time.monotonic()
+            if now >= end or is_cancelled():
+                break
+            if name == "complementary":
+                if inc_key and inc_key[0] == count_floor:
+                    continue
+                proposal = exact_balanced_fill.complementary(cp, min(end, now + 1), is_cancelled, stats)
+            else:
+                proposal = band_fill.propose(cp, end, is_cancelled, stats, inc_key[0] if inc_key else None)
+            res["timings"][name + "_s"] = round(time.monotonic() - now, 6)
+            if proposal and not is_cancelled():
+                pub, rep, key = _evaluate(cp, proposal)
+                if key is not None and (inc_key is None or key < inc_key) and not is_cancelled():
+                    inc, inc_key = proposal, key
+                    candidates.append({"solver": "constructive", "plan": inc, "published": pub,
+                                       "report": rep, "key": key, "levels": 0})
+                    stats["accepted"] = True
+                    elapsed = round(time.monotonic() - t0, 4)
+                    res["timings"].setdefault("first_feasible_s", elapsed)
+                    res["timings"]["best_incumbent_s"] = elapsed
+                    on_event({"stage": "INCUMBENT", "message": "Verified sparse patterns", "objective": list(key)})
     res["timings"]["heuristics_s"] = round(time.monotonic() - t0 - res["timings"]["presolve_s"], 4)
     select_started = time.monotonic()
     chosen, incompatible, rationale = select(cp, mode, requested or [])
@@ -779,6 +813,19 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
                        "unavailable": [{"solver": k, "reason": r} for k, r in UNAVAILABLE.items()]}
     if use_021:
         res["strategy"]["balanced_fill"] = fill_stats
+    if complement_stats:
+        res["strategy"]["complementary"] = complement_stats
+    if band_stats:
+        res["strategy"]["band_fill"] = band_stats
+    unit_proof = None
+    if "scale" in band_stats and not requested and time.monotonic() < search_end:
+        probe_started = time.monotonic()
+        initial, unit_proof = certification.stock_units_probe(
+            cp, initial, inc_key, band_stats["scale"],
+            min(search_end, probe_started + certification.CONDITIONAL_SECONDS), is_cancelled)
+        res["timings"]["stock_units_s"] = round(time.monotonic() - probe_started, 6)
+        if initial["certificates"][-1]["format"] == certification.stock_unit_proof.COUNT:
+            count_floor = max(count_floor, initial["certificates"][-1]["value"])
     lattice_proof = None
     if use_p03:
         from .exact_p03 import classify
@@ -815,7 +862,7 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
     if candidates and not inject and (not requested or fill_stats.get("stop") == "complete") and not is_cancelled():
         probe_started = time.monotonic()
         best = _best_candidate(candidates, "tie" in quality)
-        proof = lattice_proof or (proof_probe(best["key"]) if proof_on_improvement else None)
+        proof = unit_proof or lattice_proof or (proof_probe(best["key"]) if proof_on_improvement else None)
         if proof is None:
             proof = certification.early_stock_proof(
                 cp, initial, best["key"], min(t0 + time_limit, probe_started + certification.CONDITIONAL_SECONDS),
@@ -968,6 +1015,12 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
             kwargs["purchase_features"] = purchase - {"stable_purchase"} if use_021r and limit > (10 if use_r2 else 8) else purchase
         if key == "exact" and adaptive and adaptive["exact_fallback"] == "work_bounded":
             kwargs["legacy_fallback"] = True
+        if (key == "exact" and not use_exact_research and not requested and not inject
+                and inc_key and inc_key[0] == count_floor):
+            # Once count meets the independently replayed floor, only a
+            # complete leaf can improve the suffix. The default DFS consumes
+            # one frame per bar. Keep its normal search for open counts.
+            kwargs["skip_unreachable_leaves"] = True
         short_mat_purchase = (use_p06r and limit <= 8 and objs[0] == "material_cost" and len(objs) > 1
                               and len({p["material"] for p in cp["parts"]}) > 1
                               and any(s["avail"] not in (None, 0) for s in cp["stocks"]))

@@ -1,5 +1,7 @@
 # LinearOpt Studio — Proje Durumu
 
+26 Aralık 2026. [Yüksek adetli kesim kararı ve kanıt dizini](program/AMI_COMPLEMENTARY_CUTTING.md) ile iki ayrı 250.000 parçalık iş gerçek Worker üzerinde 62.500 ve 68.250 çubukta, iki hedef için bağımsız küresel optimum kanıtıyla tamamlandı. 159 seri karşılaştırmada 37 iyileşme ve 122 eşit sonuç alındı. 1.230 eski sonuç yeni okuyucuyla doğrulandı. 38/38, 23 Aralık sürümünün korunmuş kabulüdür. Yeni tam seri yapılmadı. Varsayılan A, üretim NO-GO.
+
 25 Aralık 2026. [Yerel başlatma kararı ve kanıt indeksi](program/AMI_LOCAL_RUNTIME.md) ile arayüz, API ve yalıtılmış Worker aynı `ami1` kaynağına bağlandı. Kayıtlı 250.000 parçalık sonuç yeniden hesaplanmadan açıldı. Gerçek 40 parçalık iş ve dışa aktarımlar doğrulandı. Özgün 38/38 kaydı korundu. Uzun seri tekrarlanmadı. A varsayılan, üretim NO-GO.
 
 23 Aralık 2026. [Açık tema, kesim inceleyicisi ve kanıt indeksi](program/UI_CUTTING_WORKSPACE.md) ile talep, sonuç, gezinme ve stok görünümleri güncellendi. Yerel derleme, API sözleşmesi, kod denetimi ve 54 birim testi geçti. Türkçe ek kontrolde 15 sayfa ve 14 genişlikte taşma ya da kırpılmış ölçü görülmedi. Sentetik tarayıcı kontrolleri gerçek kimlik sağlayıcısını kapsamaz. Motorun 38/38 arşiv sonucu ve üretim NO-GO kararı korundu.

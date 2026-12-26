@@ -78,6 +78,7 @@ fi
       tests/test_organization_entitlements.py tests/test_staging_gates.py tests/test_soak_reliability.py \
       tests/test_managed_jobs.py tests/test_large_job_http.py tests/test_cloud_run_wire.py \
       tests/test_task021.py tests/test_task021_r.py tests/test_task021_r2.py tests/test_task021_worker.py \
+      tests/test_complementary_fill.py tests/test_stock_units.py \
       -q --tb=short -o cache_dir=/tmp/linearopt-pytest-cache \
       --junitxml="$RUNNER_TEMP/backend-other.xml" || test_status=$?
     /tmp/linearopt-ci-python/bin/python - << "PYTHON"

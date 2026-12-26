@@ -459,7 +459,7 @@ def test_multi_lot_worker_manifest_and_replayed_partial_runs(api, cancel):
     assert not valid_inventory(doc)
 
 
-def workbook(*, formula=False, extra=None, target="worksheets/sheet1.xml"):
+def workbook(*, formula=False, extra=None, target="worksheets/sheet1.xml", length="21.25", kind="n", quantity="3"):
     files = {
         "xl/workbook.xml": (
             '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
@@ -476,8 +476,8 @@ def workbook(*, formula=False, extra=None, target="worksheets/sheet1.xml"):
             '<c r="B1" t="inlineStr"><is><t>length_mm</t></is></c>'
             '<c r="C1" t="inlineStr"><is><t>quantity</t></is></c></row>'
             '<row r="2"><c r="A2" t="inlineStr"><is><t>P-A</t></is></c>'
-            '<c r="B2">' + ('<f>2+3</f>' if formula else '') + '<v>21.25</v></c>'
-            '<c r="C2"><v>3</v></c></row></sheetData></worksheet>'
+            f'<c r="B2" t="{kind}">' + ('<f>2+3</f>' if formula else '') + f'<v>{length}</v></c>'
+            f'<c r="C2"><v>{quantity}</v></c></row></sheetData></worksheet>'
         ),
     }
     stream = BytesIO()
@@ -509,6 +509,21 @@ def test_import_preview_xlsx_refuses_formulas_and_oversized_archive(api):
     for bad in (workbook(formula=True), workbook(extra={"padding.xml": "0" * 400_000}),
                 workbook(target="../../private.xml"), workbook(extra={"xl/vbaProject.bin": "macro"}), b"not a workbook"):
         assert upload(api, "xlsx", bad).status_code == 422
+
+
+def test_xlsx_numeric_length_requires_exact_roundtrip_and_whole_hundredths(api):
+    for value in ("987.0599999999999", "969.6900000000001", "0.10000000000000001"):
+        result = upload(api, "xlsx", workbook(length=value), locale="tr").json()
+        assert result["issues"] == []
+        assert result["rows"][0]["length_mm"] == str(float(value))
+        assert float(result["rows"][0]["length_mm"]) == float(value)
+    for data in [workbook(length="987.0599999999998"), workbook(length="20.001"),
+                 workbook(length="1.0000000000000001"), workbook(length="987.0599999999999", kind="str"),
+                 workbook(quantity="2.9999999999999999")]:
+        result = upload(api, "xlsx", data, locale="en").json()
+        assert result["rows"] == [] and result["issues"] == [{"line": 2, "code": "quantity_or_length"}]
+    result = upload(api, "csv", b"code,length_mm,quantity\nA,987.0599999999999,1", locale="en").json()
+    assert result["rows"] == [] and result["issues"] == [{"line": 2, "code": "quantity_or_length"}]
 
 
 def test_signed_sandbox_reorders_events_and_cannot_change_entitlements(api, monkeypatch):

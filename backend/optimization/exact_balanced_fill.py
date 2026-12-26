@@ -5,8 +5,8 @@ bundles of equal load are interchangeable on a bar. Transport equal totals
 across complementary loads without expanding any repetitions. This is a
 restricted primal search. Failure has no proof authority.
 """
-from bisect import bisect_left, bisect_right
-from collections import defaultdict
+from bisect import bisect_left, bisect_right, insort
+from collections import Counter, defaultdict
 from hashlib import sha256
 from itertools import combinations
 from math import comb, gcd
@@ -296,7 +296,13 @@ def _partition(parts, ids, capacity, slots, tick, *, target=None, stats=None, fi
                 entries += size
         del index
         if all(offers):
-            found = cover(available, bars)
+            # A dense join can leave very few choices after the first rows.
+            # Recompute the least-supported code on the remaining incidence
+            # matrix, rather than branching on its original degree.
+            if live and entries >= 4 * len(ids):
+                found = _live_cover(ids, weights, offers, bars, reach, tick)
+            else:
+                found = cover(available, bars)
             if found:
                 return found
     return None
@@ -354,6 +360,138 @@ def _residual(cp, rows):
             if demand[i] < 0:
                 raise ValueError("class_demand")
     return plan, demand, quota
+
+
+def _repeat_rows(parts, ids, capacity, max_pieces, tick):
+    """Pack outstanding quantities without making one object per physical bar.
+
+    Start with the longest item, reserving space for a completion of the
+    target cardinality. If that fails, fill what fits. Temporary removals
+    enforce actual demand even when a code occurs several times on one bar.
+    """
+    active = sorted((parts[i]["w"], i) for i in ids)
+    left = {i: parts[i]["d"] for i in ids}
+    while active:
+        tick()
+        weight, _ = active[-1]
+        if weight > capacity:
+            raise Stop("oversize")
+        slots = min(max_pieces, 1 + (capacity - weight) // active[0][0])
+        counts = Counter()
+        free = capacity
+        for pos in range(slots):
+            tick()
+            if not active:
+                break
+            limit = free if not pos else free - (slots - pos - 1) * active[0][0]
+            end = bisect_right(active, (limit, len(parts)))
+            if not end:
+                end = bisect_right(active, (free, len(parts)))
+            if not end:
+                break
+            weight, i = active[end - 1]
+            counts[i] += 1
+            free -= weight
+            if counts[i] == left[i]:
+                active.pop(end - 1)
+        repeat = min(left[i] // count for i, count in counts.items())
+        for i, count in counts.items():
+            width = parts[i]["w"]
+            if left[i] > count:
+                active.pop(bisect_left(active, (width, i)))
+            left[i] -= count * repeat
+            if left[i]:
+                insort(active, (width, i))
+        yield tuple(sorted(counts.items())), repeat
+
+
+def complementary(cp, deadline, is_cancelled, stats):
+    """Propose a sparse count-first plan. The Hub alone admits a verified win.
+
+    Equal-demand codes can be partitioned once and repeated together.
+    For b rows an equal padded load is sum(w)/b, which can be strictly
+    smaller than C. It is a search target only. Actual C, kerf and trims
+    are untouched. Unmatched classes can share bars across demands.
+    """
+    if cp["objectives"][0] != "stock_count" or not cp["parts"]:
+        return None
+    parts = cp["parts"]
+    available = defaultdict(list)
+    for j, stock in enumerate(cp["stocks"]):
+        if stock["avail"] != 0:
+            available[stock["material"]].append(j)
+    groups = defaultdict(list)
+    for i, part in enumerate(parts):
+        options = available[part["material"]]
+        if len(options) != 1:
+            return None  # Leave purchasing choices to the existing portfolio.
+        groups[options[0], part["d"]].append(i)
+    budget = Budget(deadline, MAX_WORK)
+    stats.update(classes=len(groups), covered=0, residual_codes=0)
+
+    def tick():
+        budget.tick()
+        if budget.work % 512 == 0 and is_cancelled():
+            raise Stop("cancelled")
+
+    def class_tick():
+        tick()
+        if budget.work > class_end:
+            raise Stop("class_limit")
+
+    try:
+        if is_cancelled():
+            raise Stop("cancelled")
+        rows = Counter()
+        rest = defaultdict(list)
+        max_pieces = cp["constraints"].get("max_pieces_per_pattern", 10**18)
+        for (j, demand), ids in groups.items():
+            tick()
+            n = len(ids)
+            cap = cp["stocks"][j]["C"]
+            slots = min(max_pieces, cap // parts[ids[-1]]["w"])
+            volume = sum(parts[i]["w"] for i in ids)
+            if not slots or parts[ids[0]]["w"] > cap:
+                raise Stop("oversize")
+            bars = max(-(-volume // cap), -(-n // slots))
+            target, remainder = divmod(volume, bars)
+            found = None
+            # Reserve work for the other classes and the mixed-demand tail.
+            class_end = min(budget.work + budget.limit // 4,
+                            budget.limit - max(4 * len(parts), budget.limit // 16))
+            if (1 < n <= 128 and bars < n <= bars * (MAX_BUNDLE + 2)
+                    and class_end > budget.work and (bars > 1 or n >= slots)):
+                try:
+                    if not remainder:
+                        found = _partition(parts, ids, target, slots, class_tick,
+                                           fixed=n == bars * slots, live=True, bounded_join=True)
+                    if not found and volume < bars * cap:
+                        found = _stream(parts, ids, cap, slots, bars, class_tick)
+                except Stop as exc:
+                    if str(exc) not in ("class_limit", "storage_limit"):
+                        raise
+            if found:
+                stats["covered"] += 1
+                for group in found:
+                    rows[j, tuple((i, 1) for i in sorted(group))] += demand
+            else:
+                rest[j].extend(ids)
+                stats["residual_codes"] += n
+        for j, ids in rest.items():
+            for pairs, q in _repeat_rows(parts, ids, cp["stocks"][j]["C"], max_pieces, tick):
+                rows[j, pairs] += q
+        tick()
+        plan, left, _ = _residual(cp, [(j, pairs, q) for (j, pairs), q in rows.items()])
+        if any(left) or is_cancelled():
+            raise Stop("incomplete")
+        tick()
+        stats.update(stop="complete", rows=len(rows))
+        return plan
+    except (Stop, MemoryError, ValueError) as exc:
+        stats["stop"] = str(exc) if isinstance(exc, Stop) else "resource_or_admission"
+        return None
+    finally:
+        stats["work"] = budget.work
 
 
 def _portfolio(cp, budget, tick, stats, live=False, bounded_join=False):

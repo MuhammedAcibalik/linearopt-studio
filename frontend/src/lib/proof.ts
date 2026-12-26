@@ -84,5 +84,9 @@ export function proofView(result: JobResult, financial: boolean) {
       } else add(objective, normalized(objective, lower), prefix);
     }
   }
-  return { rows, levels: inconsistent ? 0 : levels, inconsistent, bounds: inconsistent ? [] : bounds };
+  // A bound on the proven face supersedes a weaker unconditional one
+  // for the same objective. Validate both before choosing what to show.
+  const effective = bounds.filter(bound => bound.prefix || !bounds.some(other =>
+    other.prefix && other.key === bound.key && other.gap <= bound.gap));
+  return { rows, levels: inconsistent ? 0 : levels, inconsistent, bounds: inconsistent ? [] : effective };
 }

@@ -1,6 +1,7 @@
 import type { JobResult } from "@/types/api";
 import { describe, expect, it, test } from "vitest";
 import { displayBounds, proofView } from "./proof";
+import { uiLabel } from "./i18n";
 import type { BoundsInfo } from "@/types/api";
 
 test("maximization bounds reverse order and sign into physical units", () => {
@@ -96,6 +97,24 @@ describe("published proof presentation", () => {
     expect(proofView(stock, false)).toMatchObject({ levels: 3, rows: [{ key: "material_cost", restricted: true },
       { key: "stock_count" }, { key: "total_stock_length" }, { key: "scrap_length" }, { key: "distinct_patterns" }], bounds: [] });
     expect(proofView(stock, false).rows[0]?.value).toBeUndefined();
+  });
+
+  it("uses the fixed-count scrap bound only after checking all published bounds", () => {
+    const result = witness([
+      { key: "stock_count", value: 12, proven: true },
+      { key: "scrap_length", value: 350, proven: true },
+    ], 2, {
+      certified_bounds: { stock_count: 12, scrap_length: 0 },
+      certification: { version: "lo-certifier/1.1", levels_proven: 2, guarantee: "independent_global",
+        conditional_bounds: [{ objective: "scrap_length", lower: 350, prefix: [12] }] },
+    });
+    expect(proofView(result, false)).toMatchObject({ levels: 2, inconsistent: false, bounds: [
+      { key: "stock_count", gap: 0 }, { key: "scrap_length", gap: 0, prefix: [12] },
+    ] });
+    expect(uiLabel("tr", "saturated_stock_units")).toContain("kullanılabilir artık");
+    expect(uiLabel("en", "saturated_stock_units")).toContain("reusable remnant");
+    result.certified_bounds!.scrap_length = 351;
+    expect(proofView(result, false)).toMatchObject({ levels: 0, inconsistent: true, bounds: [] });
   });
 
   it("keeps max remnant in the physical direction and omits a percent", () => {

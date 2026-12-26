@@ -98,6 +98,46 @@ def _batch_columns(widths, capacity, dual, seen, deadline):
                 yield column, list(entries.items())
 
 
+def _recover_pricing(cp, dual, seen, deadline):
+    """One bounded diversification pass after an inconclusive knapsack.
+
+    Reduced gains can add columns to this restricted master only. They
+    cannot certify the dual or replace the independent pricing bound.
+    """
+    from . import exact_balanced_fill
+
+    parts, stock = cp["parts"], cp["stocks"][0]
+    width = len(parts)
+    remaining = min(1024, 1_250_000 // width)
+    added = set()
+    plan = exact_balanced_fill.complementary(cp, deadline, lambda: False, {})
+    if plan:
+        for j, pairs, _ in plan.rows:
+            if time.monotonic() >= deadline or not remaining:
+                return
+            if fsum(dual[i] * n for i, n in pairs) <= 1.000000001:
+                continue
+            row = [0] * width
+            for i, n in pairs:
+                row[i] = n
+            col = (j, tuple(row))
+            if col not in seen and col not in added:
+                added.add(col)
+                yield col, pairs
+                remaining -= 1
+    # Also price repeated prefixes with a two-item completion. The fast
+    # prefix lookup assumes that no individual demand binds on one bar.
+    if (remaining and time.monotonic() < deadline
+            and all(p["d"] >= stock["C"] // p["w"] for p in parts)):
+        for col, entries in _batch_columns([p["w"] for p in parts], stock["C"], dual, seen, deadline):
+            if col not in added:
+                added.add(col)
+                yield col, entries
+                remaining -= 1
+                if not remaining:
+                    return
+
+
 def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapshots=None, quotas=False, fast_pool=False, staged=False):
     """Incremental restricted LP: append columns and retain the simplex basis.
 
@@ -207,6 +247,7 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
         stats["seed_digest"] = hashlib.sha256(repr(seed_columns).encode()).hexdigest()
         stats["pricing_exit"] = "round_limit"
         stats["native_lp"] = []
+    recovered = False
     for _ in range(work_rounds or MAX_ITER):
         remaining = deadline - time.monotonic()
         if remaining <= 0.001:
@@ -299,6 +340,18 @@ def _cg(cp, kind, deadline, stats, seed_columns=(), *, work_rounds=None, snapsho
                 if closure and staged:
                     stats["pricing_exit"] = "partial_scan"
                 break
+        if (not pending and complete and not recovered and not work_rounds and not staged
+                and stats.get("inexact_prices", 0) > inexact_before and kind == "stock_count"
+                and cp["objectives"][0] == kind and len(stocks) == 1 and stocks[0]["avail"] is None
+                and not cp["constraints"] and all(p["material"] == stocks[0]["material"] for p in parts)):
+            from .primal import needs_sparse
+
+            slots = stocks[0]["C"] // min(p["w"] for p in parts)
+            if needs_sparse(cp) and slots and obj > sum(p["d"] for p in parts) / slots + 1e-8:
+                recovered = True
+                end = min(deadline, time.monotonic() + .5)
+                pending.extend(_recover_pricing(cp, y, seen, end))
+                stats["recovery_columns"] = len(pending)
         if not pending:
             if closure and staged:
                 stats["pricing_exit"] = "no_new_column"

@@ -301,6 +301,7 @@ const TR_LABELS: Record<string, string> & Record<OptimizationMode | OrgRole | Pl
   "objective recomputation": "Hedeflerin yeniden hesaplanması",
   "lossless aggregation and infeasibility screening": "Girdi birleştiriliyor ve çözülebilirlik kontrol ediliyor",
   "verified constructive incumbent": "İlk uygun plan doğrulandı",
+  "verified sparse patterns": "İyileştirilmiş kesim desenleri doğrulandı",
   constructive: "Kurucu yöntem",
   "verified deterministic local improvement": "İyileştirilmiş plan doğrulandı",
   "improved independently verified plan": "Daha iyi plan bağımsız olarak doğrulandı",
@@ -320,6 +321,11 @@ const TR_LABELS: Record<string, string> & Record<OptimizationMode | OrgRole | Pl
 };
 
 export function uiLabel(lang: Lang, value: string): string {
+  if (value === "saturated_stock_units") {
+    return lang === "tr"
+      ? "En az çubuk sayısı kanıtlandı. Bu sayıda çubukla kullanılabilir artık kalamaz. Bu nedenle fire de en düşük değerdedir."
+      : "The minimum bar count is proven. At that count no reusable remnant is possible, so non-recoverable scrap is also minimal.";
+  }
   if (lang !== "tr") return value;
   const key = value.toLowerCase();
   return Object.hasOwn(TR_LABELS, key) ? TR_LABELS[key] ?? value : value;
