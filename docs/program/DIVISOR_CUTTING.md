@@ -20,6 +20,14 @@ Excel'deki 2.000 kod, boy, malzeme ve adet ile kayıtlı işin kanonik girdisi e
 4. [Hub](../../backend/optimization/hub.py) bu yoldan sadece fiziksel denetimi geçen seyrek planı kabul eder. Çözücü kanıtı veya alt sınırı taşıyan adayları reddeder. [Bağımsız denetçi](../../backend/optimization/stock_unit_proof.py) özgün parçalardan bölme ve kalanla puanları tekrar çıkarır. En az q + 1 puanın çubuğa sığmadığını dinamik programlamayla ayrıca kontrol eder. [Kanıt okuyucu](../../backend/optimization/certification.py) sayı ve sonraki koşullu hedefi ayrı doğrular. Eski biçimler korunur.
 5. Sınırlı arama en çok 64 grup, desen sayımında 4.096 sütun ve 24 konum, 600.000 işlem adımı ve en fazla 4 saniyelik yerel süre kullanır. Hiçbir sınıra ulaşılması imkânsızlık kanıtı oluşturmaz. Sabit sürede her siparişin optimumunu bulma garantisi yoktur. Bütün hedefler kanıtlanmadığında geçerli planın durumu `FEASIBLE_NOT_PROVEN` olarak kalır.
 
+## Tam bölünmeyen talepler
+
+Rastgele seçilen 1–16 parçayı ekleyip çıkaran 32 siparişte ilk sürüm 9 kez alt sınıra ulaştı. Diğer 23 siparişte kısmen dolu desenler de sayılınca sütun sınırı aşıldı veya özgün boylar yerleşmedi. Toplam puan b çubukta en fazla b q iken sipariş s puan eksikse, s çubuğa q − 1 puan yerleştirmeyi deneyip kalan çubukları tam puanla çözmek desen sayısını azaltır. Bu seçim mümkün olmadığında genel arama korunur.
+
+İlk denemede kısa çubukları teker teker seçmek 32 işte çubuk sayısını doğruladı. Ek altı sentetik siparişten birinde 0,11 mm gereksiz fire bıraktı. İkisinde alt sınır gevşek kaldı. Yeni kısıtlı tamsayılı model bu çubukların tümünün desenlerini ve gerçek talep içinden en kısa parçaları birlikte seçiyor. Parçalar yalnızca bir kez kullanılıyor. Son plan özgün talep, kesimler, malzeme, stok ve parça kotasıyla tekrar denetleniyor.
+
+[Koşullu kanıt](../CANONICAL_OPTIMIZATION_MODEL.md#positive-unit-deficit) bu seçimi varsaymıyor. Tam puanlı bir çubukta kullanılabilir artık olamayacağı kesinleşirse, yeniden kullanılabilir artık veren çubuk sayısı en çok s olur. Daha az çubuk için dinamik programlama ile üst sınır hesaplanır. Tam s çubuk için denetçi puanların tüm tamsayı ayrışımlarını ve gerçek adetleri bağımsız değerlendirir. Ölçek 24'ü veya arama 40.000 adımı aşarsa eksik sayım atılır ve yalnızca güvenli genel üst sınır korunur. Sonuç kanıtla eşleşmedikçe ilgili hedef kesinleşmez.
+
 ## Aynı girdide karşılaştırma
 
 Her ölçümde yeni Linux kapsayıcısı, 4 CPU, 3.840 MiB, Python 3.11.17, HiGHS 1.15.1, tek iş parçacıklı BLAS ve `hub.run(cp, mode="exact", time_limit=60)` kullanıldı. Süreler saniye, tepe bellek cgroup v2 bayt değeridir. Süre sınırı dışındaki doğrulama ve kapanış toplam süreye dahildir. Tam kanıt süresi olarak Hub'ın kanıtla döndüğü an kaydedildi.
@@ -27,16 +35,18 @@ Her ölçümde yeni Linux kapsayıcısı, 4 CPU, 3.840 MiB, Python 3.11.17, HiGH
 | Sürüm | İlk plan | En iyi plan | Tam kanıt | Toplam | Çubuk / alt sınır | Fark | Tepe bellek | Çökme |
 | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |
 | `08e477d` | 1,2935 | 1,5096 | Açık | 62,0727 | 2.105 / 2.080 | 25 | 554.065.920 | 0 |
-| Yeni arama | 1,2822 | 2,9862 | 3,0772 | 3,0772 | 2.101 / 2.101 | 0 | 343.121.920 | 0 |
+| Yeni arama | 1,2616 | 2,8754 | 2,9557 | 2,9557 | 2.101 / 2.101 | 0 | 341.061.632 | 0 |
 
-İki ek kesin koşu 3,1983 ve 3,1495 saniye, hızlı koşu 3,1687 saniye, uyarlanabilir koşu 3,7020 saniye sürdü. Beş fiziksel plan bayt düzeyinde aynıydı. Diğer motorlar kanıt elde edilince durdu. Önceki 7.103 parçalık sipariş ayrıca 4,9889 saniyede iki hedefte kanıtlı 1.999 çubuk verdi. Bunlar yerel tekil ölçümlerdir.
+İki ek kesin koşu 3,0139 ve 2,9519 saniye, hızlı koşu 2,9506 saniye, uyarlanabilir koşu 3,3308 saniye sürdü. Beş fiziksel plan bayt düzeyinde aynıydı. Diğer motorlar kanıt elde edilince durdu. Önceki 7.103 parçalık sipariş ayrıca 4,4908 saniyede iki hedefte kanıtlı 1.999 çubuk verdi. Bunlar yerel tekil ölçümlerdir.
 
 ## Test kanıtları
 
-- Yalıtılmış gerçek Excel, API, Worker, MongoDB ve CSV testi 1/1 geçti. İçe aktarılan 2.000 satırda sıfır hata, iş oluşturma HTTP 201, saklanan durum `GLOBAL_OPTIMAL`, Hub süresi 3,2879 saniye, yetkisiz diğer kiracı HTTP 404. İndirilen CSV toplam 8.221 parçayla eşleşti. Ayrıca çubuk bazında ayrı CSV tekrar okunup bütün boylar, adetler, malzemeler, testere kayıpları ve her satırın boy dengesi denetlendi. Müşteri dosyası, plan ve geçici test altyapısı Git dışında tutuldu.
+- Yalıtılmış gerçek Excel, API, Worker, MongoDB ve CSV testi 1/1 geçti. İçe aktarılan 2.000 satırda sıfır hata, iş oluşturma HTTP 201, saklanan durum `GLOBAL_OPTIMAL`, Hub süresi 3,1125 saniye, yetkisiz diğer kiracı HTTP 404. İndirilen CSV toplam 8.221 parçayla eşleşti. Ayrıca çubuk bazında ayrı CSV tekrar okunup bütün boylar, adetler, malzemeler, testere kayıpları ve her satırın boy dengesi denetlendi. Müşteri dosyası, plan ve geçici test altyapısı Git dışında tutuldu.
 - 21 türev ve 28 bağımsız üretilmiş işte HiGHS adayı, Hub fiziksel denetimi ve iki hedefin bağımsız kanıtı 49/49 geçti. Bu grup doğrudan çözücü ve kanıt katmanlarını çalıştırdı. Sonlu stok, beş veya altı parça kotası, 29 kat talep, farklı tıraş ve testere, üç kat uzunluk, 0,01–0,02 mm sapma, karıştırılmış kodlar ve artırılmış siparişler sınandı. En büyük örnek 238.409 parça için 60.929 çubuk gerektirdi. Bağımsız örnekler 5–64 arasında 28 farklı ölçek kullandı.
-- [Kalıcı testler](../../backend/tests/test_divisor_fill.py) sentetik siparişler, aynı puandaki fiziksel farklar, akış, sıfır puan, tam bölünme, doymayan talep, yeniden kullanım eşiği, kota, stok, süre, bozuk kanıt ve eksik planları kapsar. 120 küçük siparişte 22 ölçeğin kabul edilen sınırları tüm olası yerleştirmeleri araştıran bağımsız referansla karşılaştırılır.
-- 4 CPU, 9 GiB ve geçici MongoDB ile aşağıdaki 12 dosyada 151,47 saniyede 11.065 test geçti, 5.942 test atlandı, sıfır hata ve iki Starlette test istemcisi uyarısı alındı. 5.934 atlama hedef veya kısıt uyumsuzluğu, 8 atlama desteklenmeyen hedef nedeniyledir. Excel testi ayrıca tek Starlette uyarısıyla geçti.
+- Düzensiz 32 siparişin 32'sinde de fiziksel plan ve iki hedefin alt sınırları eşleşti. 2.096–2.106 çubuk aralığında sonuçlar alındı. Bunlardan dördü tam Hub üzerinden 2.101, 2.102, 2.101 ve 2.105 çubuk için de bağımsız kanıtla tamamlandı. Altı ek sentetik siparişin altısında da çubuk sayısı, fire ve kullanılabilir artık kanıtlandı.
+- Bağımsız ek denetimde 10 mm stok, 1–10 mm boylardan tüm 1–4 parçalık çoklu kümeler, 0 veya 1 mm testere payı ve beş farklı yeniden kullanım eşiğiyle 10.000 sipariş üretildi. Her yerleşim doğrudan denenerek 1–12 ölçeklerinde 120.000 karşılaştırma yapıldı. 1.490 tümü sıfır puanlı ölçek reddedildi. Kabul edilen 118.510 sayı sınırı, 9.659 tam puanlı ve 75.051 eksik puanlı koşullu sınırda gerçek minimumu aşan değer bulunmadı. Bu kontrol çözücü hızını veya her siparişte optimuma ulaşmasını ölçmez.
+- [Kalıcı testler](../../backend/tests/test_divisor_fill.py) sentetik siparişler, aynı puandaki fiziksel farklar, akış, sıfır puan, tam bölünme, doymayan talep, yeniden kullanım eşiği, kota, stok, süre, bozuk kanıt ve eksik planları kapsar. Kanıt araması bütçesi dolduğunda daha güçlü değerin reddedilmesi de sınanır. 120 küçük siparişte 22 ölçeğin kabul edilen sınırları tüm olası yerleştirmeleri araştıran bağımsız referansla karşılaştırılır.
+- 4 CPU, 9 GiB ve geçici MongoDB ile aşağıdaki 12 dosyada 143,63 saniyede 11.071 test geçti, 5.942 test atlandı, sıfır hata ve iki Starlette test istemcisi uyarısı alındı. 5.934 atlama hedef veya kısıt uyumsuzluğu, 8 atlama desteklenmeyen hedef nedeniyledir. Geçici MongoDB'nin test için gereken 27018 yerine 27017 bağlantı noktasında açıldığı bir denemede Excel testi kurulum hatası verdi. Etkilenen koşu durduruldu, yalıtılmış MongoDB doğru bağlantı noktasıyla başlatıldı ve iki çalışma da tekrarlandı. Excel testi ayrıca tek Starlette uyarısıyla geçti.
 
 ```sh
 cd backend
@@ -48,4 +58,4 @@ RUN_FULL_EXACT_PORTFOLIO=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=/
   tests/test_performance_algorithms.py tests/test_exact_program_integration.py tests/test_divisor_fill.py
 ```
 
-Sonraki kabul serisi, birden çok stok boyu ve toplam puanın alt sınırı tam doldurmadığı işlerde kanıt farkını izlemelidir. Uzun üretim kabul serisi çalıştırılmadı. Üretim kararı değişmedi.
+Sonraki kabul serisi, birden çok stok boyu ve daha yüksek ölçekli kısmi doluluklarda kanıt farkını izlemelidir. Uzun üretim kabul serisi çalıştırılmadı. Üretim kararı değişmedi.

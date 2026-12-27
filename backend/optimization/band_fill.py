@@ -115,7 +115,7 @@ def _multiplicities(columns, demand, tick):
     return None
 
 
-def assign_lots(cp, j, groups, batch, averages, tick):
+def assign_lots(cp, j, groups, batch, averages, tick, *, reserved=()):
     """Pair the longest lots with the shortest other loads, splitting only at lot ends.
 
     For two slots of a group, opposite sorting minimizes the larger combined
@@ -128,6 +128,11 @@ def assign_lots(cp, j, groups, batch, averages, tick):
     weights = [p["w"] for p in parts] + [round(x) for x in averages]
     group_of = [g for g, ids in enumerate(groups) for _ in ids] + list(range(len(groups)))
     lots = [Counter({i: parts[i]["d"] for i in ids}) for ids in groups]
+    for pairs in reserved:
+        for i, n in pairs:
+            lots[group_of[i]][i] -= n
+            if lots[group_of[i]][i] < 0:
+                raise Stop("reserved_lot")
     rows = [(tuple(width + g for g, n in enumerate(shape) for _ in range(n)), repeat)
             for shape, repeat in batch]
     for _ in range(4):
@@ -160,7 +165,7 @@ def assign_lots(cp, j, groups, batch, averages, tick):
                             ids.pop()
                 rows = other
         if all(sum(weights[i] for i in row) <= cap for row, _ in rows):
-            merged = Counter()
+            merged = Counter(reserved)
             for row, repeat in rows:
                 tick()
                 merged[tuple(sorted(Counter(row).items()))] += repeat

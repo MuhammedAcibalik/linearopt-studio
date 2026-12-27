@@ -877,6 +877,7 @@ def _assess_checked(cp, checked, key):
                           "stock-slack-prefix/v1": "fixed_stock_count_relaxation",
                           stock_unit_proof.PREFIX: "saturated_stock_units",
                           stock_unit_proof.DIVISOR_PREFIX: "saturated_stock_units",
+                          stock_unit_proof.DIVISOR_REMAINDER: "fixed_stock_count_relaxation",
                           "purchase-prefix/v1": "fixed_purchase_objective_relaxation",
                           "affine-purchase-prefix/v1": "affine_fixed_cost_inventory",
                           "residual-prefix/v1": "residual_fixed_face",
@@ -931,31 +932,24 @@ def _extend_stock_prefix(cp, certificates, key, assessment, deadline, is_cancell
         if objective not in CONDITIONAL_OBJECTIVES:
             break
         try:
-            assignment = None
-            if objective in ("scrap_length", "reusable_remnant"):
-                for unit in certificates:
-                    if unit["format"] in stock_unit_proof.PREFIX_BY_COUNT and unit["value"] == prefix[0]:
-                        _, assignment = stock_unit_proof.limits(
-                            cp, unit["scale"], lambda: _check_conditional(deadline, is_cancelled), kind=unit["format"])
-                        if assignment is not None:
-                            break
-            if assignment is not None:
-                value = assignment[objective]
-            else:
-                value = _stock_prefix_lower(cp, prefix, objective, lambda: _check_conditional(deadline, is_cancelled))
-            slack = _stock_slack_lower(cp, prefix, objective) if assignment is None else None
-            use_slack = slack is not None and (value is None or slack > value)
-            if use_slack:
-                value = slack
+            def checkpoint():
+                _check_conditional(deadline, is_cancelled)
+
+            kind, scale, value = stock_unit_proof.prefix_bound(cp, certificates, prefix[0], objective, checkpoint)
+            if value is None or kind == stock_unit_proof.DIVISOR_REMAINDER:
+                basic = _stock_prefix_lower(cp, prefix, objective, checkpoint)
+                if basic is not None and (value is None or basic > value):
+                    kind, value = "stock-prefix/v1", basic
+                slack = _stock_slack_lower(cp, prefix, objective)
+                if slack is not None and (value is None or slack > value):
+                    kind, value = "stock-slack-prefix/v1", slack
             previous = assessment["unconditional_bounds"].get(objective)
             if value is None or (previous is not None and value <= previous):
                 break
-            candidate = {"format": "stock-prefix/v1", "canonical_hash": cp["hash"],
+            candidate = {"format": kind, "canonical_hash": cp["hash"],
                          "prefix": prefix, "objective": objective, "value": value}
-            if assignment is not None:
-                candidate.update(format=stock_unit_proof.PREFIX_BY_COUNT[unit["format"]], scale=unit["scale"])
-            elif use_slack:
-                candidate["format"] = "stock-slack-prefix/v1"
+            if kind in stock_unit_proof.PREFIXES:
+                candidate["scale"] = scale
             checked = evaluate_certificates(cp, certificates + [candidate], key, deadline, is_cancelled)
         except Uncertified as exc:
             return assessment, str(exc)

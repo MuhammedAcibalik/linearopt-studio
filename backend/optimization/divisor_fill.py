@@ -91,7 +91,7 @@ def _columns(low, prices, demand, cap, quota, goal, tick):
     return columns
 
 
-def _solve(rhs, matrix, costs, bars, budget):
+def _solve(rhs, matrix, costs, upper, budget):
     """Solve sparse equalities, then replay every equation in integer arithmetic."""
     import highspy
 
@@ -114,7 +114,7 @@ def _solve(rhs, matrix, costs, bars, budget):
     ok = highspy.HighsStatus.kOk
     if (
         h.addRows(len(rhs), rhs, rhs, 0, [], [], []) != ok
-        or h.addCols(m, costs, [0.0] * m, [bars] * m, len(values), starts, indexes, values) != ok
+        or h.addCols(m, costs, [0.0] * m, upper, len(values), starts, indexes, values) != ok
         or h.changeColsIntegrality(m, list(range(m)), [1] * m) != ok
     ):
         return None
@@ -125,7 +125,7 @@ def _solve(rhs, matrix, costs, bars, budget):
     if not solution.value_valid:
         return None
     repeats = [round(x) for x in solution.col_value]
-    if len(repeats) != m or min(repeats) < 0 or max(repeats) > bars:
+    if len(repeats) != m or any(not 0 <= x <= u for x, u in zip(repeats, upper)):
         return None
     sums = [0] * len(rhs)
     for col, r in zip(matrix, repeats):
@@ -143,7 +143,7 @@ def _master(columns, demand, high, cap, bars, budget):
         row = [(i, n) for i, n in enumerate(column) if n]
         costs.append(max(0, sum(high[i] * n for i, n in row) - cap))
         matrix.append([*row, (len(demand), 1)])
-    repeats = _solve([*demand, bars], matrix, costs, bars, budget)
+    repeats = _solve([*demand, bars], matrix, costs, [bars] * len(matrix), budget)
     if not repeats:
         return None
     return [(col, r) for col, r in zip(columns, repeats) if r]
@@ -178,7 +178,7 @@ def _flow(prices, demand, goal, quota, budget):
                 col.append((n + end, -1))
             matrix.append(col)
     rhs = [*demand, goal.bars] + [0] * (scale - 1)
-    flow = _solve(rhs, matrix, [0] * len(arcs), goal.bars, budget)
+    flow = _solve(rhs, matrix, [0] * len(arcs), [goal.bars] * len(arcs), budget)
     if not flow:
         return None
     # Merge paths at equal prices. Give longer prefixes the largest remaining
@@ -209,38 +209,113 @@ def _flow(prices, demand, goal, quota, budget):
     return list(batch.items())
 
 
+def _reserve(parts, cap, goal, quota, remaining, budget):
+    """Choose the shortest lots for bars missing one unit each, jointly."""
+    target = goal.scale - 1
+    pools = {}
+    for i, p in enumerate(parts):
+        budget.tick()
+        price = ((goal.scale + 1) * p["w"] - 1) // cap
+        if 0 < price <= target:
+            pools.setdefault(price, []).append(i)
+    if not pools:
+        return None
+    prices = sorted(pools, reverse=True)
+    groups = [pools[u] for u in prices]
+    low = [parts[g[-1]]["w"] for g in groups]
+    demand = [sum(remaining[i] for i in g) for g in groups]
+    shapes = _columns(low, prices, demand, cap, quota, Target(goal.stock, target, goal.slack, 0), budget.tick)
+    if not shapes:
+        return None
+
+    # Per-class usage in the chosen shapes equals the number of original
+    # pieces withdrawn. Price these withdrawals by their true padded loads.
+    m = len(groups)
+    matrix = [[(i, n) for i, n in enumerate(shape) if n] + [(m, 1)] for shape in shapes]
+    costs = [0] * len(shapes)
+    upper = [goal.slack] * len(shapes)
+    for k, ids in enumerate(groups):
+        need = goal.slack * (target // prices[k])
+        for i in reversed(ids):
+            take = min(need, remaining[i])
+            matrix.append([(k, -1)])
+            costs.append(parts[i]["w"])
+            upper.append(take)
+            need -= take
+            if not need:
+                break
+    values = _solve([0] * m + [goal.slack], matrix, costs, upper, budget)
+    if values is None:
+        return None
+
+    # Always take the shortest available originals, even for an interrupted MIP.
+    reserved = []
+    for shape, repetitions in zip(shapes, values):
+        for _ in range(repetitions):
+            budget.tick()
+            row = Counter()
+            for ids, count in zip(groups, shape):
+                while count:
+                    i = ids[-1]
+                    take = min(count, remaining[i])
+                    row[i] += take
+                    count -= take
+                    remaining[i] -= take
+                    if not remaining[i]:
+                        ids.pop()
+            if sum(parts[i]["w"] * n for i, n in row.items()) > cap:
+                return None
+            reserved.append(tuple(sorted(row.items())))
+    return reserved
+
+
+def _pack(cp, goal, quota, remaining, reserved, budget):
+    parts, cap = cp["parts"], cp["stocks"][goal.stock]["C"]
+    previous = None
+    # Start with one group per unit value. Refine by physical width
+    # when sorting the original lots cannot repair the optimistic load.
+    for divisor in (1, 128, 512, 1024):
+        budget.tick()
+        groups, prices = _groups(parts, cap, goal.scale, cap // divisor)
+        if groups == previous:
+            continue
+        previous = groups
+        low = [parts[g[-1]]["w"] for g in groups]
+        high = [parts[g[0]]["w"] for g in groups]
+        demand = [sum(remaining[i] for i in g) for g in groups]
+        if _large_partition(prices, goal):
+            batch = _flow(prices, demand, goal, quota, budget)
+        else:
+            columns = _columns(low, prices, demand, cap, quota, goal, budget.tick)
+            batch = _master(columns, demand, high, cap, goal.bars, budget)
+        if not batch:
+            continue
+        averages = [
+            Fraction(sum(parts[i]["w"] * remaining[i] for i in g), n) if n else 0 for g, n in zip(groups, demand)
+        ]
+        plan = band_fill.assign_lots(cp, goal.stock, groups, batch, averages, budget.tick, reserved=reserved)
+        if plan is not None:
+            return plan
+    return None
+
+
 def propose(cp, goal, end):
     """Refine intervals after failed assignment, preserving original demand."""
     stock = cp["stocks"][goal.stock]
     if stock["avail"] is not None and stock["avail"] < goal.bars:
         return None
-    parts, cap = cp["parts"], stock["C"]
     quota = cp["constraints"].get("max_pieces_per_pattern", MAX_DEPTH)
     budget = Budget(end, 600_000)
-    previous = None
+    demand = [p["d"] for p in cp["parts"]]
     try:
-        # Start with one group per unit value. Refine by physical width
-        # when sorting the original lots cannot repair the optimistic load.
-        for divisor in (1, 128, 512, 1024):
-            budget.tick()
-            groups, prices = _groups(parts, cap, goal.scale, cap // divisor)
-            if groups == previous:
-                continue
-            previous = groups
-            low = [parts[g[-1]]["w"] for g in groups]
-            high = [parts[g[0]]["w"] for g in groups]
-            demand = [sum(parts[i]["d"] for i in g) for g in groups]
-            if _large_partition(prices, goal):
-                batch = _flow(prices, demand, goal, quota, budget)
-            else:
-                columns = _columns(low, prices, demand, cap, quota, goal, budget.tick)
-                batch = _master(columns, demand, high, cap, goal.bars, budget)
-            if not batch:
-                continue
-            averages = [Fraction(sum(parts[i]["w"] * parts[i]["d"] for i in g), n) for g, n in zip(groups, demand)]
-            plan = band_fill.assign_lots(cp, goal.stock, groups, batch, averages, budget.tick)
-            if plan is not None:
-                return plan
+        if 0 < goal.slack < goal.bars and goal.scale <= MAX_DEPTH:
+            remaining = demand.copy()
+            reserved = _reserve(cp["parts"], stock["C"], goal, quota, remaining, budget)
+            if reserved:
+                rest = goal._replace(bars=goal.bars - goal.slack, slack=0)
+                plan = _pack(cp, rest, quota, remaining, reserved, budget)
+                if plan is not None:
+                    return plan
+        return _pack(cp, goal, quota, demand, (), budget)
     except (Stop, ValueError, MemoryError):
         return None
-    return None

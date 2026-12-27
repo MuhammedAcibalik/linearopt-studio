@@ -159,7 +159,7 @@ def limits(cp, scale):
     return stock_unit_proof.limits(cp, scale, lambda: None, kind=stock_unit_proof.DIVISOR_COUNT)
 
 
-def test_unsaturated_order_keeps_unpriced_parts_and_stops_at_count():
+def test_unsaturated_order_keeps_unpriced_parts_and_rejects_saturated_bound():
     raw, bars = order(9, 100)
     smallest = min(raw["parts"], key=lambda p: p["length_mm"])
     if smallest["quantity"] == 1:
@@ -175,6 +175,66 @@ def test_unsaturated_order_keeps_unpriced_parts_and_stops_at_count():
     plan, report, key = hub._evaluate(cp, proposal)
     assert report["valid"] and key[0] == bars
     assert sum(p["counts"].get("tiny", 0) * p["repetitions"] for p in plan["patterns"]) == 2
+
+
+@pytest.mark.parametrize("q, deficit", [(7, 2), (9, 1), (9, 4), (9, 8), (11, 4), (13, 9)])
+def test_reserve_and_prove_finite_demand_on_shorter_bars(q, deficit, monkeypatch):
+    raw, bars = order(q, 360)
+    raw["objectives"] = ["stock_count", "scrap_length", "reusable_remnant"]
+    left = deficit
+    for part in sorted(raw["parts"], key=lambda p: p["length_mm"]):
+        take = min(left, part["quantity"])
+        part["quantity"] -= take
+        left -= take
+        if not left:
+            break
+    raw["parts"] = [p for p in raw["parts"] if p["quantity"]]
+    cp = canonical(raw)
+    before = deepcopy(cp)
+    goal = divisor_fill.target(cp)
+    assert goal.bars == bars and goal.slack == deficit
+    plan = divisor_fill.propose(cp, goal, monotonic() + 3)
+    _, report, key = hub._evaluate(cp, plan)
+    assert cp == before
+    assert report["valid"] and key[0] == bars and key[2] < 0
+    if (q, deficit) == (13, 9):
+        # Picking the cheapest bar in isolation loses eleven length units.
+        assert key[2] == -768522
+    base, proof = certification.stock_units_probe(
+        cp,
+        certification.initial_proof(cp),
+        key,
+        q,
+        monotonic() + 1,
+        lambda: False,
+        kind=stock_unit_proof.DIVISOR_COUNT,
+    )
+    assert proof["levels_proven"] == 3
+    assert certification.evaluate_certificates(cp, proof["certificates"], key)["levels_proven"] == 3
+    witness = proof["certificates"][len(base["certificates"])]
+    assert witness["format"] == stock_unit_proof.DIVISOR_REMAINDER
+    for change in (
+        {"value": witness["value"] - 1},
+        {"prefix": [bars - 1]},
+        {"format": stock_unit_proof.DIVISOR_PREFIX},
+        {"scale": True},
+    ):
+        with pytest.raises(certification.Uncertified):
+            certification.check_certificate(cp, {**witness, **change})
+    if (q, deficit) == (13, 9):
+        monkeypatch.setattr(stock_unit_proof, "MAX_REPLAY_STEPS", 1)
+        with pytest.raises(certification.Uncertified):
+            certification.check_certificate(cp, witness)
+        _, weaker = certification.stock_units_probe(
+            cp,
+            certification.initial_proof(cp),
+            key,
+            q,
+            monotonic() + 1,
+            lambda: False,
+            kind=stock_unit_proof.DIVISOR_COUNT,
+        )
+        assert weaker is None
 
 
 def test_strict_division_zero_prices_and_exact_remnant_boundary():
@@ -225,4 +285,14 @@ def test_divisor_bounds_and_every_tight_suffix_against_exhaustive_assignments():
             if count == key[0] and suffix is not None:
                 assert key[1:] == (suffix["scrap_length"], suffix["reusable_remnant"])
                 checked["suffix"] += 1
+            if count == key[0] and suffix is None:
+                _, bound = stock_unit_proof.limits(
+                    cp, q, lambda: None, kind=stock_unit_proof.DIVISOR_COUNT, remainder=True
+                )
+                if bound is not None:
+                    assert bound["scrap_length"] <= key[1]
+                    assert bound["reusable_remnant"] <= key[2]
+                    checked["partial"] += 1
+                    checked["with_reuse"] += int(bound["reusable_remnant"] < 0)
+    assert checked["partial"] > 100 and checked["with_reuse"] > 20
     assert checked["count"] > 2000 and checked["empty"] and checked["suffix"] > 20

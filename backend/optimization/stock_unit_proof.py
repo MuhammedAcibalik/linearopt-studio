@@ -3,15 +3,128 @@
 No grouping, plan, primal search or floating point arithmetic is trusted.
 A reusable remnant needs W - padded_load >= rmin after the last cut.
 """
+
 COUNT = "stock-units/v1"
 PREFIX = "stock-units-prefix/v1"
 DIVISOR_COUNT = "stock-divisor/v1"
 DIVISOR_PREFIX = "stock-divisor-prefix/v1"
+DIVISOR_REMAINDER = "stock-divisor-remainder/v1"
 PREFIX_BY_COUNT = {COUNT: PREFIX, DIVISOR_COUNT: DIVISOR_PREFIX}
-PREFIXES = tuple(PREFIX_BY_COUNT.values())
+PREFIXES = (*PREFIX_BY_COUNT.values(), DIVISOR_REMAINDER)
 
 
-def limits(cp, scale, checkpoint, *, kind=COUNT):
+# These limits bound replay cost only. Falling back to unbounded loads
+# discards the entire partial enumeration, including its incumbent.
+MAX_REPLAY_SCALE = 24
+MAX_REPLAY_STEPS = 40_000
+
+
+class _Limit(Exception):
+    pass
+
+
+def _finite_load(lots, target, bars, checkpoint):
+    """Least padded load of bars each worth target units, ignoring zero-unit items.
+
+    Generate integer partitions of the target independently of the master.
+    For any multiset of partitions the cheapest feasible class counts use
+    the shortest original pieces, without exceeding any lot's demand.
+    """
+    costs = {}
+    for u, rows in lots.items():
+        if u > target:
+            continue
+        checkpoint()
+        limit = bars * (target // u)
+        prefix = [0]
+        for width, count in sorted(rows):
+            for _ in range(min(count, limit + 1 - len(prefix))):
+                prefix.append(prefix[-1] + width)
+            if len(prefix) > limit:
+                break
+        costs[u] = prefix
+
+    choices = []
+    units = sorted(costs)
+    steps = 0
+
+    def tick():
+        nonlocal steps
+        steps += 1
+        if steps > MAX_REPLAY_STEPS:
+            raise _Limit
+        if not steps % 128:
+            checkpoint()
+
+    def partitions(start, left, row, weight):
+        tick()
+        if not left:
+            choices.append((weight, row))
+            return
+        for i in range(start, len(units)):
+            u = units[i]
+            if u > left:
+                break
+            for n in range(1, min(left // u + 1, len(costs[u]))):
+                partitions(i + 1, left - n * u, row + ((u, n),), weight + costs[u][n])
+
+    partitions(0, target, (), 0)
+    choices.sort()
+    used = [0] * (target + 1)
+    best = None
+
+    def visit(start, left, load):
+        nonlocal best
+        if not left:
+            best = load if best is None else min(best, load)
+            return
+        for i in range(start, len(choices)):
+            tick()
+            least, row = choices[i]
+            # Sorted single-bar minima are lower bounds even if the cheapest
+            # lots have already been consumed by earlier bars.
+            if best is not None and load + left * least >= best:
+                break
+            delta = 0
+            for u, n in row:
+                k = used[u]
+                if k + n >= len(costs[u]):
+                    break
+                delta += costs[u][k + n] - costs[u][k]
+            else:
+                for u, n in row:
+                    used[u] += n
+                visit(i, left - 1, load + delta)
+                for u, n in row:
+                    used[u] -= n
+
+    visit(0, bars, 0)
+    return best
+
+
+def _reusable_limit(lots, usable, scale, slack, bars, minimum, checkpoint):
+    """At most slack bars can yield a reusable end. Each misses at least one unit."""
+    # A bar missing j units has load >= minimum[scale-j]. Relax inventories
+    # for any collection of reusable bars consuming at most t missing units.
+    value = [0]
+    for t in range(1, slack + 1):
+        checkpoint()
+        value.append(max(value[-1], max(usable - minimum[scale - j] + value[t - j] for j in range(1, t + 1))))
+    if scale > MAX_REPLAY_SCALE or slack > bars:
+        return value[-1]
+    # Fewer than slack reusable bars either leave one unit unspent or
+    # include a bar missing at least two. Otherwise each misses exactly one.
+    other = value[slack - 1]
+    for j in range(2, slack + 1):
+        other = max(other, usable - minimum[scale - j] + value[slack - j])
+    try:
+        load = _finite_load(lots, scale - 1, slack, checkpoint)
+    except _Limit:
+        return value[-1]
+    return other if load is None else max(other, slack * usable - load)
+
+
+def limits(cp, scale, checkpoint, *, kind=COUNT, remainder=False):
     if type(scale) is not int or not 1 <= scale <= 64 or cp["objectives"][0] != "stock_count":
         raise ValueError("invalid_stock_scale")
     if kind not in PREFIX_BY_COUNT:
@@ -23,6 +136,7 @@ def limits(cp, scale, checkpoint, *, kind=COUNT):
     cap = stock["C"]
     demand = 0
     lightest = {}
+    lots = {}
     for i, part in enumerate(cp["parts"]):
         if i % 64 == 0:
             checkpoint()
@@ -30,8 +144,8 @@ def limits(cp, scale, checkpoint, *, kind=COUNT):
         if kind == DIVISOR_COUNT:
             # Strictly below (scale + 1) * width / cap, including exact
             # division. Every nonempty feasible bar therefore prices <= scale.
-            whole, remainder = divmod((scale + 1) * width, cap)
-            units = whole - int(remainder == 0)
+            whole, residue = divmod((scale + 1) * width, cap)
+            units = whole - int(residue == 0)
             if units == 0:
                 continue  # Removing zero-price pieces only relaxes minimum load.
         else:
@@ -40,6 +154,8 @@ def limits(cp, scale, checkpoint, *, kind=COUNT):
             raise ValueError("invalid_part_units")
         lightest[units] = min(width, lightest.get(units, width))
         demand += units * part["d"]
+        if remainder:
+            lots.setdefault(units, []).append((width, part["d"]))
 
     # Relax the demand, material and cardinality caps. The least possible
     # load reaching AT LEAST t units satisfies this unbounded recurrence.
@@ -56,10 +172,32 @@ def limits(cp, scale, checkpoint, *, kind=COUNT):
     threshold = cp["rules"]["rmin"]
     # Only equality forces EVERY bar to saturate its unit allowance.
     # At threshold equality the remnant is reusable, so compare strictly.
-    if demand != bars * scale or (threshold and stock["W"] - minimum[scale] >= threshold):
+    slack = bars * scale - demand
+    if bool(slack) != remainder or (remainder and kind != DIVISOR_COUNT):
         return bars, None
+    if threshold and stock["W"] - minimum[scale] >= threshold:
+        return bars, None
+    reuse = _reusable_limit(lots, stock["W"], scale, slack, bars, minimum, checkpoint) if slack and threshold else 0
     loss = bars * stock["L"] - sum(p["l"] * p["d"] for p in cp["parts"])
-    return bars, {"scrap_length": loss, "reusable_remnant": 0}
+    return bars, {"scrap_length": loss - reuse, "reusable_remnant": -reuse}
+
+
+def prefix_bound(cp, certificates, bars, objective, checkpoint):
+    """Select the receipt matching a proved count and its actual unit deficit."""
+    if objective in ("scrap_length", "reusable_remnant"):
+        for unit in certificates:
+            kind = unit["format"]
+            if kind not in PREFIX_BY_COUNT or unit["value"] != bars:
+                continue
+            scale = unit["scale"]
+            _, bounds = limits(cp, scale, checkpoint, kind=kind)
+            if bounds is not None:
+                return PREFIX_BY_COUNT[kind], scale, bounds[objective]
+            if kind == DIVISOR_COUNT:
+                _, bounds = limits(cp, scale, checkpoint, kind=kind, remainder=True)
+                if bounds is not None:
+                    return DIVISOR_REMAINDER, scale, bounds[objective]
+    return None, None, None
 
 
 def check(cp, certificate, checkpoint):
@@ -67,18 +205,19 @@ def check(cp, certificate, checkpoint):
     if certificate["canonical_hash"] != cp["hash"] or type(certificate["value"]) is not int:
         raise ValueError("invalid_stock_units")
     kind = certificate["format"]
-    count = next((c for c, p in PREFIX_BY_COUNT.items() if kind in (c, p)), None)
-    bars, suffix = limits(cp, certificate["scale"], checkpoint, kind=count)
+    remainder = kind == DIVISOR_REMAINDER
+    count = DIVISOR_COUNT if remainder else next((c for c, p in PREFIX_BY_COUNT.items() if kind in (c, p)), None)
+    bars, suffix = limits(cp, certificate["scale"], checkpoint, kind=count, remainder=remainder)
     if kind == count:
         if set(certificate) != fields or certificate["value"] != bars:
             raise ValueError("invalid_stock_count")
         return {"stock_count": bars}
     prefix = certificate["prefix"]
     objective = certificate["objective"]
-    if (kind != PREFIX_BY_COUNT[count] or set(certificate) != fields | {"prefix", "objective"}
+    if (kind not in PREFIXES or set(certificate) != fields | {"prefix", "objective"}
             or type(prefix) is not list or not 1 <= len(prefix) < len(cp["objectives"])
             or not all(type(x) is int for x in prefix) or prefix[0] != bars
             or objective != cp["objectives"][len(prefix)]
             or suffix is None or suffix.get(objective) != certificate["value"]):
-        raise ValueError("invalid_saturated_stock_prefix")
+        raise ValueError("invalid_stock_unit_prefix")
     return suffix[objective]
