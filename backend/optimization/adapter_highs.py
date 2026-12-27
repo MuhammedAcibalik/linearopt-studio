@@ -3,7 +3,7 @@ import time
 from collections import Counter
 from math import ceil
 
-from . import full_load, physical
+from . import divisor_fill, full_load, physical
 from .exact_k_budget import Stop
 from .patterns import PatternLimit, enumerate_patterns
 
@@ -44,16 +44,24 @@ def solve(cp, time_limit, incumbent=None, *, pattern_limit=PATTERN_LIMIT, build_
         except PatternLimit:
             pass
     if pats is None:
-        if domain:
+        plan = None
+        if build_deadline is None:
+            goal = divisor_fill.target(cp)
+            if goal:
+                end = t0 + min(4., time_limit * .35)
+                plan = divisor_fill.propose(cp, goal, end)
+        method = "divisor_recovery"
+        if plan is None and domain:
+            method = "full_load_recovery"
             try:
                 plan = full_load.propose(cp, domain, t0 + time_limit - .1)
             except Stop:
                 plan = None
-            if plan is not None:
-                elapsed = round(time.monotonic() - t0, 4)
-                return {"status": "feasible", "plan": plan, "levels_proven": 0,
-                        "model": {"method": "full_load_recovery", "patterns": len(plan.rows)},
-                        "first_feasible_s": elapsed, "duration_s": elapsed}
+        if plan is not None:
+            elapsed = round(time.monotonic() - t0, 4)
+            return {"status": "feasible", "plan": plan, "levels_proven": 0,
+                    "model": {"method": method, "patterns": len(plan.rows)},
+                    "first_feasible_s": elapsed, "duration_s": elapsed}
         return {"status": "incompatible", "reason": f"complete pattern set unavailable within {pattern_limit} patterns / enumeration budget"}
     parts, stocks = cp["parts"], cp["stocks"]
     h = highspy.Highs()

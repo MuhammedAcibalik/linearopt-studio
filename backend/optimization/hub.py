@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import certification, exact_engine, full_load, physical, verifier, primal, sparse_plan
+from . import certification, divisor_fill, exact_engine, full_load, physical, verifier, primal, sparse_plan
 from .canonical import objective_key
 from .patterns import PatternLimit, enumerate_patterns
 from .solver_process import (MIB, SolverMailbox, classify_exit, EXACT_S_RESEARCH_MODE, EXACT_T_RESEARCH_MODE,
@@ -244,11 +244,13 @@ def inspect_evidence(cp, solver, payload):
     if payload.get("plan") is not None:
         evaluation_started = time.monotonic()
         plan = payload["plan"]
-        recovery = (solver == "highs" and status == "feasible" and type(payload.get("model")) is dict
-                    and payload["model"].get("method") == "full_load_recovery"
-                    and type(claimed) is int and claimed == 0
-                    and not {"lower_bound", "lp_bound", "duals"}.intersection(payload)
-                    and full_load.scope(cp) is not None)
+        recovery = False
+        if (solver == "highs" and status == "feasible" and type(payload.get("model")) is dict
+                and type(claimed) is int and claimed == 0
+                and not {"lower_bound", "lp_bound", "duals"}.intersection(payload)):
+            method = payload["model"].get("method")
+            recovery = ((method == "full_load_recovery" and full_load.scope(cp) is not None)
+                        or (method == "divisor_recovery" and divisor_fill.target(cp) is not None))
         if type(plan) is dict and (recovery or (solver == "exact" and exact_research_enabled())
                                    or (solver == "cg" and exact_research_mode() in INDUSTRIAL_RESEARCH_MODES)):
             try:
@@ -572,7 +574,7 @@ def select(cp, mode, requested):
             n_pat = len(enumerate_patterns(cp, 20000, deadline=time.monotonic() + .05))
         except PatternLimit:
             n_pat = None
-        use_highs = n_pat is not None or full_load.scope(cp) is not None
+        use_highs = n_pat is not None or full_load.scope(cp) is not None or divisor_fill.target(cp) is not None
         chosen = ["exact", "cg"] + (["highs"] if use_highs else []) + (["ortools"] if pieces <= 600 else [])
         chosen = [c for c in chosen if c in compat]
         if not chosen and "highs" in compat:
@@ -832,6 +834,18 @@ def run(cp, mode="exact", requested=None, time_limit=30, inject=None, on_event=N
         res["timings"]["stock_units_s"] = round(time.monotonic() - probe_started, 6)
         if initial["certificates"][-1]["format"] == certification.stock_unit_proof.COUNT:
             count_floor = max(count_floor, initial["certificates"][-1]["value"])
+    if (not inject and count_floor is not None and unit_proof is None and not use_exact_research
+            and len(cp["parts"]) >= 64 and time.monotonic() < search_end and not is_cancelled()):
+        probe_started = time.monotonic()
+        target = divisor_fill.target(cp)
+        if target and target.bars >= count_floor:
+            initial, unit_proof = certification.stock_units_probe(
+                cp, initial, inc_key, target.scale, min(search_end, probe_started + certification.CONDITIONAL_SECONDS),
+                is_cancelled, kind=certification.stock_unit_proof.DIVISOR_COUNT)
+            witness = initial["certificates"][-1]
+            if witness["format"] == certification.stock_unit_proof.DIVISOR_COUNT:
+                count_floor = max(count_floor, witness["value"])
+        res["timings"]["stock_divisor_s"] = round(time.monotonic() - probe_started, 6)
     lattice_proof = None
     if use_p03:
         from .exact_p03 import classify

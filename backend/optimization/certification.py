@@ -617,7 +617,7 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
     """
     conditional = isinstance(certificate, dict) and certificate.get("format") in (
         "stock-prefix/v1", "stock-slack-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1", "residual-prefix/v1",
-        "support-count-prefix/v1", "support-face/v1", stock_unit_proof.PREFIX)
+        "support-count-prefix/v1", "support-face/v1", *stock_unit_proof.PREFIXES)
     control = _check_conditional if conditional else _check_work
 
     def checkpoint():
@@ -642,7 +642,7 @@ def check_certificate(cp, certificate, deadline=None, is_cancelled=None):
             _require(certificate["bounds"] == (_legacy_relaxation_bounds(cp) if kind == "relaxation/v1" else relaxation_bounds(cp)))
             checkpoint()
             return certificate["bounds"]
-        if kind in (stock_unit_proof.COUNT, stock_unit_proof.PREFIX):
+        if kind in (*stock_unit_proof.PREFIX_BY_COUNT, *stock_unit_proof.PREFIXES):
             return stock_unit_proof.check(cp, certificate, checkpoint)
         if kind == "stock-lattice/v1":
             _require(set(certificate) == {"format", "canonical_hash", "value"} and "stock_count" in cp["objectives"]
@@ -857,7 +857,7 @@ def _assess_checked(cp, checked, key):
         elif kind in ("bellman/v1", "ordered-pattern/v1"):
             vectors.append(tuple(value))
         elif kind in ("ordered-marginals/v1", "relaxation/v1", "relaxation/v2", "stock-lattice/v1", "affine-purchase/v1",
-                      "support-cover/v1", "support-cover/v2", "price-penalty/v1", stock_unit_proof.COUNT,
+                      "support-cover/v1", "support-cover/v2", "price-penalty/v1", *stock_unit_proof.PREFIX_BY_COUNT,
                       "branch-price-primary/v1", "branch-price-primary/v2"):
             for o, v in value.items():
                 lower[o] = max(lower.get(o, v), v)
@@ -868,7 +868,7 @@ def _assess_checked(cp, checked, key):
                 v = value - sum(p["l"] * p["d"] for p in cp["parts"])
                 lower["scrap_length"] = max(lower.get("scrap_length", v), v)
         elif kind in ("stock-prefix/v1", "stock-slack-prefix/v1", "purchase-prefix/v1", "affine-purchase-prefix/v1", "residual-prefix/v1",
-                      "support-count-prefix/v1", "support-face/v1", stock_unit_proof.PREFIX):
+                      "support-count-prefix/v1", "support-face/v1", *stock_unit_proof.PREFIXES):
             prefix = certificate["prefix"]
             i = len(prefix)
             _require(key is not None and prefix == list(key[:i]))
@@ -876,6 +876,7 @@ def _assess_checked(cp, checked, key):
                 method = {"stock-prefix/v1": "fixed_stock_count_relaxation",
                           "stock-slack-prefix/v1": "fixed_stock_count_relaxation",
                           stock_unit_proof.PREFIX: "saturated_stock_units",
+                          stock_unit_proof.DIVISOR_PREFIX: "saturated_stock_units",
                           "purchase-prefix/v1": "fixed_purchase_objective_relaxation",
                           "affine-purchase-prefix/v1": "affine_fixed_cost_inventory",
                           "residual-prefix/v1": "residual_fixed_face",
@@ -930,11 +931,14 @@ def _extend_stock_prefix(cp, certificates, key, assessment, deadline, is_cancell
         if objective not in CONDITIONAL_OBJECTIVES:
             break
         try:
-            unit = next((c for c in certificates if c["format"] == stock_unit_proof.COUNT), None)
             assignment = None
-            if unit and unit["value"] == prefix[0] and objective in ("scrap_length", "reusable_remnant"):
-                _, assignment = stock_unit_proof.limits(
-                    cp, unit["scale"], lambda: _check_conditional(deadline, is_cancelled))
+            if objective in ("scrap_length", "reusable_remnant"):
+                for unit in certificates:
+                    if unit["format"] in stock_unit_proof.PREFIX_BY_COUNT and unit["value"] == prefix[0]:
+                        _, assignment = stock_unit_proof.limits(
+                            cp, unit["scale"], lambda: _check_conditional(deadline, is_cancelled), kind=unit["format"])
+                        if assignment is not None:
+                            break
             if assignment is not None:
                 value = assignment[objective]
             else:
@@ -949,7 +953,7 @@ def _extend_stock_prefix(cp, certificates, key, assessment, deadline, is_cancell
             candidate = {"format": "stock-prefix/v1", "canonical_hash": cp["hash"],
                          "prefix": prefix, "objective": objective, "value": value}
             if assignment is not None:
-                candidate.update(format=stock_unit_proof.PREFIX, scale=unit["scale"])
+                candidate.update(format=stock_unit_proof.PREFIX_BY_COUNT[unit["format"]], scale=unit["scale"])
             elif use_slack:
                 candidate["format"] = "stock-slack-prefix/v1"
             checked = evaluate_certificates(cp, certificates + [candidate], key, deadline, is_cancelled)
@@ -1074,13 +1078,13 @@ def stock_lattice_probe(cp, initial, key, deadline, is_cancelled):
         return initial, None
 
 
-def stock_units_probe(cp, initial, key, scale, deadline, is_cancelled):
+def stock_units_probe(cp, initial, key, scale, deadline, is_cancelled, *, kind=stock_unit_proof.COUNT):
     """Keep an unconditional bound. Bind any remnant proof only to the checked winner."""
     try:
-        bars, _ = stock_unit_proof.limits(cp, scale, lambda: _check_work(deadline, is_cancelled))
+        bars, _ = stock_unit_proof.limits(cp, scale, lambda: _check_work(deadline, is_cancelled), kind=kind)
         if bars < initial["certificates"][0]["bounds"]["stock_count"]:
             return initial, None
-        certificate = {"format": stock_unit_proof.COUNT, "canonical_hash": cp["hash"],
+        certificate = {"format": kind, "canonical_hash": cp["hash"],
                        "scale": scale, "value": bars}
         witnesses = [*initial["certificates"], certificate]
         checked = evaluate_certificates(cp, witnesses, key, deadline, is_cancelled)
@@ -1141,7 +1145,8 @@ def early_stock_proof(cp, initial, key, deadline, is_cancelled):
     certificates = list(initial["certificates"])
     try:
         _check_work(deadline, is_cancelled)
-        old = certificates[0]["bounds"]["stock_count"]
+        old = max([certificates[0]["bounds"]["stock_count"]] +
+                  [c["value"] for c in certificates if c["format"] in stock_unit_proof.PREFIX_BY_COUNT])
         if old != key[0]:
             for profits in _stock_count_profits(cp):
                 _check_work(deadline, is_cancelled)

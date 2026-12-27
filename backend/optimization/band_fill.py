@@ -115,7 +115,7 @@ def _multiplicities(columns, demand, tick):
     return None
 
 
-def _assign(cp, j, groups, batch, averages, tick):
+def assign_lots(cp, j, groups, batch, averages, tick):
     """Pair the longest lots with the shortest other loads, splitting only at lot ends.
 
     For two slots of a group, opposite sorting minimizes the larger combined
@@ -211,7 +211,7 @@ def propose(cp, deadline, cancelled, stats, incumbent_count=None):
                     if counts is None or sum(counts) != bars:
                         continue
                     batch = sorted(zip(columns, counts))
-                    plan = _assign(cp, j, groups, batch, averages, tick)
+                    plan = assign_lots(cp, j, groups, batch, averages, tick)
                     tick()
                     if plan is not None and not cancelled():
                         stats.update(stop="complete", rows=len(plan.rows))
