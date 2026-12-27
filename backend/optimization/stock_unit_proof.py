@@ -6,14 +6,18 @@ A reusable remnant needs W - padded_load >= rmin after the last cut.
 
 from bisect import bisect_left
 
+from . import remnant_proof
+
 COUNT = "stock-units/v1"
 PREFIX = "stock-units-prefix/v1"
 DIVISOR_COUNT = "stock-divisor/v1"
 DIVISOR_PREFIX = "stock-divisor-prefix/v1"
 DIVISOR_REMAINDER = "stock-divisor-remainder/v1"
 DIVISOR_COMPETITION = "stock-divisor-competition/v1"
+DIVISOR_REMNANTS = "stock-divisor-remnants/v1"
 PREFIX_BY_COUNT = {COUNT: PREFIX, DIVISOR_COUNT: DIVISOR_PREFIX}
-PREFIXES = (*PREFIX_BY_COUNT.values(), DIVISOR_REMAINDER, DIVISOR_COMPETITION)
+DEFICIT_PREFIXES = (DIVISOR_REMAINDER, DIVISOR_COMPETITION, DIVISOR_REMNANTS)
+PREFIXES = (*PREFIX_BY_COUNT.values(), *DEFICIT_PREFIXES)
 
 
 # These limits bound replay cost only. Falling back to unbounded loads
@@ -24,6 +28,20 @@ MAX_REPLAY_STEPS = 40_000
 
 class _Limit(Exception):
     pass
+
+
+def _counter(checkpoint):
+    steps = 0
+
+    def tick(work=1):
+        nonlocal steps
+        steps += work
+        if steps > MAX_REPLAY_STEPS:
+            raise _Limit
+        if steps % 128 < work:
+            checkpoint()
+
+    return tick
 
 
 def _exchange_cost(used, widths, largest, cap, tick):
@@ -100,15 +118,7 @@ def _finite_load(lots, target, bars, checkpoint, cap=None):
 
     choices = []
     units = sorted(costs)
-    steps = 0
-
-    def tick():
-        nonlocal steps
-        steps += 1
-        if steps > MAX_REPLAY_STEPS:
-            raise _Limit
-        if not steps % 128:
-            checkpoint()
+    tick = _counter(checkpoint)
 
     def partitions(start, left, row, weight):
         tick()
@@ -180,7 +190,7 @@ def _reusable_limit(lots, usable, scale, slack, bars, minimum, checkpoint, cap=N
     return other if load is None else max(other, slack * usable - load)
 
 
-def limits(cp, scale, checkpoint, *, kind=COUNT, remainder=False, competition=False):
+def limits(cp, scale, checkpoint, *, kind=COUNT, remainder=False, competition=False, claim=None):
     if type(scale) is not int or not 1 <= scale <= 64 or cp["objectives"][0] != "stock_count":
         raise ValueError("invalid_stock_scale")
     if kind not in PREFIX_BY_COUNT:
@@ -233,14 +243,28 @@ def limits(cp, scale, checkpoint, *, kind=COUNT, remainder=False, competition=Fa
         return bars, None
     if threshold and stock["W"] - minimum[scale] >= threshold:
         return bars, None
+    loss = bars * stock["L"] - sum(p["l"] * p["d"] for p in cp["parts"])
     reuse = 0
-    if slack and threshold:
+    if claim is not None:
+        objective, value = claim
+        if not slack or not threshold or objective not in ("scrap_length", "reusable_remnant"):
+            return bars, None
+        reuse = loss - value if objective == "scrap_length" else -value
+        if not 0 <= reuse <= loss:
+            return bars, None
+        try:
+            if not remnant_proof.excludes_improvement(
+                lots, stock["W"], scale, slack, threshold, reuse, _counter(checkpoint)
+            ):
+                return bars, None
+        except _Limit:
+            return bars, None
+    elif slack and threshold:
         reuse = _reusable_limit(
             lots, stock["W"], scale, slack, bars, minimum, checkpoint, cap if competition else None
         )
         if competition and reuse < threshold:
             reuse = 0
-    loss = bars * stock["L"] - sum(p["l"] * p["d"] for p in cp["parts"])
     return bars, {"scrap_length": loss - reuse, "reusable_remnant": -reuse}
 
 
@@ -260,6 +284,12 @@ def prefix_bound(cp, certificates, bars, objective, checkpoint, incumbent=None):
                 if bounds is not None:
                     if incumbent is not None and bounds[objective] < incumbent:
                         _, stronger = limits(cp, scale, checkpoint, kind=kind, remainder=True, competition=True)
+                        if max(stronger[objective], bounds[objective]) < incumbent:
+                            _, checked = limits(
+                                cp, scale, checkpoint, kind=kind, remainder=True, claim=(objective, incumbent)
+                            )
+                            if checked is not None:
+                                return DIVISOR_REMNANTS, scale, checked[objective]
                         if stronger[objective] > bounds[objective]:
                             return DIVISOR_COMPETITION, scale, stronger[objective]
                     return DIVISOR_REMAINDER, scale, bounds[objective]
@@ -271,7 +301,7 @@ def check(cp, certificate, checkpoint):
     if certificate["canonical_hash"] != cp["hash"] or type(certificate["value"]) is not int:
         raise ValueError("invalid_stock_units")
     kind = certificate["format"]
-    remainder = kind in (DIVISOR_REMAINDER, DIVISOR_COMPETITION)
+    remainder = kind in DEFICIT_PREFIXES
     count = DIVISOR_COUNT if remainder else next((c for c, p in PREFIX_BY_COUNT.items() if kind in (c, p)), None)
     bars, suffix = limits(
         cp,
@@ -280,6 +310,7 @@ def check(cp, certificate, checkpoint):
         kind=count,
         remainder=remainder,
         competition=kind == DIVISOR_COMPETITION,
+        claim=(certificate["objective"], certificate["value"]) if kind == DIVISOR_REMNANTS else None,
     )
     if kind == count:
         if set(certificate) != fields or certificate["value"] != bars:

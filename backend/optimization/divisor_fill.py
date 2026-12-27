@@ -141,18 +141,18 @@ def _solve(rhs, matrix, costs, upper, budget):
     return repeats if sums == rhs else None
 
 
-def _master(columns, demand, high, cap, bars, budget):
-    """Prefer patterns that fit even if every slot receives its longest part."""
+def _master(priorities, demand, bars, budget):
+    """Meet all group counts, using the supplied preference only for ranking."""
     matrix, costs = [], []
-    for column in columns:
+    for column, cost in priorities.items():
         budget.tick()
         row = [(i, n) for i, n in enumerate(column) if n]
-        costs.append(max(0, sum(high[i] * n for i, n in row) - cap))
+        costs.append(cost)
         matrix.append([*row, (len(demand), 1)])
     repeats = _solve([*demand, bars], matrix, costs, [bars] * len(matrix), budget)
     if not repeats:
         return None
-    return [(col, r) for col, r in zip(columns, repeats) if r]
+    return [(col, r) for col, r in zip(priorities, repeats) if r]
 
 
 def _large_partition(prices, goal):
@@ -238,16 +238,45 @@ def _flow(prices, demand, goal, quota, budget, *, layered=False):
     return list(batch.items())
 
 
-def _reserve(parts, cap, goal, quota, remaining, budget):
-    """Choose the shortest lots for bars missing one unit each, jointly."""
-    target = goal.scale - 1
+def _end_targets(goal, prices, low, usable, threshold):
+    """Spend the unit deficit where a reusable end can meet the threshold.
+
+    Unlimited class minima guide the split only. Actual inventory is shared
+    across the resulting targets in the integer model below.
+    """
+    q = goal.scale
+    if not threshold:
+        return Counter({q - 1: goal.slack})
+    load = [0]
+    for t in range(1, q):
+        load.append(min((w + load[t - u] for u, w in zip(prices, low) if u <= t), default=usable + 1))
+    best = [(0, ())]
+    for t in range(1, goal.slack + 1):
+        options = [best[-1]]
+        for j in range(1, t + 1):
+            gain = usable - load[q - j]
+            if gain >= threshold:
+                value, targets = best[t - j]
+                options.append((value + gain, targets + (q - j,)))
+        best.append(max(options))
+    targets = Counter(best[-1][1])
+    left = goal.slack - sum((q - u) * n for u, n in targets.items())
+    if left:
+        targets[q - left] += 1
+    return targets
+
+
+def _reserve(cp, goal, quota, remaining, budget):
+    """Choose the shortest lots jointly across the selected unit totals."""
+    parts, stock = cp["parts"], cp["stocks"][goal.stock]
+    cap = stock["C"]
     pools = {}
     for i, p in enumerate(parts):
         budget.tick()
         if not remaining[i]:
             continue
         price = ((goal.scale + 1) * p["w"] - 1) // cap
-        if 0 < price <= target:
+        if 0 < price < goal.scale:
             pools.setdefault(price, []).append(i)
     if not pools:
         return None
@@ -255,18 +284,26 @@ def _reserve(parts, cap, goal, quota, remaining, budget):
     groups = [pools[u] for u in prices]
     low = [parts[g[-1]]["w"] for g in groups]
     demand = [sum(remaining[i] for i in g) for g in groups]
-    shapes = _columns(low, prices, demand, cap, quota, Target(goal.stock, target, goal.slack, 0), budget.tick)
-    if not shapes:
-        return None
-
+    targets = _end_targets(goal, prices, low, stock["W"], cp["rules"]["rmin"])
+    if goal.scale > MAX_DEPTH:
+        quota = min(quota, -(-sum(remaining) // goal.bars) + 2)
+    shapes, matrix, rhs = [], [], [0] * len(groups)
+    for target, count in targets.items():
+        selected = _columns(low, prices, demand, cap, quota, Target(goal.stock, target, count, 0), budget.tick)
+        if not selected or len(selected) + len(shapes) > MAX_COLUMNS:
+            return None
+        for shape in selected:
+            matrix.append([(i, n) for i, n in enumerate(shape) if n] + [(len(rhs), 1)])
+        rhs.append(count)
+        shapes.extend(selected)
     # Per-class usage in the chosen shapes equals the number of original
     # pieces withdrawn. Price these withdrawals by their true padded loads.
-    m = len(groups)
-    matrix = [[(i, n) for i, n in enumerate(shape) if n] + [(m, 1)] for shape in shapes]
     costs = [0] * len(shapes)
-    upper = [goal.slack] * len(shapes)
+    upper = [sum(targets.values())] * len(shapes)
     for k, ids in enumerate(groups):
-        need = goal.slack * (target // prices[k])
+        need = sum(n * (target // prices[k]) for target, n in targets.items())
+        if not need:
+            continue
         for i in reversed(ids):
             take = min(need, remaining[i])
             matrix.append([(k, -1)])
@@ -275,7 +312,7 @@ def _reserve(parts, cap, goal, quota, remaining, budget):
             need -= take
             if not need:
                 break
-    values = _solve([0] * m + [goal.slack], matrix, costs, upper, budget)
+    values = _solve(rhs, matrix, costs, upper, budget)
     if values is None:
         return None
 
@@ -320,7 +357,8 @@ def _pack(cp, goal, quota, remaining, reserved, budget):
             batch = _flow(prices, demand, goal, quota, budget)
         else:
             columns = _columns(low, prices, demand, cap, quota, goal, budget.tick)
-            batch = _master(columns, demand, high, cap, goal.bars, budget)
+            costs = {shape: max(0, sum(w * n for w, n in zip(high, shape)) - cap) for shape in columns}
+            batch = _master(costs, demand, goal.bars, budget)
         if not batch:
             continue
         averages = [Fraction(sum(parts[i]["w"] * remaining[i] for i in g), n) for g, n in zip(groups, demand)]
@@ -338,11 +376,14 @@ def _attempt(cp, goal, quota, demand, fixed, budget):
 
 
 def _reserve_ends(cp, goal, quota, demand, budget):
-    if 0 < goal.slack < goal.bars and goal.scale <= MAX_DEPTH:
+    if 0 < goal.slack < goal.bars:
         remaining = demand.copy()
-        rows = _reserve(cp["parts"], cp["stocks"][goal.stock]["C"], goal, quota, remaining, budget)
+        try:
+            rows = _reserve(cp, goal, quota, remaining, budget)
+        except _ModelLimit:
+            return None
         if rows:
-            return goal._replace(bars=goal.bars - goal.slack, slack=0), remaining, Counter(rows)
+            return goal._replace(bars=goal.bars - len(rows), slack=0), remaining, Counter(rows)
     return None
 
 
@@ -379,9 +420,43 @@ def _alternative_ends(cp, goal, quota, demand, first, budget):
         yield rest, counts, rows
 
 
+def _coordinated(cp, goal, quota, demand, fixed, budget):
+    """Reallocate partners globally when locally valid rows strand the remainder."""
+    if goal.slack or not goal.bars:
+        return None
+    parts, cap = cp["parts"], cp["stocks"][goal.stock]["C"]
+    # A restricted first pass around mean occupancy keeps tiny parts from
+    # dominating enumeration. This is a search preference, never a quota proof.
+    depth = min(quota, -(-sum(demand) // goal.bars) + 1)
+    try:
+        groups, prices = _groups(parts, cap, goal.scale, cap // 128, demand)
+        low = [parts[g[-1]]["w"] for g in groups]
+        high = [parts[g[0]]["w"] for g in groups]
+        counts = [sum(demand[i] for i in g) for g in groups]
+        columns = _columns(low, prices, counts, cap, depth, goal, budget.tick)
+    except _ModelLimit:
+        return None
+    costs, pivots = critical_rows.priorities(columns, prices, low, high, cap, goal.scale, budget.tick)
+    if not pivots:
+        return None
+    batch = _master(costs, counts, goal.bars, budget)
+    if not batch:
+        return None
+    result = critical_rows.assign(parts, groups, demand, batch, pivots, cap, budget)
+    if result is None:
+        return None
+    groups, remaining, tail, tight = result
+    averages = [
+        Fraction(sum(parts[i]["w"] * remaining[i] for i in g), sum(remaining[i] for i in g)) for g in groups
+    ]
+    return band_fill.assign_lots(cp, goal.stock, groups, tail, averages, budget.tick, reserved=fixed + tight)
+
+
 def _constrained(cp, goal, quota, demand, fixed, budget):
     cap = cp["stocks"][goal.stock]["C"]
-    for rest, remaining, tight in critical_rows.splits(cp["parts"], cap, goal, quota, demand, budget):
+    splits = critical_rows.splits(cp["parts"], cap, goal, quota, demand, budget)
+    tried_joint = False
+    for rest, remaining, tight in splits:
         partial = _reserve_ends(cp, rest, quota, remaining, budget)
         if partial:
             rest, remaining, rows = partial
@@ -389,6 +464,13 @@ def _constrained(cp, goal, quota, demand, fixed, budget):
         plan = _attempt(cp, rest, quota, remaining, fixed + tight, budget)
         if plan is not None:
             return plan
+        if not tried_joint:
+            tried_joint = True
+            plan = _coordinated(cp, goal, quota, demand, fixed, budget)
+            if plan is not None:
+                return plan
+    if not tried_joint and critical_rows.has_anchors(cp["parts"], cap, goal.scale, demand):
+        return _coordinated(cp, goal, quota, demand, fixed, budget)
     return None
 
 

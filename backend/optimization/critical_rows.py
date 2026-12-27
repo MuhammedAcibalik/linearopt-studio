@@ -14,6 +14,81 @@ def has_anchors(parts, cap, scale, demand):
     return any(n and 2 * (((scale + 1) * p["w"] - 1) % cap + 1) > cap for p, n in zip(parts, demand))
 
 
+def priorities(columns, prices, low, high, cap, scale, tick):
+    """Find anchor classes that cannot rely on arbitrary partners in this master.
+
+    A whole class is an anchor only if even its shortest member exceeds
+    half the residue allowance. A saturated column contains at most one.
+    """
+    exposed = {i for i, u in enumerate(prices) if 2 * ((scale + 1) * low[i] - u * cap) > cap}
+    for shape in columns:
+        tick()
+        if sum(n * w for n, w in zip(shape, high)) <= cap:
+            exposed.difference_update(i for i, n in enumerate(shape) if n)
+            if not exposed:
+                return {}, {}
+
+    costs, pivots = {}, {}
+    for shape in columns:
+        tick()
+        pivot = next((i for i in exposed if shape[i]), None)
+        if pivot is None:
+            costs[shape] = max(0, sum(n * w for n, w in zip(shape, high)) - cap)
+            continue
+        load = sum(n * w for n, w in zip(shape, low))
+        if load - low[pivot] + high[pivot] > cap:
+            continue
+        # The number of affected bars is fixed by demand. Favor the most
+        # spare room on those bars while coordinating ALL group counts.
+        costs[shape] = load - scale * cap // (scale + 1)
+        pivots[shape] = pivot
+    return costs, pivots
+
+
+def assign(parts, groups, demand, batch, pivots, cap, budget):
+    """Assign only exposed anchors, preserving the master solution's other slots."""
+    pending = {s: r for s, r in batch if s in pivots}
+    # Consume the longest pivot and shortest partners from the same end
+    # of their lists. Every pivot slot belongs to a pending row.
+    exposed = set(pivots.values())
+    pools = [ids[::-1] if i in exposed else ids.copy() for i, ids in enumerate(groups)]
+    remaining = demand.copy()
+    fixed = Counter()
+
+    def margin(shape):
+        load = sum(n * parts[pools[i][-1]]["w"] for i, n in enumerate(shape) if n)
+        return cap - load
+
+    while pending:
+        budget.tick(len(pending))
+        shape = min(pending, key=margin)
+        # Consume repeated lots together. Cross a lot boundary one row
+        # at a time, so the per-code multiplicities stay integral.
+        copies = min(remaining[pools[i][-1]] // n for i, n in enumerate(shape) if n)
+        repeat = max(1, min(pending[shape], copies))
+        row = Counter()
+        for i, count in enumerate(shape):
+            pool = pools[i]
+            left = count * repeat
+            while left:
+                k = pool[-1]
+                take = min(remaining[k], left)
+                row[k] += take // repeat
+                remaining[k] -= take
+                left -= take
+                if not remaining[k]:
+                    pool.pop()
+        if sum(parts[i]["w"] * n for i, n in row.items()) > cap:
+            return None
+        fixed[tuple(sorted(row.items()))] += repeat
+        pending[shape] -= repeat
+        if not pending[shape]:
+            del pending[shape]
+    live = [i for i, pool in enumerate(pools) if pool]
+    tail = [(tuple(s[i] for i in live), r) for s, r in batch if s not in pivots]
+    return [pools[i] for i in live], remaining, tail, fixed
+
+
 def _anchors(parts, scale, cap, demand, budget):
     pools, anchors, residues = {}, [], [0] * len(parts)
     for i, p in enumerate(parts):

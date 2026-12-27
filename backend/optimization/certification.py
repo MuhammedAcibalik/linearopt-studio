@@ -879,6 +879,7 @@ def _assess_checked(cp, checked, key):
                           stock_unit_proof.DIVISOR_PREFIX: "saturated_stock_units",
                           stock_unit_proof.DIVISOR_REMAINDER: "fixed_stock_count_relaxation",
                           stock_unit_proof.DIVISOR_COMPETITION: "fixed_stock_count_relaxation",
+                          stock_unit_proof.DIVISOR_REMNANTS: "fixed_stock_count_relaxation",
                           "purchase-prefix/v1": "fixed_purchase_objective_relaxation",
                           "affine-purchase-prefix/v1": "affine_fixed_cost_inventory",
                           "residual-prefix/v1": "residual_fixed_face",
@@ -937,7 +938,7 @@ def _extend_stock_prefix(cp, certificates, key, assessment, deadline, is_cancell
                 _check_conditional(deadline, is_cancelled)
 
             kind, scale, value = stock_unit_proof.prefix_bound(cp, certificates, prefix[0], objective, checkpoint, key[i])
-            if value is None or kind in (stock_unit_proof.DIVISOR_REMAINDER, stock_unit_proof.DIVISOR_COMPETITION):
+            if value is None or kind in stock_unit_proof.DEFICIT_PREFIXES:
                 basic = _stock_prefix_lower(cp, prefix, objective, checkpoint)
                 if basic is not None and (value is None or basic > value):
                     kind, value = "stock-prefix/v1", basic
