@@ -126,13 +126,22 @@ def assign_lots(cp, j, groups, batch, averages, tick, *, reserved=()):
     cap = cp["stocks"][j]["C"]
     width = len(parts)
     weights = [p["w"] for p in parts] + [round(x) for x in averages]
-    group_of = [g for g, ids in enumerate(groups) for _ in ids] + list(range(len(groups)))
-    lots = [Counter({i: parts[i]["d"] for i in ids}) for ids in groups]
-    for pairs in reserved:
+    group_of = [-1] * width + list(range(len(groups)))
+    fixed = Counter(reserved)
+    available = [p["d"] for p in parts]
+    for pairs, repeat in fixed.items():
+        tick()
         for i, n in pairs:
-            lots[group_of[i]][i] -= n
-            if lots[group_of[i]][i] < 0:
+            available[i] -= n * repeat
+            if available[i] < 0:
                 raise Stop("reserved_lot")
+    lots = []
+    for g, ids in enumerate(groups):
+        for i in ids:
+            group_of[i] = g
+        lots.append(Counter({i: available[i] for i in ids}))
+    if any(n and group_of[i] < 0 for i, n in enumerate(available)):
+        raise Stop("unassigned_lot")
     rows = [(tuple(width + g for g, n in enumerate(shape) for _ in range(n)), repeat)
             for shape, repeat in batch]
     for _ in range(4):
@@ -165,7 +174,7 @@ def assign_lots(cp, j, groups, batch, averages, tick, *, reserved=()):
                             ids.pop()
                 rows = other
         if all(sum(weights[i] for i in row) <= cap for row, _ in rows):
-            merged = Counter(reserved)
+            merged = fixed.copy()
             for row, repeat in rows:
                 tick()
                 merged[tuple(sorted(Counter(row).items()))] += repeat
